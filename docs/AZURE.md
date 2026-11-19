@@ -33,17 +33,25 @@ az account show --query "{name:name, id:id}" -o table
 
 ---
 
-## Proposed resources
+## The resources
 
-Mirroring Runway, which works. Names and region to be confirmed before
-anything is created.
+Created 19/11/2026. These exist.
 
-| What | Proposal |
+| What | Actual |
 |---|---|
 | Resource group | `versionfour-rg`, Australia East |
-| App Service plan | `versionfour-plan`, Linux B1 |
-| Web app | `versionfour-lindentech`, Node 22 LTS |
-| Database | `versionfour-db`, PostgreSQL 16 Flexible, Burstable B1ms |
+| App Service plan | `versionfour-plan`, Linux B1, Australia East |
+| Web app | `versionfour-lindentech`, Node 22 LTS, Australia East |
+| Database | `versionfour-db`, PostgreSQL 16 Flexible, Burstable B1ms, **Australia Southeast** |
+| URL | `https://versionfour-lindentech.azurewebsites.net` |
+
+**The database is in a different region from the app, and that was forced.**
+Burstable `Standard_B1ms` is refused in all three Australia East zones on
+this subscription, with `SkuNotAvailable`, even though the SKU listing claims
+it is available in every one of them. Australia Southeast is non-zonal for
+Burstable and took it first time. The cost is a few ms of latency between the
+app and its database. If somebody later raises the Burstable quota in
+Australia East, moving the database back would be a clean win.
 
 App Service settings: **Always On**, HTTP/2, startup command
 `node src/server.js`.
@@ -147,12 +155,35 @@ generated locally and never left this machine. **If that file is lost the
 certificate has to be replaced**, which is `az ad app credential reset`
 against the app id above.
 
-The only redirect URI registered is localhost, because nothing is deployed
-yet. Add the production one when the App Service exists and its hostname is
-known, explicitly as `https`:
+Both redirect URIs are registered as of 19/11/2026:
+`https://versionfour-lindentech.azurewebsites.net/auth/callback` and
+`http://localhost:3000/auth/callback`. Adding another means repeating the
+whole list, because the command replaces rather than appends:
 
 ```bash
-az ad app update --id f0caa7a4-affe-418a-b087-3b3baa44ea4d --web-redirect-uris "http://localhost:3000/auth/callback" "https://<the real hostname>/auth/callback"
+az ad app update --id f0caa7a4-affe-418a-b087-3b3baa44ea4d --web-redirect-uris "http://localhost:3000/auth/callback" "https://versionfour-lindentech.azurewebsites.net/auth/callback" "https://<the new one>/auth/callback"
+```
+
+**Production has no password path.** `PASSWORD_LOGIN_ENABLED` is `false`
+there, so Entra is the only way in and a break-glass password cannot be used
+even if one is set.
+
+### The first user
+
+Administrators pre-create users and nothing in the app creates the first
+one, so a new deployment starts with a seeded tenant and nobody who can sign
+in. Bootstrapping it means reaching the database directly, which is the one
+thing this file says to ask about first. The way it was done on 19/11/2026:
+
+```bash
+az postgres flexible-server firewall-rule create --resource-group versionfour-rg --server-name versionfour-db --name temp-bootstrap-admin --start-ip-address <your ip> --end-ip-address <your ip>
+```
+
+Then `scripts/user.js create <email> "<name>" --admin` against the production
+`DATABASE_URL`, and immediately:
+
+```bash
+az postgres flexible-server firewall-rule delete --resource-group versionfour-rg --server-name versionfour-db --name temp-bootstrap-admin --yes
 ```
 
 That open question is now closed: the Lindentech tenant is the only tenant
