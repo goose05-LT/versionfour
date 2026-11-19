@@ -84,6 +84,24 @@ the zip, and the deploy will succeed while shipping the old code.
 - **Unref the scheduler timer** if one is ever added, or the process ignores
   SIGTERM and every deploy waits out the shutdown timeout
 
+## Gotchas paid for on VersionFour itself
+
+Both of these cost time on 19/11/2026, creating the resources above.
+
+- **"Specified SKU is not supported in this region" can be a lie.**
+  `az postgres flexible-server list-skus -l australiaeast` lists
+  `Standard_B1ms` as supported in zones 1, 2 and 3, and the create still
+  failed with that message when Azure picked the zone itself. Pass `--zone`
+  explicitly and try each one. A failed create leaves the server in
+  `Dropping` for several minutes and holds the name while it does, so a
+  retry has to wait the drop out rather than fire straight away.
+- **`--database-name` is rejected** by `az postgres flexible-server create`
+  unless `--node-count` is there too, because it only applies to elastic
+  clusters. Create the server, then the database separately. The CLI exits
+  non-zero, so do not bury the create inside a command chain that ends in
+  something else: the chain's exit code will be the last command's and the
+  failure reads as success.
+
 ---
 
 ## Secrets
