@@ -181,8 +181,10 @@ reveal, a break-glass path, and a threat model written down before any code.
 ## Open questions for Glyn
 
 - Which top levels get imported. Proposal in `docs/HALO_CLIENTS.md`
-- Whether VersionFour signs in against the **same Lindentech Entra tenant**
-  as Runway. Assumed yes, since it is the same staff
+- ~~Whether VersionFour signs in against the **same Lindentech Entra tenant**
+  as Runway.~~ Closed 19/11/2026: yes. Every Lindentech subscription sits in
+  tenant `b431d9eb-f158-4a6a-a09d-dab4f79db809`, so there was never a second
+  one to choose. See `docs/AZURE.md`
 - Whether Meraki is phase 5 or later. It was named alongside Unifi, but
   Lindentech's Meraki footprint may be small enough to defer
 - Whether client entitlement is per-person from day one, or everybody sees

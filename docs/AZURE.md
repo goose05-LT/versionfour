@@ -7,7 +7,10 @@ on Runway so they do not get paid for twice.
 
 ## The subscription
 
-**Version Four**, id `bef9f74f-8e13-4638-88dc-0f42c5bce4db`.
+Id `bef9f74f-8e13-4638-88dc-0f42c5bce4db`, which is **named `aLTas`** in the
+portal, not "Version Four". This document said "Version Four" until
+19/11/2026; Glyn confirmed the id is the authoritative half. There is no
+subscription called "Version Four" in the Lindentech tenant, so go by the id.
 
 VersionFour touches this subscription and no other. Runway lives in Conduit,
 and the two must never be confused, because `az` silently reuses whatever
@@ -101,7 +104,31 @@ One app registration for sign in. **Certificate client assertion, not a
 client secret**, because Lindentech tenant policy blocks secrets on app
 registrations.
 
-Redirect URIs are registered explicitly as `https`.
+Created 19/11/2026:
 
-Open question: whether VersionFour uses the same Lindentech tenant as
-Runway. Assumed yes, since it is the same staff signing in.
+| What | Value |
+|---|---|
+| Display name | `VersionFour` |
+| Tenant | `b431d9eb-f158-4a6a-a09d-dab4f79db809` (Lindentech) |
+| Application (client) id | `f0caa7a4-affe-418a-b087-3b3baa44ea4d` |
+| Sign in audience | `AzureADMyOrg`, single tenant |
+| Certificate thumbprint | `45BA3A3BC7DB52D8366C552127972F2A9114DAB0` |
+| Certificate expires | 18/11/2028 |
+| Redirect URIs | `http://localhost:3000/auth/callback` only |
+
+The private key is in `.env` as `ENTRA_PRIVATE_KEY`, and nowhere else. It was
+generated locally and never left this machine. **If that file is lost the
+certificate has to be replaced**, which is `az ad app credential reset`
+against the app id above.
+
+The only redirect URI registered is localhost, because nothing is deployed
+yet. Add the production one when the App Service exists and its hostname is
+known, explicitly as `https`:
+
+```bash
+az ad app update --id f0caa7a4-affe-418a-b087-3b3baa44ea4d --web-redirect-uris "http://localhost:3000/auth/callback" "https://<the real hostname>/auth/callback"
+```
+
+That open question is now closed: the Lindentech tenant is the only tenant
+these subscriptions belong to, so VersionFour signs in against the same one
+as Runway.
