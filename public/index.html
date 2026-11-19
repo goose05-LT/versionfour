@@ -140,13 +140,41 @@
       </p>
 
       <div class="card">
-        <h2>Which top levels import</h2>
+        <h2>Top level</h2>
+        <p class="muted hint">
+          The gate that does the work. At least one is required.
+        </p>
         <div id="toplevel-list" class="checklist">
-          <p class="muted hint">Loading top levels from Halo.</p>
+          <p class="muted hint">Loading from Halo.</p>
         </div>
+      </div>
+
+      <div class="card">
+        <h2>Customer type <span class="chip" id="type-any-chip">any</span></h2>
+        <p class="muted hint">
+          Narrows what the top levels let through. Leave all unticked for any.
+        </p>
+        <div id="customertype-list" class="checklist"></div>
+      </div>
+
+      <div class="card">
+        <h2>Relationship <span class="chip" id="rel-any-chip">any</span></h2>
+        <p class="muted hint">
+          A client with any one of the ticked relationships comes in. Leave all
+          unticked for any.
+        </p>
+        <div id="relationship-list" class="checklist"></div>
+      </div>
+
+      <div class="card">
+        <h2>Status</h2>
         <label class="inline">
           <input type="checkbox" id="filter-include-inactive" checked>
           Bring in clients that are inactive in Halo, marked inactive here
+        </label>
+        <label class="inline">
+          <input type="checkbox" id="filter-include-stopped" checked>
+          Bring in clients whose service is stopped. Not the same as inactive
         </label>
         <label class="inline">
           <input type="checkbox" id="filter-exclude-accounts" checked>

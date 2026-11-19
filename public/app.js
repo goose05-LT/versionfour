@@ -346,50 +346,88 @@ async function loadImportFilter() {
   $('filter-include-inactive').checked = current.filter.includeInactive;
   $('filter-exclude-accounts').checked = current.filter.excludeAccountsOnly;
 
+  $('filter-include-stopped').checked = current.filter.includeStopped;
+
   const list = $('toplevel-list');
-  let topLevels = [];
-  let source = null;
+  let options;
   try {
-    const result = await api('/api/clients/import/toplevels');
-    topLevels = result.topLevels;
-    source = result.source;
+    options = await api('/api/clients/import/options');
   } catch (err) {
-    list.replaceChildren();
-    const notice = text('div', err.payload?.needsConnector || err.status === 503
-      ? 'Halo is not connected yet, so the top levels cannot be listed. Set it up on the Connectors screen.'
-      : `Could not read the top levels from Halo: ${err.message}`, 'notice warn');
-    list.append(notice);
+    list.replaceChildren(text('div', err.payload?.needsConnector || err.status === 503
+      ? 'Halo is not connected yet, so the filter options cannot be listed. Add it on the Integrations screen.'
+      : `Could not read the filter options from Halo: ${err.message}`, 'notice warn'));
     return;
   }
 
-  list.replaceChildren();
-  if (source === 'clients') {
-    list.append(text('p',
-      'Read from the client records, because this Halo application cannot see the top level list. Only top levels that have at least one client appear here.',
+  renderFilterOptions(options, current.filter);
+}
+
+// One renderer for all three lists, used both on load and after a preview,
+// so the counts shown are always from the same sweep as the plan.
+function renderFilterOptions(options, filter) {
+  const draw = (hostId, rows, chosen, kind, emptyMeansAny) => {
+    const host = $(hostId);
+    host.replaceChildren();
+    if (rows.length === 0) {
+      // Absent is not empty: say Halo returned nothing rather than drawing
+      // an empty box that reads as "no options exist".
+      host.append(text('p', 'Halo returned no options for this.', 'muted hint'));
+      return;
+    }
+    for (const row of rows) {
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = row.id;
+      box.checked = chosen.includes(row.id);
+      box.dataset[kind] = 'true';
+      box.addEventListener('change', updateAnyChips);
+      const count = row.clientCount === null || row.clientCount === undefined
+        ? `id ${row.id}`
+        : `id ${row.id}, ${row.clientCount} clients`;
+      label.append(box, text('span', `${row.name || 'unnamed'} `), text('span', count, 'count'));
+      host.append(label);
+    }
+    if (emptyMeansAny) host.dataset.emptyMeansAny = 'true';
+  };
+
+  if (options.source === 'clients') {
+    $('toplevel-list').replaceChildren();
+  }
+  draw('toplevel-list', options.topLevels ?? [], filter.topLevelIds, 'toplevel', false);
+  if (options.source === 'clients') {
+    $('toplevel-list').prepend(text('p',
+      'Read from the client records, because this Halo application cannot see the top level list. Only top levels with at least one client appear.',
       'muted hint'));
   }
-  for (const tl of topLevels) {
-    const label = document.createElement('label');
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.value = tl.id;
-    box.checked = current.filter.topLevelIds.includes(tl.id);
-    box.dataset.toplevel = 'true';
-    const count = tl.clientCount === null || tl.clientCount === undefined
-      ? `id ${tl.id}`
-      : `id ${tl.id}, ${tl.clientCount} clients`;
-    label.append(box, text('span', `${tl.name || 'unnamed'} `), text('span', count, 'count'));
-    list.append(label);
-  }
+  draw('customertype-list', options.customerTypes ?? [], filter.customerTypeIds, 'customertype', true);
+  draw('relationship-list', options.relationships ?? [], filter.relationshipIds, 'relationship', true);
+  updateAnyChips();
+}
+
+// Empty means any, which is easy to misread as "nothing", so the chip says
+// which it is at a glance.
+function updateAnyChips() {
+  const count = (kind) => document.querySelectorAll(`[data-${kind}]:checked`).length;
+  const set = (id, n) => {
+    const chip = $(id);
+    chip.textContent = n === 0 ? 'any' : `${n} chosen`;
+    chip.className = n === 0 ? 'chip' : 'chip ok';
+  };
+  set('type-any-chip', count('customertype'));
+  set('rel-any-chip', count('relationship'));
 }
 
 function readFilterFromScreen() {
-  const ids = [...document.querySelectorAll('[data-toplevel]')]
+  const ticked = (kind) => [...document.querySelectorAll(`[data-${kind}]`)]
     .filter((box) => box.checked)
     .map((box) => Number.parseInt(box.value, 10));
   return {
-    topLevelIds: ids,
+    topLevelIds: ticked('toplevel'),
+    customerTypeIds: ticked('customertype'),
+    relationshipIds: ticked('relationship'),
     includeInactive: $('filter-include-inactive').checked,
+    includeStopped: $('filter-include-stopped').checked,
     excludeAccountsOnly: $('filter-exclude-accounts').checked,
   };
 }
@@ -419,6 +457,10 @@ function stat(n, label, kind = '') {
 
 function renderPreview(plan) {
   $('preview-results').hidden = false;
+
+  // The counts on the filter lists come from the sweep that produced this
+  // plan, so the two can never disagree.
+  if (plan.topLevels) renderFilterOptions(plan, plan.filter);
 
   $('preview-counts').replaceChildren(
     stat(plan.haloTotal, 'in Halo'),

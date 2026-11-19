@@ -86,7 +86,49 @@ export function createHaloConnector(config) {
     return { topLevels: topLevelsFromClients(clients), source: 'clients' };
   }
 
-  return { testConnection, listClients, listTopLevels, baseUrl: client.baseUrl };
+  // Halo keeps its dropdown values in numbered lookup tables. 33 is Customer
+  // Type and 89 is Customer Relationships, read from the live tenant on
+  // 19/11/2026 by scanning for the table whose ids matched the values on the
+  // client records. GET /CustomerType does not exist.
+  const LOOKUPS = { customerType: 33, relationship: 89 };
+
+  async function listLookup(lookupId) {
+    const page = await client.get('/Lookup', { lookupid: lookupId });
+    return readRows(page)
+      .map((row) => ({
+        id: Number.parseInt(row?.id, 10),
+        name: typeof row?.name === 'string' ? row.name.trim() : '',
+      }))
+      .filter((row) => Number.isFinite(row.id) && row.name !== '' && row.name !== 'N/A');
+  }
+
+  // Everything the filter editor needs, from one sweep of the clients plus
+  // two small lookups. Best effort on the lookups: a filter that cannot show
+  // names is worse than one that shows them, but not a reason to fail.
+  async function listFilterOptions() {
+    const { clients } = await listClients();
+    const [customerTypes, relationships] = await Promise.all([
+      listLookup(LOOKUPS.customerType).catch(() => []),
+      listLookup(LOOKUPS.relationship).catch(() => []),
+    ]);
+
+    return {
+      topLevels: topLevelsFromClients(clients),
+      customerTypes: withCounts(customerTypes, clients, (c) => [c.customertype]),
+      relationships: withCounts(relationships, clients,
+        (c) => (c.customer_relationship ?? []).map((r) => r.id)),
+      source: 'clients',
+    };
+  }
+
+  return {
+    testConnection,
+    listClients,
+    listTopLevels,
+    listLookup,
+    listFilterOptions,
+    baseUrl: client.baseUrl,
+  };
 }
 
 // --- pure shaping, exported separately so it can be unit tested -------------
@@ -105,6 +147,24 @@ export function topLevelsFromEndpoint(payload) {
 // Derived from the clients themselves. Carries a count, which the endpoint
 // version cannot give, and which is what actually helps somebody tune a
 // filter against 1,501 rows.
+// A lookup option nobody has a client for is noise on a filter screen, and a
+// count is what actually tells somebody whether ticking it will do anything.
+// Options with no clients are kept, with a count of 0, because absent is not
+// empty and a missing option looks like Halo does not have it.
+export function withCounts(options, clients, idsOf) {
+  const counts = new Map();
+  for (const client of clients ?? []) {
+    for (const id of idsOf(client) ?? []) {
+      const n = Number.parseInt(id, 10);
+      if (!Number.isFinite(n)) continue;
+      counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
+  }
+  return options
+    .map((option) => ({ ...option, clientCount: counts.get(option.id) ?? 0 }))
+    .sort((a, b) => b.clientCount - a.clientCount || a.name.localeCompare(b.name));
+}
+
 export function topLevelsFromClients(clients) {
   const byId = new Map();
   for (const row of clients ?? []) {

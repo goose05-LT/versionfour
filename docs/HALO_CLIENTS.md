@@ -43,7 +43,7 @@ on the first morning, exactly like the ITGlue instance it replaces.
 | `toplevel_name` | string | Denormalised label for the above |
 | `inactive` | bool | The status filter. See the trap below |
 | `customer_relationship` | array | `[{id, name}]`, for example `Customer`. The closest thing to a client type |
-| `customertype` | int | Present on every record, `0` on everything sampled. Do not rely on it until a non-zero turns up |
+| `customertype` | int | **25 distinct values** across the 1,501, checked 19/11/2026. Named by lookup table 33. An earlier sample saw only `0` and this file said not to rely on it; that was wrong |
 | `is_account` | bool | An accounts-only shell rather than a real client |
 | `is_vip` | bool | Worth surfacing, not worth filtering on |
 | `stopped` | int | Service stopped. Distinct from `inactive`, and worth watching |
@@ -159,6 +159,51 @@ The ordering matters. A sync may move a client to inactive. **A sync must
 never archive and must never delete.** Those are human decisions about a
 business relationship, and a product that lets a nightly job make them will
 eventually destroy documentation somebody still needed.
+
+---
+
+## Halo's lookup tables
+
+There is no `GET /CustomerType` and no `GET /CustomerRelationship`: both 404.
+Halo keeps its dropdown values in numbered lookup tables, read through
+`GET /Lookup?lookupid=N`, which the read-only application can see.
+
+Found 19/11/2026 by scanning ids 1 to 40 for the table whose ids matched the
+values sitting on the client records:
+
+| lookupid | What |
+|---|---|
+| 33 | Customer Type |
+| 89 | Customer Relationships |
+| 11 | The index of every other lookup table, which is how the rest were found |
+
+Customer type values, live:
+
+| id | Name | Clients in 482/722 |
+|---|---|---|
+| 34 | Managed Services - Premium | 36 |
+| 33 | Managed Services - Standard | 25 |
+| 35 | Managed Client - Essential Support | 4 |
+| 30 | Services Only Client | 2 |
+| 31 | Adhoc Client - No Agreement | 0 |
+| 17 | Not-a-fit | 0 |
+| 37 | Partner MSP | 0 |
+| 38 | No Active Services | 0 |
+
+### Which fields are worth filtering on
+
+Tallied across all 1,501 on 19/11/2026. A filter on a field that never
+varies is a control that does nothing.
+
+| Field | Distinct values | Verdict |
+|---|---|---|
+| `toplevel_id` | 12 | The primary gate |
+| `customertype` | 25 | Filterable, named by lookup 33 |
+| `customer_relationship` | 7 combinations | Filterable, named by lookup 89 |
+| `inactive` | 2, and 1,000 of 1,501 are inactive | Its own switch |
+| `stopped` | 2, 43 clients stopped | Its own switch, not the same as inactive |
+| `is_vip` | 2, 18 clients | Worth showing, not worth filtering on |
+| `is_account` | **1. False on every single client** | Rule kept, currently excludes nothing |
 
 ---
 

@@ -6,6 +6,7 @@ import {
   changesBetween,
   decide,
   excludedSummary,
+  label,
   normaliseFilter,
   normaliseHaloClient,
   planImport,
@@ -177,6 +178,90 @@ describe('decide', () => {
   it('refuses a record with no top level or no name', () => {
     assert.equal(run({ toplevel_id: null }).include, false);
     assert.equal(run({ name: '   ' }).include, false);
+  });
+});
+
+describe('customer type, relationship and stopped', () => {
+  // Real values from Halo lookup 33, read from the live tenant.
+  const customerTypes = [
+    { id: 33, name: 'Managed Services - Standard' },
+    { id: 34, name: 'Managed Services - Premium' },
+    { id: 30, name: 'Services Only Client' },
+  ];
+  const relationships = [
+    { id: 1, name: 'Customer' },
+    { id: 2, name: 'Managed Support' },
+    { id: 3, name: 'Managed Security' },
+  ];
+  const lookups = { customerTypes, relationships };
+
+  const client = (overrides = {}) => label(
+    normaliseHaloClient(haloClient(overrides)),
+    lookups,
+  );
+
+  it('reads the customer type off the record', () => {
+    assert.equal(client({ customertype: 34 }).customerType, 34);
+  });
+
+  it('names the type from the lookup, so a reason is readable', () => {
+    const c = client({ customertype: 34 });
+    assert.equal(c.customerTypeName, 'Managed Services - Premium');
+    const verdict = decide(c, { topLevelIds: [482], customerTypeIds: [33] });
+    assert.equal(verdict.include, false);
+    assert.match(verdict.reason, /Managed Services - Premium is not imported/);
+  });
+
+  it('treats an empty type list as any, not as none', () => {
+    assert.equal(decide(client({ customertype: 34 }), { topLevelIds: [482] }).include, true);
+    assert.equal(decide(client({ customertype: 0 }), { topLevelIds: [482] }).include, true);
+  });
+
+  it('keeps only the chosen types when some are chosen', () => {
+    const filter = { topLevelIds: [482], customerTypeIds: [33, 34] };
+    assert.equal(decide(client({ customertype: 34 }), filter).include, true);
+    assert.equal(decide(client({ customertype: 30 }), filter).include, false);
+  });
+
+  it('matches a client holding any one of the chosen relationships', () => {
+    const c = client({ customer_relationship: [{ id: 1, name: 'Customer' }, { id: 2, name: 'Managed Support' }] });
+    assert.deepEqual(c.relationshipIds, [1, 2]);
+    assert.equal(decide(c, { topLevelIds: [482], relationshipIds: [3] }).include, false);
+    assert.equal(decide(c, { topLevelIds: [482], relationshipIds: [2] }).include, true);
+    assert.equal(decide(c, { topLevelIds: [482], relationshipIds: [2, 3] }).include, true);
+  });
+
+  it('refuses a client with no relationships when some are required', () => {
+    const c = client({ customer_relationship: [] });
+    assert.equal(decide(c, { topLevelIds: [482], relationshipIds: [1] }).include, false);
+  });
+
+  it('treats stopped as its own fact, separate from inactive', () => {
+    const stopped = client({ stopped: 1, inactive: false });
+    assert.equal(stopped.haloInactive, false);
+    assert.equal(decide(stopped, { topLevelIds: [482] }).include, true);
+    assert.equal(decide(stopped, { topLevelIds: [482], includeStopped: false }).include, false);
+    // And a client that is merely inactive is not caught by the stopped rule.
+    const inactive = client({ stopped: 0, inactive: true });
+    assert.equal(decide(inactive, { topLevelIds: [482], includeStopped: false }).include, true);
+  });
+
+  it('carries the chosen ids through normaliseFilter', () => {
+    const rules = normaliseFilter({ customerTypeIds: ['34', 33, 'x'], relationshipIds: [2] });
+    assert.deepEqual(rules.customerTypeIds, [33, 34]);
+    assert.deepEqual(rules.relationshipIds, [2]);
+    assert.equal(rules.includeStopped, true);
+  });
+
+  it('plans with the lookups so excluded reasons carry names', () => {
+    const plan = planImport(
+      [haloClient({ id: 1, customertype: 30 })],
+      [],
+      { topLevelIds: [482], customerTypeIds: [34] },
+      lookups,
+    );
+    assert.equal(plan.counts.excluded, 1);
+    assert.match(plan.excluded[0].reason, /Services Only Client/);
   });
 });
 

@@ -7,6 +7,7 @@ const COLUMNS = `
   id, tenant_id, halo_id, name, top_level_id, top_level_name,
   status, archived_at, archived_by, halo_inactive, stopped, is_vip, is_account,
   itglue_id, xero_id, xero_tenant_id, accounts_id,
+  customer_type, customer_type_name,
   body, source, last_synced_at,
   version, created_at, updated_at, deleted_at
 `;
@@ -16,7 +17,8 @@ const COLUMNS = `
 const IMPORT_COLUMNS = `
   id, halo_id, name, top_level_id, top_level_name, status,
   halo_inactive, stopped, is_vip, is_account,
-  itglue_id, xero_id, xero_tenant_id, accounts_id, version
+  itglue_id, xero_id, xero_tenant_id, accounts_id,
+  customer_type, customer_type_name, version
 `;
 
 export async function listForImport(tenantId) {
@@ -103,6 +105,7 @@ export async function topLevelsInUse(tenantId) {
 const WRITE_FIELDS = [
   'name', 'topLevelId', 'topLevelName', 'haloInactive', 'stopped',
   'isVip', 'isAccount', 'itglueId', 'xeroId', 'xeroTenantId', 'accountsId',
+  'customerType', 'customerTypeName',
 ];
 
 function valuesFor(client) {
@@ -118,6 +121,8 @@ function valuesFor(client) {
     client.xeroId,
     client.xeroTenantId,
     client.accountsId,
+    client.customerType,
+    client.customerTypeName,
     JSON.stringify(client.body ?? {}),
   ];
 }
@@ -137,8 +142,8 @@ export async function applyImportPlan(tenantId, plan) {
         `INSERT INTO clients
            (tenant_id, halo_id, name, top_level_id, top_level_name, halo_inactive,
             stopped, is_vip, is_account, itglue_id, xero_id, xero_tenant_id,
-            accounts_id, body, status, source, last_synced_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'halo', $16)
+            accounts_id, customer_type, customer_type_name, body, status, source, last_synced_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, 'halo', $18)
          ON CONFLICT DO NOTHING`,
         [tenantId, row.client.haloId, ...valuesFor(row.client), row.status, syncedAt],
       );
@@ -150,8 +155,9 @@ export async function applyImportPlan(tenantId, plan) {
         `UPDATE clients
             SET name = $3, top_level_id = $4, top_level_name = $5, halo_inactive = $6,
                 stopped = $7, is_vip = $8, is_account = $9, itglue_id = $10,
-                xero_id = $11, xero_tenant_id = $12, accounts_id = $13, body = $14,
-                status = $15, last_synced_at = $16,
+                xero_id = $11, xero_tenant_id = $12, accounts_id = $13,
+                customer_type = $14, customer_type_name = $15, body = $16,
+                status = $17, last_synced_at = $18,
                 version = version + 1, updated_at = now()
           WHERE tenant_id = $1 AND halo_id = $2 AND deleted_at IS NULL
             AND status <> 'archived'`,

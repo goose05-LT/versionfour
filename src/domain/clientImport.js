@@ -19,20 +19,35 @@
 // but a business question. All of these are changeable on screen.
 export const DEFAULT_FILTER = Object.freeze({
   topLevelIds: Object.freeze([482, 722]),
+  // Empty means any. These narrow what the top level gate let through, so
+  // leaving them empty is the sane default rather than a broken filter.
+  customerTypeIds: Object.freeze([]),
+  relationshipIds: Object.freeze([]),
   // Inactive clients still come in, marked inactive. They do not vanish:
   // offboarding takes months and the documentation is needed throughout.
   includeInactive: true,
-  // An accounts-only shell is a billing record, not infrastructure.
+  // stopped is distinct from inactive: service stopped, client still there.
+  includeStopped: true,
+  // An accounts-only shell is a billing record, not infrastructure. False on
+  // every one of the 1,501 as of 19/11/2026, so this rule currently excludes
+  // nothing. Kept because Halo can start setting it at any time.
   excludeAccountsOnly: true,
 });
 
+function intList(value, fallback) {
+  const source = Array.isArray(value) ? value : fallback;
+  return [...new Set((source ?? []).map((n) => Number.parseInt(n, 10)).filter(Number.isFinite))]
+    .sort((a, b) => a - b);
+}
+
 export function normaliseFilter(filter) {
   const source = filter ?? {};
-  const ids = Array.isArray(source.topLevelIds) ? source.topLevelIds : DEFAULT_FILTER.topLevelIds;
   return {
-    topLevelIds: [...new Set(ids.map((n) => Number.parseInt(n, 10)).filter(Number.isFinite))]
-      .sort((a, b) => a - b),
+    topLevelIds: intList(source.topLevelIds, DEFAULT_FILTER.topLevelIds),
+    customerTypeIds: intList(source.customerTypeIds, DEFAULT_FILTER.customerTypeIds),
+    relationshipIds: intList(source.relationshipIds, DEFAULT_FILTER.relationshipIds),
     includeInactive: source.includeInactive !== false,
+    includeStopped: source.includeStopped !== false,
     excludeAccountsOnly: source.excludeAccountsOnly !== false,
   };
 }
@@ -75,13 +90,17 @@ export function normaliseHaloClient(raw) {
     xeroId: textOrNull(raw.xeroid),
     xeroTenantId: textOrNull(raw.xero_tenant_id),
     accountsId: textOrNull(raw.accountsid),
+    // A non-zero turned up: 25 distinct values across the 1,501, named by
+    // Halo's lookup table 33. Filterable, so it is a header field.
+    customerType: intOrNull(raw.customertype),
+    customerTypeName: null,
+    relationshipIds: Array.isArray(raw.customer_relationship)
+      ? raw.customer_relationship.map((r) => intOrNull(r?.id)).filter((n) => n !== null)
+      : [],
     body: {
       customerRelationship: Array.isArray(raw.customer_relationship)
         ? raw.customer_relationship.map((r) => ({ id: r?.id ?? null, name: cleanName(r?.name) }))
         : [],
-      // Present on every record and 0 on everything sampled. Carried, not
-      // relied on, until a non-zero turns up.
-      customerType: intOrNull(raw.customertype),
       colour: textOrNull(raw.colour),
       logo: textOrNull(raw.logo),
       cautomateId: textOrNull(raw.cautomateid),
@@ -115,6 +134,21 @@ export function decide(client, filter = DEFAULT_FILTER) {
     };
   }
 
+  // Empty means any, so an untouched list never silently imports nothing.
+  if (rules.customerTypeIds.length > 0 && !rules.customerTypeIds.includes(client.customerType)) {
+    return {
+      include: false,
+      reason: `customer type ${client.customerTypeName ?? client.customerType ?? 'none'} is not imported`,
+    };
+  }
+
+  if (rules.relationshipIds.length > 0) {
+    const matched = client.relationshipIds.some((id) => rules.relationshipIds.includes(id));
+    if (!matched) {
+      return { include: false, reason: 'has none of the chosen relationships' };
+    }
+  }
+
   if (rules.excludeAccountsOnly && client.isAccount) {
     return { include: false, reason: 'is an accounts-only shell' };
   }
@@ -123,9 +157,33 @@ export function decide(client, filter = DEFAULT_FILTER) {
     return { include: false, reason: 'is inactive in Halo' };
   }
 
+  // stopped is service stopped, which is not the same fact as inactive.
+  if (client.stopped > 0 && !rules.includeStopped) {
+    return { include: false, reason: 'has service stopped in Halo' };
+  }
+
   return {
     include: true,
     reason: client.haloInactive ? 'imported, inactive in Halo' : 'imported',
+  };
+}
+
+// Puts the human names from Halo's lookup tables onto a normalised client,
+// so a preview says "Managed Services - Premium" and not "34".
+export function label(client, { customerTypes = [], relationships = [] } = {}) {
+  if (!client) return client;
+  const type = customerTypes.find((t) => t.id === client.customerType);
+  return {
+    ...client,
+    customerTypeName: type ? type.name : null,
+    body: {
+      ...client.body,
+      customerRelationship: client.relationshipIds.map((id) => {
+        const match = relationships.find((r) => r.id === id);
+        const existing = client.body.customerRelationship.find((r) => r.id === id);
+        return { id, name: match?.name ?? existing?.name ?? '' };
+      }),
+    },
   };
 }
 
@@ -138,6 +196,7 @@ export function statusFor(client) {
 const COMPARED = [
   'name', 'topLevelId', 'topLevelName', 'haloInactive', 'stopped',
   'isVip', 'isAccount', 'itglueId', 'xeroId', 'xeroTenantId', 'accountsId',
+  'customerType', 'customerTypeName',
 ];
 
 // What would actually change, field by field, so the preview can say so
@@ -163,7 +222,7 @@ export function changesBetween(existing, incoming) {
 //
 // haloClients: raw records straight from the API
 // existing:    what is already in VersionFour, normalised, keyed by haloId
-export function planImport(haloClients, existing = [], filter = DEFAULT_FILTER) {
+export function planImport(haloClients, existing = [], filter = DEFAULT_FILTER, lookups = {}) {
   const rules = normaliseFilter(filter);
   const byHaloId = new Map(
     existing.filter((c) => c.haloId !== null && c.haloId !== undefined)
@@ -178,11 +237,14 @@ export function planImport(haloClients, existing = [], filter = DEFAULT_FILTER) 
   const seen = new Set();
 
   for (const raw of haloClients ?? []) {
-    const client = normaliseHaloClient(raw);
-    if (!client) {
+    const parsed = normaliseHaloClient(raw);
+    if (!parsed) {
       excluded.push({ client: null, raw, reason: 'record has no usable id' });
       continue;
     }
+    // Named before deciding, so an exclusion reason reads
+    // "Managed Services - Premium is not imported" rather than "34".
+    const client = label(parsed, lookups);
 
     const verdict = decide(client, rules);
     if (!verdict.include) {

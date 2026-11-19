@@ -6,7 +6,7 @@
 // change, so the preview has to be honest about what it does not know.
 
 import { getHaloConnector } from '../connectors/index.js';
-import { topLevelsFromClients } from '../connectors/halo/haloConnector.js';
+import { topLevelsFromClients, withCounts } from '../connectors/halo/haloConnector.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
@@ -52,6 +52,7 @@ const asCreate = (row) => ({
   haloId: row.client.haloId,
   name: row.client.name,
   topLevelName: row.client.topLevelName,
+  customerTypeName: row.client.customerTypeName,
   status: row.status,
   isVip: row.client.isVip,
   itglueId: row.client.itglueId,
@@ -112,17 +113,24 @@ export async function buildPlan(tenantId, { filter = null } = {}) {
     detail: `fetched ${fetched.clients.length} of ${fetched.total} clients`,
   }).catch(() => {});
 
-  const existing = await clientStore.listForImport(tenantId);
-  const plan = planImport(fetched.clients, existing, settings.filter);
+  const [customerTypes, relationships] = await Promise.all([
+    connector.listLookup(33).catch(() => []),
+    connector.listLookup(89).catch(() => []),
+  ]);
 
-  return { plan, settings, fetched, pages };
+  const existing = await clientStore.listForImport(tenantId);
+  const plan = planImport(fetched.clients, existing, settings.filter, { customerTypes, relationships });
+
+  return { plan, settings, fetched, pages, lookups: { customerTypes, relationships } };
 }
 
-export function presentPlan({ plan, settings, fetched }) {
+export function presentPlan({ plan, settings, fetched, lookups }) {
   return {
     // Derived from the clients this run already fetched, so the filter
     // editor can refresh without a second sweep of 1,501 records.
     topLevels: topLevelsFromClients(fetched.clients),
+    customerTypes: withCounts(lookups?.customerTypes ?? [], fetched.clients, (c) => [c.customertype]),
+    relationships: withCounts(lookups?.relationships ?? [], fetched.clients, (c) => (c.customer_relationship ?? []).map((r) => r.id)),
     filter: plan.filter,
     filterIsDefault: settings.isDefault ?? false,
     filterVersion: settings.version ?? null,
@@ -194,9 +202,9 @@ export async function apply(req, tenantId, { filter = null } = {}) {
   };
 }
 
-export async function listTopLevels(tenantId) {
+export async function listFilterOptions(tenantId) {
   const connector = await getHaloConnector(tenantId);
-  return connector.listTopLevels();
+  return connector.listFilterOptions();
 }
 
 export async function testConnection(req, tenantId) {
