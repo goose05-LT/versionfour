@@ -53,8 +53,20 @@ export function safeDetail(detail) {
       continue;
     }
     if (value === null || value === undefined) continue;
+    if (Array.isArray(value)) {
+      // A short list of plain values is the answer to "what was applied",
+      // so it is kept. Recording "2" where [482, 722] belongs makes the
+      // trail useless for exactly the question it exists to answer.
+      // Anything longer, or holding objects, is a vendor payload and only
+      // its size is recorded.
+      const primitives = value.every((v) => v === null || typeof v !== 'object');
+      out[key] = primitives && value.length <= 50
+        ? value.map((v) => (typeof v === 'string' ? v.slice(0, 120) : v))
+        : value.length;
+      continue;
+    }
     if (typeof value === 'object') {
-      out[key] = Array.isArray(value) ? value.length : safeDetail(value);
+      out[key] = safeDetail(value);
       continue;
     }
     out[key] = typeof value === 'string' ? value.slice(0, 500) : value;

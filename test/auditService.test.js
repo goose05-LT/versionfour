@@ -32,9 +32,22 @@ describe('safeDetail', () => {
     assert.equal(safeDetail({ NewPassword: 'abc' }).NewPassword, '[redacted]');
   });
 
-  it('records how many, not what came back', () => {
-    // Never a vendor response wholesale.
-    assert.equal(safeDetail({ devices: [1, 2, 3] }).devices, 3);
+  it('keeps a short list of plain values, because that is the answer', () => {
+    // "Which top levels were imported" is the question the trail exists to
+    // answer, and recording the length instead would fail it.
+    assert.deepEqual(safeDetail({ topLevelIds: [482, 722] }).topLevelIds, [482, 722]);
+    assert.deepEqual(safeDetail({ names: ['a', 'b'] }).names, ['a', 'b']);
+  });
+
+  it('records how many for a long list', () => {
+    const many = Array.from({ length: 80 }, (_, i) => i);
+    assert.equal(safeDetail({ ids: many }).ids, 80);
+  });
+
+  it('records how many, not what came back, for a vendor payload', () => {
+    // Never a vendor response wholesale: these carry serial numbers, public
+    // IPs, wifi keys and user names.
+    assert.equal(safeDetail({ devices: [{ serial: 'ABC' }, { serial: 'DEF' }] }).devices, 2);
   });
 
   it('truncates a long string rather than storing an essay', () => {

@@ -305,7 +305,13 @@ export async function apply(req, tenantId, { filter = null } = {}) {
       created: applied.created,
       updated: applied.updated,
       haloTotal: built.fetched.total,
+      // The whole filter, so the trail can answer what this run actually
+      // imported rather than only how much of it.
       topLevelIds: plan.filter.topLevelIds,
+      customerTypeIds: plan.filter.customerTypeIds,
+      relationshipIds: plan.filter.relationshipIds,
+      includeInactive: plan.filter.includeInactive,
+      includeStopped: plan.filter.includeStopped,
       sitesFetched: built.fetchedSites.total,
       sitesCreated: sitesApplied.created,
       sitesUpdated: sitesApplied.updated,
