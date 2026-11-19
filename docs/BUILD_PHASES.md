@@ -9,7 +9,7 @@ had said nothing would change, so "the tests pass" is not the bar.
 
 ---
 
-## Phase 0: Foundation
+## Phase 0: Foundation: DONE 19/11/2026
 
 The pipe, with nothing in it.
 
@@ -26,7 +26,7 @@ correct.
 
 ---
 
-## Phase 1: Sign in, and the audit log
+## Phase 1: Sign in, and the audit log: DONE 19/11/2026
 
 - Entra OIDC with **certificate client assertion**, not a client secret
 - Server side sessions in Postgres
@@ -45,10 +45,11 @@ audit log.
 
 ---
 
-## Phase 2: The client list
+## Phase 2: The client list: DONE 19/11/2026
 
-**This is the current piece of work.** Everything else below is context so
-that phase 2 is built in a way the rest can stand on.
+Done. 65 clients and 193 sites live in production, imported from Halo and
+checked by Glyn. Sites were added to this phase because a client has many
+of them and documentation hangs off a site as often as off a client.
 
 - The Halo connector, through the standard seam, against the REST API
 - `connector_credentials` with the key encrypted at rest
@@ -75,7 +76,42 @@ actually looks after, with nothing in the list he would have to ignore.
 
 ---
 
-## Phase 3: Identity across systems
+## Phase 3: Assets, and the asset type map: PROPOSED, not yet agreed
+
+Asked for by Glyn on 19/11/2026. **Inserted here as a proposal rather than
+agreed**, because it pushes every later phase down a number and that is his
+call, not mine. See `docs/ASSETS.md` for the design and the real data.
+
+The short version: Halo has 11,717 assets across 59 asset types, and those
+types carry three different naming conventions, several duplicates
+(`NMS_ROUTER` and `Router` both exist) and fifteen entries that are not
+devices at all. VersionFour owns its own asset types and every connector
+maps into them, which is the same shape as the client spine one level down.
+
+- `asset_types`, Lindentech's own list, with a `kind` of device, record or
+  service. Editable, because the right list is a business decision
+- `asset_type_mappings`, one row per vendor type, so Ninja and Unifi map
+  into the same list later without touching the assets themselves
+- The assets, carrying both the vendor's type and the VersionFour one, so a
+  wrong mapping is visible and reversible rather than baked in at import
+- **No silent auto-mapping. A person confirms every type**, the same rule
+  phase 4 sets for identity, for the same reason
+- **An unmapped type still imports** and says so. An unmapped Halo type with
+  400 assets behind it is the most interesting row on the screen
+- Filtered by client, because `GET /Asset` caps `page_size` at 50 and
+  `client_id` filters server side. 65 clients of a few pages each, not 235
+  pages of everything
+
+**Done when:** a client page shows its devices under Lindentech's own type
+names, and every unmapped Halo type is on a list somebody has to deal with.
+
+**Why it goes before identity:** assets already carry `ninjarmm_id`,
+`auvik_device_id` and `datto_id`, so the next phase inherits a populated
+join rather than starting from names.
+
+---
+
+## Phase 4 (was 3): Identity across systems: NOT STARTED
 
 The hard problem, and it deserves its own phase rather than being smuggled
 into a connector.
@@ -96,7 +132,7 @@ has to deal with.
 
 ---
 
-## Phase 4: The documentation core
+## Phase 5 (was 4): The documentation core: NOT STARTED
 
 The actual ITGlue replacement.
 
@@ -111,7 +147,7 @@ because it is faster, not because they were told to.
 
 ---
 
-## Phase 5: Live infrastructure
+## Phase 6 (was 5): Live infrastructure: NOT STARTED
 
 The part that makes this better than ITGlue rather than merely a copy of it.
 
@@ -127,7 +163,7 @@ stale rather than looking fresh.
 
 ---
 
-## Phase 6: Scheduled sync
+## Phase 7 (was 6): Scheduled sync: DONE 19/11/2026, built early
 
 Everything above is a button until here.
 
@@ -151,7 +187,7 @@ When it does get built, four properties are not optional:
 
 ---
 
-## Phase 7: ITGlue migration
+## Phase 8 (was 7): ITGlue migration: NOT STARTED
 
 `itglue_id` is already populated on Halo clients, so the join is an id rather
 than a name match. That is worth a great deal and is the reason this phase is
@@ -159,7 +195,7 @@ tractable at all.
 
 ---
 
-## Phase 8: Credentials and secrets
+## Phase 9 (was 8): Credentials and secrets: NOT STARTED
 
 Last, and the one phase that cannot be hurried.
 
@@ -178,9 +214,36 @@ reveal, a break-glass path, and a threat model written down before any code.
 
 ---
 
+## Where this is up to, 19/11/2026
+
+| Phase | State |
+|---|---|
+| 0 Foundation | Done, deployed |
+| 1 Sign in and audit log | Done, real Entra sign in and a real refusal, both audited |
+| 2 Client list and sites | Done, 65 clients and 193 sites live |
+| 3 Assets and the type map | Proposed, waiting on Glyn |
+| 4 Identity across systems | Not started |
+| 5 Documentation core | Not started |
+| 6 Live infrastructure | Not started |
+| 7 Scheduled sync | Done, built early, off in production until switched on |
+| 8 ITGlue migration | Not started |
+| 9 Credentials | Not started |
+
+Phase 7 was built out of order because Glyn asked for the import to run on a
+schedule. Its own rule was still honoured: a real run was applied and looked
+at first, and it is off in production until somebody turns it on.
+
+---
+
 ## Open questions for Glyn
 
-- Which top levels get imported. Proposal in `docs/HALO_CLIENTS.md`
+- ~~Which top levels get imported.~~ Closed 19/11/2026: 482 and 722. See
+  `docs/HALO_CLIENTS.md`
+- **Whether phase 3 is assets, which pushes everything after it down a
+  number.** Proposed 19/11/2026, not yet agreed
+- **Whether the proposed asset type list is right.** See `docs/ASSETS.md`.
+  `MAC` against `Macbook`, `ProjectService`, `Security Products` and
+  `Sim Cards` need somebody who knows what Lindentech puts in them
 - ~~Whether VersionFour signs in against the **same Lindentech Entra tenant**
   as Runway.~~ Closed 19/11/2026: yes. Every Lindentech subscription sits in
   tenant `b431d9eb-f158-4a6a-a09d-dab4f79db809`, so there was never a second
