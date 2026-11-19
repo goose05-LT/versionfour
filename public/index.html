@@ -21,7 +21,7 @@
 
     <div id="signin-entra" hidden>
       <a href="/auth/signin"><button class="primary" type="button">Sign in with your Lindentech account</button></a>
-      <p class="muted" style="font-size:13px;margin:10px 0 0;text-align:center">
+      <p class="muted hint centred">
         An account has to be created for you first. Signing in does not create one.
       </p>
     </div>
@@ -44,7 +44,7 @@
     <div id="totp-block" hidden>
       <div class="divider">authenticator</div>
       <div id="totp-enrol" hidden>
-        <p style="font-size:13px;margin:0 0 8px">
+        <p class="hint">
           This account has no authenticator yet. Add this to your authenticator app,
           then enter the code it shows.
         </p>
@@ -56,7 +56,7 @@
                pattern="[0-9]{6}" maxlength="6" required>
         <button class="primary" type="submit">Sign in</button>
       </form>
-      <button class="link" type="button" id="totp-cancel" style="width:100%;margin-top:8px">Start again</button>
+      <button class="link wide" type="button" id="totp-cancel">Start again</button>
     </div>
   </div>
 </div>
@@ -115,7 +115,7 @@
         <button class="small" type="button" id="audit-apply">Apply</button>
         <button class="small" type="button" id="audit-refresh">Refresh</button>
       </div>
-      <div class="card" style="padding:0">
+      <div class="card flush">
         <table>
           <thead>
             <tr>
@@ -151,7 +151,7 @@
           <button class="primary" type="submit">Create</button>
         </form>
       </div>
-      <div class="card" style="padding:0">
+      <div class="card flush">
         <table>
           <thead>
             <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last signed in</th><th></th></tr>

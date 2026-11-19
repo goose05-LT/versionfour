@@ -135,7 +135,13 @@ export async function completeEntraSignIn(req, res, { state, code }) {
   }
 
   // Entra has already done MFA, so an SSO user does not do TOTP again.
-  await userStore.recordLogin(tenantId, user.id, { method: 'entra', entraOid: identity.oid });
+  const linkedOid = user.entraOid !== identity.oid;
+  // The row as it now is, not as it was read: what comes back says the
+  // account is linked, because by this line it is.
+  const refreshed = await userStore.recordLogin(tenantId, user.id, {
+    method: 'entra',
+    entraOid: identity.oid,
+  }) ?? user;
   const session = await sessions.startSession(req, res, {
     tenantId,
     userId: user.id,
@@ -150,10 +156,10 @@ export async function completeEntraSignIn(req, res, { state, code }) {
     actorLabel: user.email,
     objectType: 'session',
     objectId: session.id,
-    detail: { method: 'entra', linkedOid: user.entraOid !== identity.oid },
+    detail: { method: 'entra', linkedOid },
   });
 
-  return { user, redirectTo: safeRedirect(flow.redirectTo, '/') };
+  return { user: refreshed, redirectTo: safeRedirect(flow.redirectTo, '/') };
 }
 
 // --- Password, the break-glass path -----------------------------------------
@@ -300,7 +306,9 @@ export async function completeTotp(req, res, { challengeId, code }) {
     });
   }
 
-  await userStore.recordLogin(tenantId, user.id, { method: 'password' });
+  // Read back after the enrolment above, so what comes back does not say the
+  // authenticator is missing at the moment it was confirmed.
+  const refreshed = await userStore.recordLogin(tenantId, user.id, { method: 'password' }) ?? user;
   const session = await sessions.startSession(req, res, {
     tenantId,
     userId: user.id,
@@ -318,7 +326,7 @@ export async function completeTotp(req, res, { challengeId, code }) {
     detail: { method: 'password' },
   });
 
-  return { user };
+  return { user: refreshed };
 }
 
 export async function signOut(req, res) {

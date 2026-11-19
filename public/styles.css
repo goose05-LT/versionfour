@@ -145,6 +145,16 @@ h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
 
 .card.narrow { max-width: 420px; margin-inline: auto; }
 
+/* A card whose only child is a table, so the table meets its edges. */
+.card.flush { padding: 0; }
+
+/* Small print under a control. The Content Security Policy is script-src
+   and style-src 'self', so there are no inline style attributes anywhere in
+   index.html and these have to be classes. */
+.hint { font-size: 13px; margin: 0 0 8px; }
+.hint.centred { margin: 10px 0 0; text-align: center; }
+.wide { width: 100%; margin-top: 8px; }
+
 /* Chips */
 
 .chip {
