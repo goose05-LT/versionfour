@@ -88,33 +88,46 @@ Read live from `GET /TopLevel`:
 | 1 | Prospects |
 | 157 | Ex-Clients |
 
-### Proposed default import filter
+### The default import filter
 
-**This is a proposal, not a decision. Glyn confirms it before it ships.**
+**Confirmed by Glyn on 19/11/2026 against a live preview**, not assumed.
+The filter is editable on the Import screen; this is only the default.
 
-Import:
+Import, 69 clients:
 
-- **482 Managed Services - Corporate Clients**
-- **722 Managed Services - Enterprise Clients**
+- **482 Managed Services - Corporate Clients**, 63 clients
+- **722 Managed Services - Enterprise Clients**, 6 clients
 
 These are the clients whose infrastructure Lindentech actually runs, which
 is the entire subject of the documentation.
 
-Probably import, worth asking:
+**156 Internal Use Only was tried and dropped.** It holds 11 clients and
+only about three are real. The other eight are `do not use`, three test
+companies, `1 All Clients`, a `DEV CLIENT - INVOICING` shell and an
+individual's email address as a client. Lindentech's own record is in there,
+which is the only argument for it, and it is not worth eight rows every
+technician has to learn to ignore. Turn it on in the filter if that changes.
 
-- **152 Voice Channel Partners** and **153 Adhoc Clients**. There is real
-  infrastructure here, but whether Lindentech documents it is a business
+Left out, and why:
+
+- **1 Prospects**, 928 of them, not clients yet and nothing to document
+- **152 Voice Channel Partners**, 185, real infrastructure but a business
   question
-- **156 Internal Use Only**, because Lindentech itself needs documenting and
-  lives somewhere in here
+- **153 Adhoc Clients**, 140, same question
+- **157 Ex-Clients**, 61, offboarded
+- **154 Website Client**, 52, a website and nothing else
+- **158 Invoicing Only**, 29, a billing shell
+- **160 Personal Customers**, 17, home users
+- **-1 and 0**, 9 between them, clients with no real top level set
 
-Do not import:
+### What the first live preview found
 
-- **1 Prospects**, not clients yet, nothing to document
-- **157 Ex-Clients**, offboarded
-- **158 Invoicing Only**, a billing shell with no infrastructure behind it
-- **160 Personal Customers**, home users
-- **154 Website Client**, a website and nothing else
+- **All 69 carry an `itglue_id`**, and 68 carry a `xeroid`. The ITGlue
+  migration join is fully populated, so phase 7 is an id match rather than a
+  name match. That is worth a great deal
+- 15 are flagged VIP
+- None of the 69 are inactive in Halo today, so the inactive path has not
+  yet been exercised against real data
 
 ---
 
@@ -146,6 +159,22 @@ The ordering matters. A sync may move a client to inactive. **A sync must
 never archive and must never delete.** Those are human decisions about a
 business relationship, and a product that lets a nightly job make them will
 eventually destroy documentation somebody still needed.
+
+---
+
+## The API application VersionFour uses
+
+Created by Glyn on 19/11/2026: Client ID and Secret, agent login, **read
+only** on Clients, Sites, Users, Assets and Knowledge base.
+
+**`GET /TopLevel` is not covered by those permissions** and Halo answers
+**500** rather than 403 when it is missing, which reads like an outage
+rather than a permission. The connector does not need it: every client
+record carries its own `toplevel_id` and `toplevel_name`, so the top level
+list is derived from the clients. That is better anyway, because the derived
+list carries a client count per top level, which is what actually helps
+somebody tune the filter. The screen says when the list was derived, because
+a derived list only contains top levels that have at least one client.
 
 ---
 

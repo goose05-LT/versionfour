@@ -6,12 +6,19 @@
 // VersionFour opens on fifteen hundred rows and is useless on the first
 // morning, exactly like the ITGlue instance it replaces.
 
-// Confirmed 19/11/2026. 482 and 722 are the clients whose infrastructure
-// Lindentech runs. 156 is in because Lindentech has to document itself.
-// 152 and 153 were left out: real infrastructure, but whether they get
-// documented is a business question, and the filter is changeable on screen.
+// Confirmed 19/11/2026 against the live tenant. 482 and 722 are the clients
+// whose infrastructure Lindentech runs: 63 and 6 of them, 69 in total.
+//
+// 156 Internal Use Only was tried and dropped. It holds 11 clients and 8 of
+// them are junk: "do not use", three test companies, "1 All Clients", a
+// DEV CLIENT shell and somebody's email address as a client. Lindentech's
+// own record lives in there too, which is the only reason it was considered,
+// and that is not worth eight rows a technician has to learn to ignore.
+//
+// 152 Voice Channel Partners and 153 Adhoc Clients are real infrastructure
+// but a business question. All of these are changeable on screen.
 export const DEFAULT_FILTER = Object.freeze({
-  topLevelIds: Object.freeze([482, 722, 156]),
+  topLevelIds: Object.freeze([482, 722]),
   // Inactive clients still come in, marked inactive. They do not vanish:
   // offboarding takes months and the documentation is needed throughout.
   includeInactive: true,

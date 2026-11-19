@@ -90,8 +90,8 @@ describe('normaliseHaloClient', () => {
 });
 
 describe('the default filter', () => {
-  it('imports the two managed services top levels and internal use', () => {
-    assert.deepEqual([...DEFAULT_FILTER.topLevelIds], [482, 722, 156]);
+  it('imports the two managed services top levels and nothing else', () => {
+    assert.deepEqual([...DEFAULT_FILTER.topLevelIds], [482, 722]);
   });
 
   it('takes inactive clients in rather than dropping them', () => {
@@ -105,8 +105,8 @@ describe('the default filter', () => {
 
   it('falls back to the default when given nothing', () => {
     // Normalising sorts, so the stored order never changes the comparison.
-    assert.deepEqual(normaliseFilter(undefined).topLevelIds, [156, 482, 722]);
-    assert.deepEqual(normaliseFilter({}).topLevelIds, [156, 482, 722]);
+    assert.deepEqual(normaliseFilter(undefined).topLevelIds, [482, 722]);
+    assert.deepEqual(normaliseFilter({}).topLevelIds, [482, 722]);
   });
 });
 
@@ -138,16 +138,18 @@ describe('decide', () => {
 
   // The trap from HALO_CLIENTS.md, which is the whole reason the top level
   // gate comes before the status gate.
-  it('keeps out client id 1 "do not use" even though it is not inactive', () => {
+  it('keeps out client id 1 "do not use", which the status gate would let in', () => {
     const junk = normaliseHaloClient(haloClient({
       id: 1, name: 'do not use', toplevel_id: 156, inactive: false,
     }));
+    // Its inactive flag is false, so a status-only filter imports it and
+    // looks like it worked. The top level gate is what actually stops it.
     assert.equal(junk.haloInactive, false);
-    // It is in Internal Use Only, which IS imported, so the top level alone
-    // does not save us here. It comes in and a person sees it on the preview.
-    assert.equal(decide(junk).include, true);
-    // With Internal Use Only switched off, it is gone.
-    assert.equal(decide(junk, { topLevelIds: [482, 722] }).include, false);
+    assert.equal(decide(junk).include, false);
+
+    // Switch Internal Use Only on and it arrives, along with seven other
+    // junk rows. That is why 156 is not in the default.
+    assert.equal(decide(junk, { topLevelIds: [482, 722, 156] }).include, true);
   });
 
   it('imports an inactive client, marked inactive', () => {
@@ -283,10 +285,10 @@ describe('planImport', () => {
     }
     const plan = planImport(everything, []);
     assert.equal(plan.counts.fetched, 1501);
-    // Three of ten top levels import, so roughly 30 per cent.
+    // Two of ten top levels import, so roughly a fifth.
     assert.equal(plan.counts.create + plan.counts.excluded, 1501);
-    assert.ok(plan.counts.create > 400 && plan.counts.create < 470, String(plan.counts.create));
-    assert.ok(plan.counts.excluded > 1000);
+    assert.ok(plan.counts.create > 280 && plan.counts.create < 320, String(plan.counts.create));
+    assert.ok(plan.counts.excluded > 1180);
   });
 
   it('survives rubbish in the payload', () => {

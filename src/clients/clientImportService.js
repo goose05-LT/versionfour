@@ -6,6 +6,7 @@
 // change, so the preview has to be honest about what it does not know.
 
 import { getHaloConnector } from '../connectors/index.js';
+import { topLevelsFromClients } from '../connectors/halo/haloConnector.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
@@ -119,6 +120,9 @@ export async function buildPlan(tenantId, { filter = null } = {}) {
 
 export function presentPlan({ plan, settings, fetched }) {
   return {
+    // Derived from the clients this run already fetched, so the filter
+    // editor can refresh without a second sweep of 1,501 records.
+    topLevels: topLevelsFromClients(fetched.clients),
     filter: plan.filter,
     filterIsDefault: settings.isDefault ?? false,
     filterVersion: settings.version ?? null,

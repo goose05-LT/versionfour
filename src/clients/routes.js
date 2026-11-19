@@ -109,7 +109,10 @@ router.put('/import/filter', requireAdmin, async (req, res, next) => {
 // rather than bare ids and cannot drift from what Halo actually has.
 router.get('/import/toplevels', requireAdmin, async (req, res, next) => {
   try {
-    return res.json({ topLevels: await importService.listTopLevels(req.user.tenantId) });
+    // The source matters: derived from clients means only top levels that
+    // have at least one client, which the screen says rather than implying
+    // it has the full list.
+    return res.json(await importService.listTopLevels(req.user.tenantId));
   } catch (err) {
     return handle(err, res, next);
   }

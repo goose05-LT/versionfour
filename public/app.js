@@ -348,8 +348,11 @@ async function loadImportFilter() {
 
   const list = $('toplevel-list');
   let topLevels = [];
+  let source = null;
   try {
-    topLevels = (await api('/api/clients/import/toplevels')).topLevels;
+    const result = await api('/api/clients/import/toplevels');
+    topLevels = result.topLevels;
+    source = result.source;
   } catch (err) {
     list.replaceChildren();
     const notice = text('div', err.payload?.needsConnector || err.status === 503
@@ -360,6 +363,11 @@ async function loadImportFilter() {
   }
 
   list.replaceChildren();
+  if (source === 'clients') {
+    list.append(text('p',
+      'Read from the client records, because this Halo application cannot see the top level list. Only top levels that have at least one client appear here.',
+      'muted hint'));
+  }
   for (const tl of topLevels) {
     const label = document.createElement('label');
     const box = document.createElement('input');
@@ -367,7 +375,10 @@ async function loadImportFilter() {
     box.value = tl.id;
     box.checked = current.filter.topLevelIds.includes(tl.id);
     box.dataset.toplevel = 'true';
-    label.append(box, text('span', `${tl.name} `), text('span', `id ${tl.id}`, 'count'));
+    const count = tl.clientCount === null || tl.clientCount === undefined
+      ? `id ${tl.id}`
+      : `id ${tl.id}, ${tl.clientCount} clients`;
+    label.append(box, text('span', `${tl.name || 'unnamed'} `), text('span', count, 'count'));
     list.append(label);
   }
 }

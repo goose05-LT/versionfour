@@ -68,20 +68,59 @@ export function createHaloConnector(config) {
     return { clients, total: total ?? clients.length };
   }
 
+  // GET /TopLevel needs a permission the client list does not, and Halo
+  // answers 500 rather than 403 when it is missing. Every client record
+  // already carries its own toplevel_id and toplevel_name, so the list is
+  // derived from the clients when the endpoint is not available. The source
+  // comes back with it, because a derived list only contains top levels that
+  // have at least one client, and a screen must not imply otherwise.
   async function listTopLevels() {
-    const page = await client.get('/TopLevel');
-    return readRows(page)
-      .map((row) => ({
-        id: Number.parseInt(row?.id, 10),
-        name: typeof row?.name === 'string' ? row.name.trim() : '',
-      }))
-      .filter((row) => Number.isFinite(row.id));
+    try {
+      const page = await client.get('/TopLevel');
+      const rows = topLevelsFromEndpoint(page);
+      if (rows.length > 0) return { topLevels: rows, source: 'endpoint' };
+    } catch {
+      // Fall through and derive them.
+    }
+    const { clients } = await listClients();
+    return { topLevels: topLevelsFromClients(clients), source: 'clients' };
   }
 
   return { testConnection, listClients, listTopLevels, baseUrl: client.baseUrl };
 }
 
 // --- pure shaping, exported separately so it can be unit tested -------------
+
+export function topLevelsFromEndpoint(payload) {
+  return readRows(payload)
+    .map((row) => ({
+      id: Number.parseInt(row?.id, 10),
+      name: typeof row?.name === 'string' ? row.name.trim() : '',
+      clientCount: null,
+    }))
+    .filter((row) => Number.isFinite(row.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Derived from the clients themselves. Carries a count, which the endpoint
+// version cannot give, and which is what actually helps somebody tune a
+// filter against 1,501 rows.
+export function topLevelsFromClients(clients) {
+  const byId = new Map();
+  for (const row of clients ?? []) {
+    const id = Number.parseInt(row?.toplevel_id, 10);
+    if (!Number.isFinite(id)) continue;
+    const name = typeof row?.toplevel_name === 'string' ? row.toplevel_name.trim() : '';
+    const current = byId.get(id);
+    if (current) {
+      current.clientCount += 1;
+      if (!current.name && name) current.name = name;
+      continue;
+    }
+    byId.set(id, { id, name, clientCount: 1 });
+  }
+  return [...byId.values()].sort((a, b) => b.clientCount - a.clientCount);
+}
 
 // Halo returns either a bare array or an object wrapping one, depending on
 // the endpoint and whether paginate is on.
