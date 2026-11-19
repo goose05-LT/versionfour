@@ -118,7 +118,7 @@
         <table>
           <thead>
             <tr>
-              <th>Name</th><th>Top level</th><th>Status</th>
+              <th>Name</th><th>Top level</th><th>Sites</th><th>Status</th>
               <th>Last synced</th><th>From</th><th></th>
             </tr>
           </thead>
@@ -193,6 +193,23 @@
           <div id="preview-counts" class="stat-row"></div>
           <div id="preview-warnings"></div>
           <button class="primary" type="button" id="import-apply">Apply this import</button>
+        </div>
+
+        <div class="card">
+          <h2>Sites</h2>
+          <p class="muted hint">
+            A site comes in when its client does. There is no separate site
+            filter.
+          </p>
+          <div id="preview-site-counts" class="stat-row"></div>
+          <div id="preview-site-notes"></div>
+        </div>
+
+        <div class="card flush" id="preview-sites-card" hidden>
+          <table>
+            <thead><tr><th>New sites</th><th>Client</th><th>Address</th><th>Ninja</th></tr></thead>
+            <tbody id="preview-sites"></tbody>
+          </table>
         </div>
 
         <div class="card flush" id="preview-create-card">

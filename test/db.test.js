@@ -70,7 +70,7 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
     await query('DELETE FROM clients WHERE tenant_id = $1 AND halo_id >= 900000', [tenant.id])
       .catch(() => {});
     await query(
-      `DELETE FROM connector_credentials WHERE tenant_id = $1 AND provider = 'halo'`,
+      `DELETE FROM connector_credentials WHERE tenant_id = $1 AND provider = 'ninja'`,
       [tenant.id],
     ).catch(() => {});
     await closePool();
@@ -82,6 +82,12 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
   // concern: the product rule about never hard deleting is about client
   // documentation, not about rows a test invented.
   const TEST_HALO_BASE = 900000 + Math.floor(Math.random() * 90000) * 10;
+
+  // The connector fixtures use ninja, never halo. An earlier version used
+  // halo, and running the suite overwrote and then deleted a real set of
+  // Halo credentials somebody had saved in the development database. A test
+  // must not be able to reach a connector anybody has actually configured.
+  const FIXTURE_CONNECTOR = { kind: 'rmm', provider: 'ninja' };
 
   async function makeUser(overrides = {}) {
     const user = await userStore.create(tenant.id, {
@@ -233,14 +239,14 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
     const { query } = await import('../src/db.js');
 
     await connectorStore.upsert(tenant.id, {
-      kind: 'psa',
-      provider: 'halo',
+      kind: 'rmm',
+      provider: 'ninja',
       config: { url: 'https://example.invalid', clientId: 'cid', clientSecret: 'the-secret' },
     });
 
     // What is actually on disk.
     const { rows } = await query(
-      `SELECT config FROM connector_credentials WHERE tenant_id = $1 AND provider = 'halo'`,
+      `SELECT config FROM connector_credentials WHERE tenant_id = $1 AND provider = 'ninja'`,
       [tenant.id],
     );
     const stored = rows[0].config;
@@ -248,37 +254,37 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
     assert.match(stored.clientSecret, /^v1\./);
 
     // What a screen sees.
-    const shown = await connectorStore.findForDisplay(tenant.id, 'psa', 'halo');
+    const shown = await connectorStore.findForDisplay(tenant.id, 'rmm', 'ninja');
     assert.equal(shown.config.clientSecret, '********');
     assert.equal(shown.config.clientId, 'cid');
 
     // What a connector gets.
-    const used = await connectorStore.findForUse(tenant.id, 'psa', 'halo');
+    const used = await connectorStore.findForUse(tenant.id, 'rmm', 'ninja');
     assert.equal(used.config.clientSecret, 'the-secret');
   });
 
   it('keeps the stored secret when a write leaves it blank or sends the mask', async () => {
     const connectorStore = await import('../src/stores/connectorStore.js');
     await connectorStore.upsert(tenant.id, {
-      kind: 'psa', provider: 'halo',
+      kind: 'rmm', provider: 'ninja',
       config: { url: 'https://example.invalid', clientId: 'cid', clientSecret: 'original' },
     });
 
     // Changing the field next to it must not wipe the secret.
     await connectorStore.upsert(tenant.id, {
-      kind: 'psa', provider: 'halo',
+      kind: 'rmm', provider: 'ninja',
       config: { clientId: 'changed', clientSecret: '' },
     });
-    let used = await connectorStore.findForUse(tenant.id, 'psa', 'halo');
+    let used = await connectorStore.findForUse(tenant.id, 'rmm', 'ninja');
     assert.equal(used.config.clientSecret, 'original');
     assert.equal(used.config.clientId, 'changed');
 
     // The mask coming back means "leave it alone", not "set it to asterisks".
     await connectorStore.upsert(tenant.id, {
-      kind: 'psa', provider: 'halo',
+      kind: 'rmm', provider: 'ninja',
       config: { clientSecret: '********' },
     });
-    used = await connectorStore.findForUse(tenant.id, 'psa', 'halo');
+    used = await connectorStore.findForUse(tenant.id, 'rmm', 'ninja');
     assert.equal(used.config.clientSecret, 'original');
   });
 

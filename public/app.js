@@ -249,6 +249,7 @@ async function loadClients() {
     text('span', `${result.counts.active} active`, 'chip ok'),
     text('span', `${result.counts.inactive} inactive`, 'chip warn'),
     text('span', `${result.counts.archived} archived`, 'chip'),
+    text('span', `${result.siteCounts.total} sites`, 'chip'),
   );
 
   const select = $('client-toplevel');
@@ -268,6 +269,8 @@ async function loadClients() {
     const tr = document.createElement('tr');
     tr.append(text('td', client.name));
     tr.append(text('td', client.topLevelName ?? '', 'muted'));
+    // 0 sites and sites never imported are different facts.
+    tr.append(text('td', client.siteCount > 0 ? String(client.siteCount) : 'none', client.siteCount > 0 ? 'mono' : 'mono muted'));
     const statusCell = document.createElement('td');
     statusCell.append(statusChip(client.status));
     tr.append(statusCell);
@@ -463,7 +466,7 @@ function renderPreview(plan) {
   if (plan.topLevels) renderFilterOptions(plan, plan.filter);
 
   $('preview-counts').replaceChildren(
-    stat(plan.haloTotal, 'in Halo'),
+    stat(plan.haloTotal, 'clients in Halo'),
     stat(plan.counts.create, 'to create', 'good'),
     stat(plan.counts.update, 'to update', 'good'),
     stat(plan.counts.unchanged, 'unchanged'),
@@ -471,6 +474,50 @@ function renderPreview(plan) {
     stat(plan.counts.missing, 'here, not in Halo', plan.counts.missing > 0 ? 'warn' : ''),
     stat(plan.counts.blocked, 'archived, skipped', plan.counts.blocked > 0 ? 'warn' : ''),
   );
+
+  // Sites come in with their clients. A run that reports only clients hides
+  // half of what it did.
+  const sites = plan.sites;
+  if (sites) {
+    $('preview-site-counts').replaceChildren(
+      stat(sites.haloTotal, 'sites in Halo'),
+      stat(sites.counts.create, 'to create', 'good'),
+      stat(sites.counts.update, 'to update', 'good'),
+      stat(sites.counts.unchanged, 'unchanged'),
+      stat(sites.counts.excluded, 'not their client'),
+      stat(sites.detail.fetched, 'with address', sites.detail.failed > 0 ? 'warn' : ''),
+    );
+    const notes = $('preview-site-notes');
+    notes.replaceChildren();
+    if (sites.fetchError) {
+      notes.append(text('div', `Sites could not be read from Halo: ${sites.fetchError}`, 'notice bad'));
+    }
+    if (sites.detail.failed > 0) {
+      notes.append(text('div',
+        `${sites.detail.failed} of ${sites.detail.needed} sites would not load their detail, so those keep whatever address and links they already have.`,
+        'notice warn'));
+    }
+    const body = $('preview-sites');
+    body.replaceChildren();
+    for (const row of sites.create) {
+      const tr = document.createElement('tr');
+      tr.append(text('td', row.name));
+      tr.append(text('td', row.clientName, 'muted'));
+      // Absent is not empty: no address fetched is not the same as a site
+      // that has none recorded in Halo.
+      tr.append(text('td', row.address ?? 'no address in Halo', row.address ? '' : 'muted'));
+      tr.append(text('td', row.ninjaId ? 'linked' : 'not linked', row.ninjaId ? 'mono' : 'mono muted'));
+      body.append(tr);
+    }
+    if (sites.truncated.create) {
+      const tr = document.createElement('tr');
+      const td = text('td', `Showing the first ${plan.sampleSize} of ${sites.counts.create}.`, 'muted');
+      td.colSpan = 4;
+      tr.append(td);
+      body.append(tr);
+    }
+    $('preview-sites-card').hidden = sites.counts.create === 0;
+  }
 
   // Say plainly what Apply will not touch, so a run that reports only
   // creates and updates does not read as though these were handled.

@@ -74,6 +74,57 @@ export function createHaloConnector(config) {
   // derived from the clients when the endpoint is not available. The source
   // comes back with it, because a derived list only contains top levels that
   // have at least one client, and a screen must not imply otherwise.
+  // Sites page the same way clients do, and the wrapper key is "sites".
+  async function listSites({ onPage = null } = {}) {
+    const sites = [];
+    let total = null;
+
+    for (let pageNo = 1; pageNo <= MAX_PAGES * 2; pageNo += 1) {
+      const page = await client.get('/Site', {
+        paginate: true,
+        page_size: PAGE_SIZE,
+        page_no: pageNo,
+        includeinactive: true,
+      });
+      const rows = readRows(page);
+      if (total === null) total = readTotal(page);
+      sites.push(...rows);
+      if (onPage) onPage({ pageNo, received: rows.length, soFar: sites.length, total });
+      if (rows.length < PAGE_SIZE) break;
+      if (total !== null && sites.length >= total) break;
+    }
+
+    return { sites, total: total ?? sites.length };
+  }
+
+  // GET /Site carries 24 fields, GET /Site/{id} carries 76. The address and
+  // the Ninja, ITGlue and Azure ids are only in the second, so the detail is
+  // fetched for the sites being kept and no others: around 200 calls rather
+  // than 1,762.
+  async function getSiteDetails(siteIds, { onProgress = null, concurrency = 4 } = {}) {
+    const details = new Map();
+    const failed = [];
+    const queue = [...siteIds];
+
+    async function worker() {
+      while (queue.length > 0) {
+        const id = queue.shift();
+        try {
+          const detail = await client.get(`/Site/${id}`);
+          if (detail) details.set(id, detail);
+        } catch (err) {
+          // Best effort: one site that will not load must not take the
+          // import down, but it is reported rather than passed over.
+          failed.push({ id, reason: err.message });
+        }
+        if (onProgress) onProgress({ done: details.size + failed.length, total: siteIds.length });
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, siteIds.length) }, worker));
+    return { details, failed };
+  }
+
   async function listTopLevels() {
     try {
       const page = await client.get('/TopLevel');
@@ -124,6 +175,8 @@ export function createHaloConnector(config) {
   return {
     testConnection,
     listClients,
+    listSites,
+    getSiteDetails,
     listTopLevels,
     listLookup,
     listFilterOptions,
@@ -187,7 +240,7 @@ export function topLevelsFromClients(clients) {
 export function readRows(payload) {
   if (Array.isArray(payload)) return payload;
   if (!payload || typeof payload !== 'object') return [];
-  for (const key of ['clients', 'client', 'toplevel', 'toplevels', 'records', 'data']) {
+  for (const key of ['clients', 'client', 'sites', 'site', 'toplevel', 'toplevels', 'records', 'data']) {
     if (Array.isArray(payload[key])) return payload[key];
   }
   // Fall back to the first array-valued property rather than silently
