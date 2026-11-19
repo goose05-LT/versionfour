@@ -4,7 +4,15 @@
 // get a bearer token, use it until it expires. The token is cached per
 // client instance so an import of 1,501 clients does not fetch sixteen.
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+// 30 seconds was not enough. A real import makes around 220 calls in a
+// minute and Halo slows under that, so a page fetch timed out and took a
+// whole scheduled run with it. The run recorded its own failure, which is
+// the system working, but the failure itself was ours.
+const DEFAULT_TIMEOUT_MS = 90_000;
+// One retry on a timeout or a 429. Halo slowing down briefly is not the
+// same as Halo being broken, and at 3am nobody is going to press the button
+// again.
+const RETRY_DELAYS_MS = [2_000, 8_000];
 // Refreshed a minute early, so a token does not expire mid page.
 const EXPIRY_SKEW_MS = 60_000;
 
@@ -98,8 +106,25 @@ export function createHaloClient(config) {
     return fetchToken();
   }
 
-  // GET against the Halo API. `path` is relative, for example "/Client".
-  async function get(path, params = {}, { retryOn401 = true } = {}) {
+  const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(); });
+
+  // GET against the Halo API, with a short retry on the failures that are
+  // worth retrying. `path` is relative, for example "/Client".
+  async function get(path, params = {}, options = {}) {
+    let lastError = null;
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+      try {
+        return await getOnce(path, params, options);
+      } catch (err) {
+        lastError = err;
+        if (!err.retryable || attempt === RETRY_DELAYS_MS.length) throw err;
+        await wait(RETRY_DELAYS_MS[attempt]);
+      }
+    }
+    throw lastError;
+  }
+
+  async function getOnce(path, params = {}, { retryOn401 = true } = {}) {
     const url = new URL(`${baseUrl}/api${path.startsWith('/') ? path : `/${path}`}`);
     for (const [key, value] of Object.entries(params)) {
       if (value === undefined || value === null) continue;
@@ -125,7 +150,7 @@ export function createHaloClient(config) {
     // A token can be revoked mid import. One forced refresh, then it is real.
     if (response.status === 401 && retryOn401) {
       await bearer({ force: true });
-      return get(path, params, { retryOn401: false });
+      return getOnce(path, params, { retryOn401: false });
     }
 
     if (!response.ok) {

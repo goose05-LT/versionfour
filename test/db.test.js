@@ -69,6 +69,8 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
     const { query } = await import('../src/db.js');
     await query('DELETE FROM clients WHERE tenant_id = $1 AND halo_id >= 900000', [tenant.id])
       .catch(() => {});
+    await query("DELETE FROM sync_runs WHERE tenant_id = $1 AND kind LIKE 'test_sync_%'", [tenant.id])
+      .catch(() => {});
     await query(
       `DELETE FROM connector_credentials WHERE tenant_id = $1 AND provider = 'ninja'`,
       [tenant.id],
@@ -375,6 +377,77 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
       'SELECT deleted_at FROM clients WHERE id = $1', [client.id],
     );
     assert.ok(rows[0].deleted_at);
+  });
+
+  it('lets exactly one instance claim a day, however many race for it', async () => {
+    // The property the whole scheduler rests on. App Service overlaps
+    // instances during a deploy, so this race is the normal case.
+    const syncRunStore = await import('../src/stores/syncRunStore.js');
+    const kind = `test_sync_${randomUUID().slice(0, 8)}`;
+    const runDate = '2026-11-20';
+
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => syncRunStore.claimScheduledRun(tenant.id, kind, runDate)),
+    );
+    const winners = results.filter(Boolean);
+    assert.equal(winners.length, 1, 'exactly one claim must succeed');
+    assert.equal(winners[0].outcome, 'running');
+    assert.equal(winners[0].trigger, 'schedule');
+
+    // And a later attempt on the same day still loses.
+    assert.equal(await syncRunStore.claimScheduledRun(tenant.id, kind, runDate), null);
+    // While tomorrow is free.
+    assert.ok(await syncRunStore.claimScheduledRun(tenant.id, kind, '2026-11-21'));
+  });
+
+  it('records a failed run rather than leaving no trace', async () => {
+    const syncRunStore = await import('../src/stores/syncRunStore.js');
+    const kind = `test_sync_${randomUUID().slice(0, 8)}`;
+    const run = await syncRunStore.claimScheduledRun(tenant.id, kind, '2026-11-22');
+    await syncRunStore.finish(run.id, {
+      outcome: 'error',
+      detail: { tookMs: 12 },
+      error: 'Halo returned 500',
+    });
+    const [recorded] = await syncRunStore.list(tenant.id, { kind });
+    assert.equal(recorded.outcome, 'error');
+    assert.equal(recorded.error, 'Halo returned 500');
+    assert.ok(recorded.finishedAt);
+  });
+
+  it('releases a run the process died partway through, and frees the day', async () => {
+    const syncRunStore = await import('../src/stores/syncRunStore.js');
+    const { query } = await import('../src/db.js');
+    const kind = `test_sync_${randomUUID().slice(0, 8)}`;
+    const runDate = '2026-11-23';
+
+    const run = await syncRunStore.claimScheduledRun(tenant.id, kind, runDate);
+    // Backdate it, as a crash three hours ago would look.
+    await query(`UPDATE sync_runs SET started_at = now() - interval '3 hours' WHERE id = $1`, [run.id]);
+
+    // Still claimed, so without the release the day is lost forever.
+    assert.equal(await syncRunStore.claimScheduledRun(tenant.id, kind, runDate), null);
+
+    const released = await syncRunStore.releaseStale(tenant.id);
+    assert.ok(released.some((r) => r.id === run.id));
+    await syncRunStore.releaseAbandonedDate(tenant.id, kind, runDate);
+
+    // Claimable again, and the evidence is still there.
+    assert.ok(await syncRunStore.claimScheduledRun(tenant.id, kind, runDate));
+    const history = await syncRunStore.list(tenant.id, { kind });
+    assert.ok(history.some((r) => r.outcome === 'abandoned'));
+  });
+
+  it('never blocks a manual run on the day being claimed', async () => {
+    const syncRunStore = await import('../src/stores/syncRunStore.js');
+    const kind = `test_sync_${randomUUID().slice(0, 8)}`;
+    await syncRunStore.claimScheduledRun(tenant.id, kind, '2026-11-24');
+    // Somebody pressing the button is not what the once-per-day rule is for.
+    const manual = await syncRunStore.startManualRun(tenant.id, kind, null);
+    assert.equal(manual.trigger, 'manual');
+    assert.equal(manual.runDate, null);
+    const second = await syncRunStore.startManualRun(tenant.id, kind, null);
+    assert.ok(second.id);
   });
 
   it('counts TOTP attempts and shuts a challenge down after too many', async () => {

@@ -24,6 +24,11 @@ export class NotFoundError extends Error {
 // audit_log.id is a bigserial that we want as a number in JSON.
 pg.types.setTypeParser(20, (value) => Number.parseInt(value, 10));
 
+// DATE comes back as a Date object otherwise, which is then midnight UTC of
+// the day before anywhere east of Greenwich. sync_runs.run_date is a local
+// calendar date and nothing else, so it stays the string Postgres sent.
+pg.types.setTypeParser(1082, (value) => value);
+
 let pool = null;
 
 export function getPool() {

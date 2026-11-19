@@ -19,6 +19,8 @@ import auditRoutes from './audit/routes.js';
 import userRoutes from './users/routes.js';
 import clientRoutes from './clients/routes.js';
 import connectorRoutes from './connectors/routes.js';
+import syncRoutes from './sync/routes.js';
+import * as scheduler from './sync/scheduler.js';
 import * as tenantStore from './stores/tenantStore.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -99,6 +101,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/users', userRoutes);
   app.use('/api/clients', clientRoutes);
   app.use('/api/connectors', connectorRoutes);
+  app.use('/api/sync', syncRoutes);
 
   app.use(express.static(PUBLIC_DIR, {
     index: 'index.html',
@@ -156,6 +159,10 @@ export async function boot({ log = console } = {}) {
     log.warn('[boot] break-glass password login is ENABLED');
   }
 
+  // Started after migrations and the tenant resolve, before listen, so a
+  // process that cannot serve also does not sync.
+  scheduler.start(currentTenant.id, { log });
+
   const app = createApp({ tenant: currentTenant });
   const server = app.listen(config.port, () => {
     log.info(`[boot] listening on ${config.port}`);
@@ -163,6 +170,7 @@ export async function boot({ log = console } = {}) {
 
   const shutdown = async (signal) => {
     log.info(`[boot] ${signal}, shutting down`);
+    scheduler.stop();
     server.close(async () => {
       await closePool().catch(() => {});
       process.exit(0);

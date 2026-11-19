@@ -35,6 +35,9 @@ export const Actions = {
   CONNECTOR_SAVED: 'connector.saved',
   CONNECTOR_TESTED: 'connector.tested',
   CONNECTOR_READ: 'connector.read',
+  SYNC_FAILED: 'sync.failed',
+  SYNC_SCHEDULE_CHANGED: 'sync.schedule.changed',
+  SYNC_RUNS_READ: 'sync.runs.read',
 };
 
 // detail is for what happened, never for what came back. A vendor response,

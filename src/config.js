@@ -81,6 +81,10 @@ const config = {
   // in production so it is an explicit decision to open it.
   passwordLoginEnabled: bool('PASSWORD_LOGIN_ENABLED', !isProduction),
   trustProxy: bool('TRUST_PROXY', isProduction),
+  // The off switch defaults to on in production and off locally. A setting
+  // that must be remembered in production is a setting that will be
+  // forgotten.
+  syncEnabled: bool('SYNC_ENABLED', isProduction),
   entra,
 };
 

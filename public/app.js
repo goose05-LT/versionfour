@@ -10,6 +10,7 @@ const state = {
   challengeId: null,
   auditCursor: null,
   filterVersion: null,
+  scheduleVersion: null,
 };
 
 // --- plumbing ---------------------------------------------------------------
@@ -189,7 +190,7 @@ function showView(name) {
   if (name === 'audit') loadAudit({ reset: true });
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
-  if (name === 'import') loadImportFilter();
+  if (name === 'import') { loadSync(); loadImportFilter(); }
   if (name === 'connectors') loadConnectors();
 }
 
@@ -625,6 +626,115 @@ $('import-apply').addEventListener('click', async (event) => {
   } finally {
     button.disabled = false;
     button.textContent = 'Apply this import';
+  }
+});
+
+// --- schedule and run history -----------------------------------------------
+
+async function loadSync() {
+  let result;
+  try {
+    result = await api('/api/sync');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.scheduleVersion = result.version;
+
+  const chip = $('schedule-state');
+  if (!result.schedule.enabled) {
+    chip.textContent = 'off';
+    chip.className = 'chip warn';
+  } else {
+    chip.textContent = result.isDefault ? 'on, never saved' : 'on';
+    chip.className = 'chip ok';
+  }
+  $('schedule-next').textContent = result.nextRun;
+  $('schedule-enabled').checked = result.schedule.enabled;
+  $('schedule-tz').textContent = `Times are ${result.schedule.timezone}.`;
+
+  const hours = $('schedule-hour');
+  if (hours.options.length === 0) {
+    for (let h = 0; h < 24; h += 1) {
+      const option = document.createElement('option');
+      option.value = String(h);
+      option.textContent = `${String(h).padStart(2, '0')}:00`;
+      hours.append(option);
+    }
+  }
+  hours.value = String(result.schedule.hour);
+
+  $('sync-run-now').disabled = result.running;
+  $('sync-run-now').textContent = result.running ? 'A sync is running' : 'Run now';
+
+  const body = $('sync-runs');
+  body.replaceChildren();
+  for (const run of result.runs) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', run.trigger === 'schedule' ? `scheduled ${run.runDate}` : 'manual'));
+    tr.append(text('td', when(run.startedAt) ?? '', 'when'));
+
+    const outcome = document.createElement('td');
+    const kind = run.outcome === 'ok' ? 'ok' : (run.outcome === 'running' ? '' : 'bad');
+    outcome.append(text('span', run.outcome, `chip ${kind}`.trim()));
+    tr.append(outcome);
+
+    // A failed run says why. That row is the only witness at 3am.
+    const d = run.detail ?? {};
+    const summary = run.error
+      ? run.error
+      : (run.outcome === 'running'
+        ? 'in progress'
+        : `${d.clientsCreated ?? 0} clients created, ${d.clientsUpdated ?? 0} updated, ${d.sitesCreated ?? 0} sites created`);
+    tr.append(text('td', summary, run.error ? 'mono' : 'mono muted'));
+    body.append(tr);
+  }
+
+  const empty = $('sync-runs-empty');
+  if (result.runs.length === 0) {
+    emptyState(empty, 'Nothing has run yet',
+      'Every run is recorded here, including the ones that fail.');
+  } else {
+    empty.hidden = true;
+  }
+}
+
+$('schedule-save').addEventListener('click', async () => {
+  try {
+    const saved = await api('/api/sync/schedule', {
+      method: 'PUT',
+      body: {
+        schedule: {
+          enabled: $('schedule-enabled').checked,
+          hour: Number.parseInt($('schedule-hour').value, 10),
+        },
+        version: state.scheduleVersion,
+      },
+    });
+    state.scheduleVersion = saved.version;
+    toast('Schedule saved');
+    loadSync();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+});
+
+$('sync-run-now').addEventListener('click', async (event) => {
+  const button = event.target;
+  button.disabled = true;
+  button.textContent = 'Running...';
+  try {
+    const result = await api('/api/sync/run', { method: 'POST' });
+    toast(result.ok
+      ? `${result.detail.clientsCreated} clients created, ${result.detail.sitesCreated} sites created`
+      : `Run failed: ${result.error}`, result.ok ? '' : 'bad');
+  } catch (err) {
+    toast(err.payload?.error ?? err.message, 'bad');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Run now';
+    loadSync();
+    loadClients();
   }
 });
 

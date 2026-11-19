@@ -140,6 +140,32 @@
       </p>
 
       <div class="card">
+        <h2>Schedule <span class="chip" id="schedule-state"></span></h2>
+        <p class="muted hint" id="schedule-next">Loading.</p>
+        <label class="inline">
+          <input type="checkbox" id="schedule-enabled">
+          Run the import automatically, once a day
+        </label>
+        <label for="schedule-hour">Hour, local time</label>
+        <select id="schedule-hour"></select>
+        <p class="muted hint" id="schedule-tz"></p>
+        <div class="toolbar">
+          <button class="small" type="button" id="schedule-save">Save schedule</button>
+          <button class="small" type="button" id="sync-run-now">Run now</button>
+        </div>
+      </div>
+
+      <div class="card flush" id="sync-runs-card">
+        <table>
+          <thead>
+            <tr><th>Run</th><th>Started</th><th>Outcome</th><th>What it did</th></tr>
+          </thead>
+          <tbody id="sync-runs"></tbody>
+        </table>
+        <div id="sync-runs-empty" class="empty" hidden></div>
+      </div>
+
+      <div class="card">
         <h2>Top level</h2>
         <p class="muted hint">
           The gate that does the work. At least one is required.
