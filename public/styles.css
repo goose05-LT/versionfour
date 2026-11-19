@@ -155,6 +155,145 @@ h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
 .hint.centred { margin: 10px 0 0; text-align: center; }
 .wide { width: 100%; margin-top: 8px; }
 
+/* Checklists and inline labels, for the import filter. */
+.checklist {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+label.inline,
+.checklist label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-weight: 400;
+  font-size: 14px;
+  color: var(--ink);
+  margin-bottom: 6px;
+  cursor: pointer;
+}
+
+.checklist label .count {
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+input[type="checkbox"] {
+  margin: 3px 0 0;
+  accent-color: var(--brand-dark);
+  flex: none;
+}
+
+/* Counts across the top of the preview. */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.stat {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunk);
+  padding: 8px 14px;
+  min-width: 92px;
+}
+
+.stat .n { font-size: 20px; font-weight: 600; display: block; line-height: 1.2; }
+.stat .k { font-size: 12px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat.good .n { color: var(--ok); }
+.stat.warn .n { color: var(--warn); }
+.stat.bad .n { color: var(--bad); }
+
+/* A field that changed, on the preview. */
+.change {
+  display: block;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.change b { color: var(--ink); font-weight: 600; }
+
+/* The integrations list: apps you add from. */
+.app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--gap);
+}
+
+.app-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.app-card.soon { opacity: 0.72; }
+
+.app-card .app-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-card .app-name { font-weight: 600; font-size: 15px; }
+.app-card .app-cat {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-faint);
+}
+.app-card .app-blurb { color: var(--ink-soft); font-size: 13.5px; margin: 0; }
+
+.scopes { display: flex; flex-wrap: wrap; gap: 4px; }
+.scopes .chip { font-weight: 500; font-size: 11px; }
+
+.app-card .app-actions { margin-top: auto; padding-top: 6px; display: flex; gap: 8px; }
+
+.app-state { font-size: 12.5px; color: var(--ink-faint); }
+.app-state.ok { color: var(--ok); }
+.app-state.bad { color: var(--bad); }
+
+/* The one generic modal. */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 14, 0.55);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  z-index: 60;
+  overflow-y: auto;
+}
+
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  width: min(520px, 100%);
+  padding: 20px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+
+.modal-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.modal-head h2 { margin: 0; }
+
 /* Chips */
 
 .chip {

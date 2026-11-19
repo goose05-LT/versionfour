@@ -9,6 +9,7 @@ const state = {
   user: null,
   challengeId: null,
   auditCursor: null,
+  filterVersion: null,
 };
 
 // --- plumbing ---------------------------------------------------------------
@@ -57,6 +58,28 @@ function when(value) {
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleString('en-AU', { dateStyle: 'short', timeStyle: 'medium' });
 }
+
+// One generic modal, as the house vocabulary says.
+function openModal(title, body) {
+  $('modal-title').textContent = title;
+  $('modal-body').replaceChildren(body);
+  $('modal-backdrop').hidden = false;
+  const focusable = body.querySelector('input, select, button');
+  if (focusable) focusable.focus();
+}
+
+function closeModal() {
+  $('modal-backdrop').hidden = true;
+  $('modal-body').replaceChildren();
+}
+
+$('modal-close').addEventListener('click', closeModal);
+$('modal-backdrop').addEventListener('click', (event) => {
+  if (event.target === $('modal-backdrop')) closeModal();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !$('modal-backdrop').hidden) closeModal();
+});
 
 function emptyState(node, title, detail) {
   node.hidden = false;
@@ -154,7 +177,7 @@ $('signout').addEventListener('click', async () => {
 
 // --- views ------------------------------------------------------------------
 
-const VIEWS = ['overview', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'import', 'connectors', 'audit', 'users'];
 
 function showView(name) {
   for (const view of VIEWS) {
@@ -165,6 +188,9 @@ function showView(name) {
   }
   if (name === 'audit') loadAudit({ reset: true });
   if (name === 'users') loadUsers();
+  if (name === 'clients') loadClients();
+  if (name === 'import') loadImportFilter();
+  if (name === 'connectors') loadConnectors();
 }
 
 for (const button of document.querySelectorAll('nav button')) {
@@ -190,6 +216,463 @@ function renderAccount(payload) {
     const tr = document.createElement('tr');
     tr.append(text('th', label), text('td', value));
     body.append(tr);
+  }
+}
+
+// --- clients ----------------------------------------------------------------
+
+function statusChip(status) {
+  const kind = status === 'active' ? 'ok' : (status === 'inactive' ? 'warn' : '');
+  return text('span', status, `chip ${kind}`.trim());
+}
+
+async function loadClients() {
+  const params = new URLSearchParams();
+  const search = $('client-search').value.trim();
+  const status = $('client-status').value;
+  const topLevel = $('client-toplevel').value;
+  if (search) params.set('search', search);
+  if (status) params.set('status', status);
+  if (topLevel) params.set('topLevelId', topLevel);
+  if (status === 'archived') params.set('includeArchived', 'true');
+
+  let result;
+  try {
+    result = await api(`/api/clients?${params.toString()}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const counts = $('client-counts');
+  counts.replaceChildren(
+    text('span', `${result.counts.active} active`, 'chip ok'),
+    text('span', `${result.counts.inactive} inactive`, 'chip warn'),
+    text('span', `${result.counts.archived} archived`, 'chip'),
+  );
+
+  const select = $('client-toplevel');
+  if (select.options.length <= 1 && result.topLevels.length > 0) {
+    for (const tl of result.topLevels) {
+      const option = document.createElement('option');
+      option.value = tl.topLevelId;
+      option.textContent = `${tl.topLevelName} (${tl.n})`;
+      select.append(option);
+    }
+    select.value = topLevel;
+  }
+
+  const body = $('client-rows');
+  body.replaceChildren();
+  for (const client of result.clients) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', client.name));
+    tr.append(text('td', client.topLevelName ?? '', 'muted'));
+    const statusCell = document.createElement('td');
+    statusCell.append(statusChip(client.status));
+    tr.append(statusCell);
+    // Never synced and synced long ago are different facts, and a stale page
+    // that looks fresh is worse than no page at all.
+    tr.append(text('td', when(client.lastSyncedAt) ?? 'never synced', 'when muted'));
+    tr.append(text('td', client.haloId ? `Halo ${client.haloId}` : 'hand entered', 'mono muted'));
+
+    const actions = document.createElement('td');
+    if (state.user.role === 'admin') {
+      if (client.status === 'archived') {
+        const restore = document.createElement('button');
+        restore.className = 'small';
+        restore.textContent = 'Unarchive';
+        restore.addEventListener('click', () => clientAction(client, 'unarchive'));
+        actions.append(restore);
+      } else {
+        const archive = document.createElement('button');
+        archive.className = 'small';
+        archive.textContent = 'Archive';
+        archive.addEventListener('click', () => clientAction(client, 'archive'));
+        actions.append(archive);
+      }
+    }
+    tr.append(actions);
+    body.append(tr);
+  }
+
+  const empty = $('clients-empty');
+  if (result.clients.length === 0) {
+    if (result.counts.total === 0) {
+      emptyState(empty, 'No clients imported yet',
+        'Nothing has been pulled from Halo. Run a preview on the Import screen.');
+    } else {
+      emptyState(empty, 'No clients match', 'That is a filter with no matches, not an empty list.');
+    }
+  } else {
+    empty.hidden = true;
+  }
+}
+
+async function clientAction(client, action) {
+  try {
+    await api(`/api/clients/${client.id}/${action}`, {
+      method: 'POST',
+      body: { version: client.version },
+    });
+    toast(action === 'archive' ? 'Archived' : 'Unarchived');
+    loadClients();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+$('client-apply-filters').addEventListener('click', () => loadClients());
+$('client-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') loadClients(); });
+$('client-status').addEventListener('change', () => loadClients());
+$('client-toplevel').addEventListener('change', () => loadClients());
+
+// --- import -----------------------------------------------------------------
+
+async function loadImportFilter() {
+  let current;
+  try {
+    current = await api('/api/clients/import/filter');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.filterVersion = current.version;
+
+  const chip = $('import-filter-state');
+  chip.textContent = current.isDefault ? 'never saved, using the default' : 'saved';
+  chip.className = current.isDefault ? 'chip warn' : 'chip ok';
+
+  $('filter-include-inactive').checked = current.filter.includeInactive;
+  $('filter-exclude-accounts').checked = current.filter.excludeAccountsOnly;
+
+  const list = $('toplevel-list');
+  let topLevels = [];
+  try {
+    topLevels = (await api('/api/clients/import/toplevels')).topLevels;
+  } catch (err) {
+    list.replaceChildren();
+    const notice = text('div', err.payload?.needsConnector || err.status === 503
+      ? 'Halo is not connected yet, so the top levels cannot be listed. Set it up on the Connectors screen.'
+      : `Could not read the top levels from Halo: ${err.message}`, 'notice warn');
+    list.append(notice);
+    return;
+  }
+
+  list.replaceChildren();
+  for (const tl of topLevels) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = tl.id;
+    box.checked = current.filter.topLevelIds.includes(tl.id);
+    box.dataset.toplevel = 'true';
+    label.append(box, text('span', `${tl.name} `), text('span', `id ${tl.id}`, 'count'));
+    list.append(label);
+  }
+}
+
+function readFilterFromScreen() {
+  const ids = [...document.querySelectorAll('[data-toplevel]')]
+    .filter((box) => box.checked)
+    .map((box) => Number.parseInt(box.value, 10));
+  return {
+    topLevelIds: ids,
+    includeInactive: $('filter-include-inactive').checked,
+    excludeAccountsOnly: $('filter-exclude-accounts').checked,
+  };
+}
+
+$('filter-save').addEventListener('click', async () => {
+  try {
+    const saved = await api('/api/clients/import/filter', {
+      method: 'PUT',
+      body: { filter: readFilterFromScreen(), version: state.filterVersion },
+    });
+    state.filterVersion = saved.version;
+    const chip = $('import-filter-state');
+    chip.textContent = 'saved';
+    chip.className = 'chip ok';
+    toast('Filter saved');
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+});
+
+function stat(n, label, kind = '') {
+  const el = document.createElement('div');
+  el.className = `stat ${kind}`.trim();
+  el.append(text('span', String(n), 'n'), text('span', label, 'k'));
+  return el;
+}
+
+function renderPreview(plan) {
+  $('preview-results').hidden = false;
+
+  $('preview-counts').replaceChildren(
+    stat(plan.haloTotal, 'in Halo'),
+    stat(plan.counts.create, 'to create', 'good'),
+    stat(plan.counts.update, 'to update', 'good'),
+    stat(plan.counts.unchanged, 'unchanged'),
+    stat(plan.counts.excluded, 'left out'),
+    stat(plan.counts.missing, 'here, not in Halo', plan.counts.missing > 0 ? 'warn' : ''),
+    stat(plan.counts.blocked, 'archived, skipped', plan.counts.blocked > 0 ? 'warn' : ''),
+  );
+
+  // Say plainly what Apply will not touch, so a run that reports only
+  // creates and updates does not read as though these were handled.
+  const warnings = $('preview-warnings');
+  warnings.replaceChildren();
+  for (const row of plan.missing) {
+    warnings.append(text('div',
+      `${row.name} is in VersionFour but not in the filtered Halo set. Apply will not change or remove it.`,
+      'notice warn'));
+  }
+  for (const row of plan.blocked) {
+    warnings.append(text('div',
+      `${row.name} is archived here but still in Halo. Apply will leave it archived.`,
+      'notice warn'));
+  }
+
+  const createBody = $('preview-create');
+  createBody.replaceChildren();
+  for (const row of plan.create) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.name));
+    tr.append(text('td', row.topLevelName ?? '', 'muted'));
+    const cell = document.createElement('td');
+    cell.append(statusChip(row.status));
+    tr.append(cell);
+    createBody.append(tr);
+  }
+  if (plan.truncated.create) {
+    const tr = document.createElement('tr');
+    const td = text('td', `Showing the first ${plan.sampleSize} of ${plan.counts.create}.`, 'muted');
+    td.colSpan = 3;
+    tr.append(td);
+    createBody.append(tr);
+  }
+  $('preview-create-card').hidden = plan.counts.create === 0;
+
+  const updateBody = $('preview-update');
+  updateBody.replaceChildren();
+  for (const row of plan.update) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.name));
+    const cell = document.createElement('td');
+    for (const change of row.changes) {
+      const line = document.createElement('span');
+      line.className = 'change';
+      const field = document.createElement('b');
+      field.textContent = change.field;
+      line.append(field, text('span', `: ${change.before ?? 'none'} to ${change.after ?? 'none'}`));
+      cell.append(line);
+    }
+    tr.append(cell);
+    updateBody.append(tr);
+  }
+  $('preview-update-card').hidden = plan.counts.update === 0;
+
+  const excludedBody = $('preview-excluded');
+  excludedBody.replaceChildren();
+  for (const row of plan.excludedSummary) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.reason), text('td', String(row.count), 'mono'));
+    excludedBody.append(tr);
+  }
+  $('preview-excluded-card').hidden = plan.counts.excluded === 0;
+}
+
+$('import-preview').addEventListener('click', async (event) => {
+  const button = event.target;
+  button.disabled = true;
+  button.textContent = 'Asking Halo...';
+  const notice = $('preview-notice');
+  notice.hidden = true;
+  try {
+    const plan = await api('/api/clients/import/preview', {
+      method: 'POST',
+      body: { filter: readFilterFromScreen() },
+    });
+    renderPreview(plan);
+  } catch (err) {
+    $('preview-results').hidden = true;
+    notice.textContent = err.payload?.needsConnector
+      ? 'Halo is not connected yet. Set it up on the Connectors screen first.'
+      : err.message;
+    notice.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Preview the import';
+  }
+});
+
+$('import-apply').addEventListener('click', async (event) => {
+  const button = event.target;
+  button.disabled = true;
+  button.textContent = 'Applying...';
+  try {
+    // The server re-fetches and re-plans. What comes back is what it did,
+    // not what the preview predicted.
+    const result = await api('/api/clients/import/apply', {
+      method: 'POST',
+      body: { filter: readFilterFromScreen() },
+    });
+    renderPreview(result);
+    toast(`Created ${result.applied.created}, updated ${result.applied.updated}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Apply this import';
+  }
+});
+
+// --- connectors -------------------------------------------------------------
+
+function integrationForm(entry, saved) {
+  const form = document.createElement('form');
+
+  for (const field of entry.fields) {
+    form.append(text('label', field.label + (field.req ? '' : ' (optional)')));
+    const input = document.createElement('input');
+    input.type = field.secret ? 'password' : 'text';
+    input.dataset.key = field.key;
+    input.placeholder = field.placeholder ?? '';
+    input.autocomplete = 'off';
+    // A secret comes back masked, and blank means keep what is stored, so
+    // nobody retypes one to change the field next to it.
+    const value = saved?.config?.[field.key] ?? '';
+    input.value = field.secret ? '' : value;
+    if (field.secret && value) input.placeholder = 'stored, leave blank to keep it';
+    form.append(input);
+    if (field.help) form.append(text('p', field.help, 'muted hint'));
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+
+  const save = document.createElement('button');
+  save.className = 'primary';
+  save.type = 'submit';
+  save.textContent = saved ? 'Save changes' : 'Connect';
+  bar.append(save);
+
+  if (saved) {
+    const test = document.createElement('button');
+    test.className = 'small';
+    test.type = 'button';
+    test.textContent = 'Test connection';
+    test.addEventListener('click', async () => {
+      test.disabled = true;
+      test.textContent = 'Testing...';
+      try {
+        const r = await api(`/api/connectors/${entry.provider}/test`, { method: 'POST' });
+        toast(r.detail ?? 'Connected');
+      } catch (err) {
+        toast(err.payload?.error ?? err.message, 'bad');
+      } finally {
+        test.disabled = false;
+        test.textContent = 'Test connection';
+        loadConnectors();
+      }
+    });
+    bar.append(test);
+  }
+  form.append(bar);
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    save.disabled = true;
+    const config = {};
+    for (const input of form.querySelectorAll('[data-key]')) {
+      if (input.value === '') continue;
+      config[input.dataset.key] = input.value;
+    }
+    try {
+      await api(`/api/connectors/${entry.provider}`, {
+        method: 'PUT',
+        body: { config, version: saved?.version ?? null },
+      });
+      toast('Saved');
+      closeModal();
+      loadConnectors();
+    } catch (err) {
+      toast(err.message, 'bad');
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  return form;
+}
+
+async function loadConnectors() {
+  let result;
+  try {
+    result = await api('/api/connectors');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const host = $('connector-cards');
+  host.replaceChildren();
+
+  for (const entry of result.catalogue) {
+    const saved = result.saved.find((s) => s.provider === entry.provider) ?? null;
+
+    const card = document.createElement('div');
+    card.className = `app-card${entry.available ? '' : ' soon'}`;
+
+    const head = document.createElement('div');
+    head.className = 'app-head';
+    head.append(text('span', entry.label, 'app-name'));
+    if (!entry.available) {
+      head.append(text('span', entry.phase ?? 'planned', 'chip'));
+    } else if (saved) {
+      head.append(text('span', 'connected', 'chip ok'));
+    }
+    card.append(head);
+    card.append(text('span', entry.category ?? '', 'app-cat'));
+    card.append(text('p', entry.blurb, 'app-blurb'));
+
+    // What it is allowed to read, stated on the card rather than buried.
+    const scopes = document.createElement('div');
+    scopes.className = 'scopes';
+    for (const scope of entry.scopes ?? []) scopes.append(text('span', scope, 'chip'));
+    card.append(scopes);
+
+    // Absent is not empty: never tested and tested-and-fine must not read
+    // the same.
+    if (entry.available) {
+      if (!saved) {
+        card.append(text('div', 'Not connected.', 'app-state'));
+      } else if (saved.lastTestedAt) {
+        const ok = saved.lastTestOk;
+        card.append(text('div',
+          `${ok ? 'Connected' : 'Last attempt failed'} ${when(saved.lastTestedAt)}${saved.lastTestDetail ? ` and ${saved.lastTestDetail}` : ''}`,
+          `app-state ${ok ? 'ok' : 'bad'}`));
+      } else {
+        card.append(text('div', 'Saved, never tested from here.', 'app-state'));
+      }
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'app-actions';
+    const button = document.createElement('button');
+    // Only the one thing you can actually do looks like the primary action.
+    button.className = entry.available && !saved ? 'small primary' : 'small';
+    button.type = 'button';
+    button.textContent = entry.available ? (saved ? 'Configure' : 'Add') : 'Not built yet';
+    button.disabled = !entry.available;
+    button.addEventListener('click', () => {
+      openModal(`${saved ? 'Configure' : 'Add'} ${entry.label}`, integrationForm(entry, saved));
+    });
+    actions.append(button);
+    card.append(actions);
+
+    host.append(card);
   }
 }
 

@@ -58,7 +58,7 @@ export async function list(tenantId, filters = {}) {
 
   const add = (clause, value) => {
     params.push(value);
-    where.push(clause.replace('$N', '$' + params.length));
+    where.push(clause.replaceAll('$N', '$' + params.length));
   };
 
   // Keyset pagination on id, because at is not unique under load.

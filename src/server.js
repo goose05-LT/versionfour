@@ -17,6 +17,8 @@ import { attachAuditor } from './audit/auditService.js';
 import authRoutes from './auth/routes.js';
 import auditRoutes from './audit/routes.js';
 import userRoutes from './users/routes.js';
+import clientRoutes from './clients/routes.js';
+import connectorRoutes from './connectors/routes.js';
 import * as tenantStore from './stores/tenantStore.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
@@ -95,6 +97,8 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/auth', authRoutes);
   app.use('/api/audit', auditRoutes);
   app.use('/api/users', userRoutes);
+  app.use('/api/clients', clientRoutes);
+  app.use('/api/connectors', connectorRoutes);
 
   app.use(express.static(PUBLIC_DIR, {
     index: 'index.html',

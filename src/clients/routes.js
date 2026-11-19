@@ -1,0 +1,221 @@
+// Thin routes. Every rule lives in domain/clientImport.js or the service.
+//
+// Every read of client data is checked on the server and recorded, not just
+// on the list screen.
+
+import express from 'express';
+
+import * as clientStore from '../stores/clientStore.js';
+import * as importService from './clientImportService.js';
+import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { Actions } from '../audit/auditService.js';
+
+const router = express.Router();
+
+router.use(requireAuth);
+
+function handle(err, res, next) {
+  if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+  if (err.name === 'NotFoundError') return res.status(404).json({ error: 'not found' });
+  if (err.name === 'ConnectorNotConfigured') {
+    return res.status(503).json({ error: err.message, needsConnector: true });
+  }
+  if (err.name === 'HaloError') {
+    return res.status(err.status >= 500 ? 502 : err.status)
+      .json({ error: err.message, detail: err.detail ?? null });
+  }
+  if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+  return next(err);
+}
+
+router.get('/', async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const filters = {
+      status: req.query.status || null,
+      topLevelId: req.query.topLevelId ? Number.parseInt(req.query.topLevelId, 10) : null,
+      search: req.query.search || null,
+      includeArchived: req.query.includeArchived === 'true',
+    };
+    const [clients, counts, topLevels] = await Promise.all([
+      clientStore.list(tenantId, filters),
+      clientStore.counts(tenantId),
+      clientStore.topLevelsInUse(tenantId),
+    ]);
+
+    await req.audit({
+      action: Actions.CLIENTS_READ,
+      outcome: 'ok',
+      objectType: 'clients',
+      detail: { returned: clients.length, filters },
+    });
+
+    return res.json({ clients, counts, topLevels });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    // A record belonging to a client the user cannot see returns the same
+    // 404 as one that does not exist.
+    if (!client) return res.status(404).json({ error: 'not found' });
+
+    await req.audit({
+      action: Actions.CLIENT_READ,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client.id,
+      clientId: client.id,
+      detail: { name: client.name },
+    });
+
+    return res.json({ client });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- import ----------------------------------------------------------------
+
+router.get('/import/filter', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await importService.getFilter(req.user.tenantId));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/import/filter', requireAdmin, async (req, res, next) => {
+  try {
+    const saved = await importService.saveFilter(req.user.tenantId, req.body?.filter, {
+      version: req.body?.version ?? null,
+    });
+    await req.audit({
+      action: Actions.CLIENT_FILTER_CHANGED,
+      outcome: 'ok',
+      objectType: 'client_import',
+      detail: { topLevelIds: saved.filter.topLevelIds, includeInactive: saved.filter.includeInactive },
+    });
+    return res.json(saved);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// The ten top levels, read live from Halo, so the filter editor shows names
+// rather than bare ids and cannot drift from what Halo actually has.
+router.get('/import/toplevels', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json({ topLevels: await importService.listTopLevels(req.user.tenantId) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Writes nothing. This is what a person looks at before anything happens.
+router.post('/import/preview', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await importService.preview(req, req.user.tenantId, {
+      filter: req.body?.filter ?? null,
+    }));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/import/apply', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await importService.apply(req, req.user.tenantId, {
+      filter: req.body?.filter ?? null,
+    }));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- lifecycle -------------------------------------------------------------
+
+// Archive is a human action. A sync never does this.
+router.post('/:id/archive', requireAdmin, async (req, res, next) => {
+  try {
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+
+    const client = await clientStore.archive(req.user.tenantId, req.params.id, version, req.user.id);
+    await req.audit({
+      action: Actions.CLIENT_ARCHIVED,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client.id,
+      clientId: client.id,
+      detail: { name: client.name },
+    });
+    return res.json({ client });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/:id/unarchive', requireAdmin, async (req, res, next) => {
+  try {
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+
+    const client = await clientStore.unarchive(req.user.tenantId, req.params.id, version);
+    await req.audit({
+      action: Actions.CLIENT_UNARCHIVED,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client.id,
+      clientId: client.id,
+      detail: { name: client.name, status: client.status },
+    });
+    return res.json({ client });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Separate, explicitly confirmed, and only once a client is archived. Still
+// not a hard delete: deleted_at, so the trail survives.
+router.delete('/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+
+    const current = await clientStore.findById(tenantId, req.params.id);
+    if (!current) return res.status(404).json({ error: 'not found' });
+
+    // The ordering matters: inactive, then archived by a person, then and
+    // only then deleted.
+    if (current.status !== 'archived') {
+      return res.status(400).json({
+        error: 'Archive this client first. Delete is only available once it is fully offboarded.',
+      });
+    }
+    // Typing the name is the confirmation. The server checks it, because a
+    // computed value from the client is not trusted.
+    if (String(req.body?.confirmName ?? '').trim() !== current.name) {
+      return res.status(400).json({ error: 'Type the client name exactly to confirm' });
+    }
+
+    await clientStore.softDelete(tenantId, current.id, version);
+    await req.audit({
+      action: Actions.CLIENT_DELETED,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: current.id,
+      clientId: current.id,
+      detail: { name: current.name, haloId: current.haloId },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+export default router;

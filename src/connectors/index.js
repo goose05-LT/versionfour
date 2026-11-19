@@ -1,0 +1,129 @@
+// The connector registry. One shape for every vendor, so adding one is a
+// small file and a line here.
+//
+// Planned, in order: Halo (PSA), NinjaRMM, Unifi, Meraki.
+
+import * as connectorStore from '../stores/connectorStore.js';
+import { createHaloConnector } from './halo/haloConnector.js';
+
+export class ConnectorNotConfigured extends Error {
+  constructor(provider) {
+    super(`The ${provider} connector is not configured`);
+    this.name = 'ConnectorNotConfigured';
+    this.status = 503;
+    this.provider = provider;
+  }
+}
+
+// What the Settings screen draws. `secret` fields are masked on read and
+// preserved if blank on write; `req` fields block a save when empty.
+export const CATALOGUE = [
+  {
+    kind: 'psa',
+    provider: 'halo',
+    label: 'HaloPSA',
+    category: 'PSA',
+    blurb: 'Clients now. Sites, users, assets and knowledge base as the phases land.',
+    // Read only. VersionFour documents infrastructure, it does not change it.
+    scopes: ['Clients', 'Sites', 'Users', 'Assets', 'Knowledge base'],
+    available: true,
+    fields: [
+      {
+        key: 'url',
+        label: 'Halo URL',
+        req: true,
+        placeholder: 'https://lindentech.halopsa.com',
+        help: 'The base URL, with no trailing path.',
+      },
+      {
+        key: 'tenant',
+        label: 'Tenant',
+        req: false,
+        help: 'Hosted Halo only. Leave blank for a self hosted instance.',
+      },
+      { key: 'clientId', label: 'Client ID', req: true },
+      {
+        key: 'clientSecret',
+        label: 'Client secret',
+        req: true,
+        secret: true,
+        help: 'Stored encrypted. Leave blank to keep the current one.',
+      },
+    ],
+  },
+
+  // Listed so the roadmap is visible on the screen rather than only in the
+  // docs. Not configurable until the phase that builds them lands, and
+  // saying so beats a form that silently does nothing.
+  {
+    kind: 'rmm',
+    provider: 'ninja',
+    label: 'NinjaRMM',
+    category: 'RMM',
+    blurb: 'Devices, patch state and alerts, per organisation.',
+    scopes: ['Organisations', 'Devices'],
+    available: false,
+    phase: 'Phase 5',
+    fields: [],
+  },
+  {
+    kind: 'network',
+    provider: 'unifi',
+    label: 'Unifi',
+    category: 'Network',
+    blurb: 'Sites, networks, wifi and security, per console.',
+    scopes: ['Consoles', 'Sites', 'Networks'],
+    available: false,
+    phase: 'Phase 5',
+    fields: [],
+  },
+  {
+    kind: 'network',
+    provider: 'meraki',
+    label: 'Meraki',
+    category: 'Network',
+    blurb: 'Organisations, networks and appliances.',
+    scopes: ['Organisations', 'Networks'],
+    available: false,
+    phase: 'Phase 5',
+    fields: [],
+  },
+];
+
+export function catalogueFor(provider) {
+  return CATALOGUE.find((entry) => entry.provider === provider) ?? null;
+}
+
+const FACTORIES = {
+  halo: createHaloConnector,
+};
+
+// The feature service calls this. It returns a connector or throws, and it
+// never returns something half configured that fails later and further away.
+export async function getConnector(tenantId, { kind, provider }) {
+  const row = await connectorStore.findForUse(tenantId, kind, provider);
+  if (!row || !row.enabled) throw new ConnectorNotConfigured(provider);
+
+  const entry = catalogueFor(provider);
+  const missing = (entry?.fields ?? [])
+    .filter((field) => field.req)
+    .filter((field) => {
+      const value = row.config?.[field.key];
+      return value === undefined || value === null || value === '';
+    })
+    .map((field) => field.label);
+
+  if (missing.length > 0) {
+    const err = new ConnectorNotConfigured(provider);
+    err.message = `The ${provider} connector is missing: ${missing.join(', ')}`;
+    throw err;
+  }
+
+  const factory = FACTORIES[provider];
+  if (!factory) throw new ConnectorNotConfigured(provider);
+  return factory(row.config);
+}
+
+export function getHaloConnector(tenantId) {
+  return getConnector(tenantId, { kind: 'psa', provider: 'halo' });
+}

@@ -67,6 +67,9 @@
     <div class="brand-mark">Version<span>Four</span></div>
     <nav>
       <button class="link" type="button" data-view="overview" aria-current="true">Overview</button>
+      <button class="link" type="button" data-view="clients">Clients</button>
+      <button class="link" type="button" data-view="import" data-admin hidden>Import</button>
+      <button class="link" type="button" data-view="connectors" data-admin hidden>Integrations</button>
       <button class="link" type="button" data-view="audit" data-admin hidden>Audit log</button>
       <button class="link" type="button" data-view="users" data-admin hidden>Users</button>
     </nav>
@@ -92,6 +95,111 @@
           <tbody id="account-rows"></tbody>
         </table>
       </div>
+    </section>
+
+    <!-- Clients -->
+    <section id="view-clients" hidden>
+      <div class="page-head">
+        <h1>Clients</h1>
+        <span id="client-counts"></span>
+      </div>
+      <div class="toolbar">
+        <input id="client-search" type="text" placeholder="Search name or accounts id">
+        <select id="client-status">
+          <option value="">Active and inactive</option>
+          <option value="active">Active</option>
+          <option value="inactive">Inactive</option>
+          <option value="archived">Archived</option>
+        </select>
+        <select id="client-toplevel"><option value="">Every top level</option></select>
+        <button class="small" type="button" id="client-apply-filters">Apply</button>
+      </div>
+      <div class="card flush">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th><th>Top level</th><th>Status</th>
+              <th>Last synced</th><th>From</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="client-rows"></tbody>
+        </table>
+        <div id="clients-empty" class="empty" hidden></div>
+      </div>
+    </section>
+
+    <!-- Import -->
+    <section id="view-import" hidden>
+      <div class="page-head">
+        <h1>Import clients from Halo</h1>
+        <span class="chip" id="import-filter-state"></span>
+      </div>
+      <p class="lede">
+        Halo holds every client Lindentech has ever billed. The filter is what
+        makes this list usable. Nothing is written until you press Apply.
+      </p>
+
+      <div class="card">
+        <h2>Which top levels import</h2>
+        <div id="toplevel-list" class="checklist">
+          <p class="muted hint">Loading top levels from Halo.</p>
+        </div>
+        <label class="inline">
+          <input type="checkbox" id="filter-include-inactive" checked>
+          Bring in clients that are inactive in Halo, marked inactive here
+        </label>
+        <label class="inline">
+          <input type="checkbox" id="filter-exclude-accounts" checked>
+          Leave out accounts-only shells
+        </label>
+        <div class="toolbar">
+          <button class="small" type="button" id="filter-save">Save filter</button>
+          <button class="primary wide" type="button" id="import-preview">Preview the import</button>
+        </div>
+      </div>
+
+      <div id="preview-notice" class="notice warn" hidden></div>
+      <div id="preview-results" hidden>
+        <div class="card">
+          <h2>What would change</h2>
+          <div id="preview-counts" class="stat-row"></div>
+          <div id="preview-warnings"></div>
+          <button class="primary" type="button" id="import-apply">Apply this import</button>
+        </div>
+
+        <div class="card flush" id="preview-create-card">
+          <table>
+            <thead><tr><th>New clients</th><th>Top level</th><th>Status</th></tr></thead>
+            <tbody id="preview-create"></tbody>
+          </table>
+        </div>
+
+        <div class="card flush" id="preview-update-card" hidden>
+          <table>
+            <thead><tr><th>Changing</th><th>What changes</th></tr></thead>
+            <tbody id="preview-update"></tbody>
+          </table>
+        </div>
+
+        <div class="card" id="preview-excluded-card">
+          <h2>Left out, and why</h2>
+          <table>
+            <thead><tr><th>Reason</th><th>How many</th></tr></thead>
+            <tbody id="preview-excluded"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Connectors -->
+    <section id="view-connectors" hidden>
+      <div class="page-head"><h1>Integrations</h1></div>
+      <p class="lede">
+        The systems VersionFour reads from. All read only: it documents
+        infrastructure, it does not change it. Credentials are encrypted before
+        they are stored and never sent back to this screen.
+      </p>
+      <div id="connector-cards" class="app-grid"></div>
     </section>
 
     <!-- Audit log -->
@@ -162,6 +270,17 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- One generic modal, opened by openModal(). -->
+<div id="modal-backdrop" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h2 id="modal-title"></h2>
+      <button class="link" type="button" id="modal-close" aria-label="Close">Close</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
 </div>
 
 <div id="toasts"></div>

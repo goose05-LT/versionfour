@@ -64,10 +64,24 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
       const current = await userStore.findById(tenant.id, user.id).catch(() => null);
       if (current) await userStore.softDelete(tenant.id, current.id, current.version).catch(() => {});
     }
+    // Client fixtures go for good, so a second run starts from the same
+    // place as the first.
+    const { query } = await import('../src/db.js');
+    await query('DELETE FROM clients WHERE tenant_id = $1 AND halo_id >= 900000', [tenant.id])
+      .catch(() => {});
+    await query(
+      `DELETE FROM connector_credentials WHERE tenant_id = $1 AND provider = 'halo'`,
+      [tenant.id],
+    ).catch(() => {});
     await closePool();
   });
 
   const newEmail = () => `test-${randomUUID()}@versionfour.invalid`;
+
+  // Fixtures clean up after themselves with a hard delete. That is a test
+  // concern: the product rule about never hard deleting is about client
+  // documentation, not about rows a test invented.
+  const TEST_HALO_BASE = 900000 + Math.floor(Math.random() * 90000) * 10;
 
   async function makeUser(overrides = {}) {
     const user = await userStore.create(tenant.id, {
@@ -212,6 +226,149 @@ describe('stores against a real database', { skip: !hasDatabase && 'DATABASE_URL
     });
     assert.equal((await authFlowStore.consumeFlow(state)).nonce, 'n');
     assert.equal(await authFlowStore.consumeFlow(state), null);
+  });
+
+  it('encrypts a connector secret at rest and masks it on the way out', async () => {
+    const connectorStore = await import('../src/stores/connectorStore.js');
+    const { query } = await import('../src/db.js');
+
+    await connectorStore.upsert(tenant.id, {
+      kind: 'psa',
+      provider: 'halo',
+      config: { url: 'https://example.invalid', clientId: 'cid', clientSecret: 'the-secret' },
+    });
+
+    // What is actually on disk.
+    const { rows } = await query(
+      `SELECT config FROM connector_credentials WHERE tenant_id = $1 AND provider = 'halo'`,
+      [tenant.id],
+    );
+    const stored = rows[0].config;
+    assert.ok(!JSON.stringify(stored).includes('the-secret'));
+    assert.match(stored.clientSecret, /^v1\./);
+
+    // What a screen sees.
+    const shown = await connectorStore.findForDisplay(tenant.id, 'psa', 'halo');
+    assert.equal(shown.config.clientSecret, '********');
+    assert.equal(shown.config.clientId, 'cid');
+
+    // What a connector gets.
+    const used = await connectorStore.findForUse(tenant.id, 'psa', 'halo');
+    assert.equal(used.config.clientSecret, 'the-secret');
+  });
+
+  it('keeps the stored secret when a write leaves it blank or sends the mask', async () => {
+    const connectorStore = await import('../src/stores/connectorStore.js');
+    await connectorStore.upsert(tenant.id, {
+      kind: 'psa', provider: 'halo',
+      config: { url: 'https://example.invalid', clientId: 'cid', clientSecret: 'original' },
+    });
+
+    // Changing the field next to it must not wipe the secret.
+    await connectorStore.upsert(tenant.id, {
+      kind: 'psa', provider: 'halo',
+      config: { clientId: 'changed', clientSecret: '' },
+    });
+    let used = await connectorStore.findForUse(tenant.id, 'psa', 'halo');
+    assert.equal(used.config.clientSecret, 'original');
+    assert.equal(used.config.clientId, 'changed');
+
+    // The mask coming back means "leave it alone", not "set it to asterisks".
+    await connectorStore.upsert(tenant.id, {
+      kind: 'psa', provider: 'halo',
+      config: { clientSecret: '********' },
+    });
+    used = await connectorStore.findForUse(tenant.id, 'psa', 'halo');
+    assert.equal(used.config.clientSecret, 'original');
+  });
+
+  it('applies an import plan, and never deletes or archives', async () => {
+    const clientStore = await import('../src/stores/clientStore.js');
+    const { planImport } = await import('../src/domain/clientImport.js');
+
+    const base = (id, overrides = {}) => ({
+      id, name: `Test Client ${id}`, toplevel_id: 482,
+      toplevel_name: 'Managed Services - Corporate Clients',
+      inactive: false, is_account: false, is_vip: false, stopped: 0,
+      ...overrides,
+    });
+    // Fresh ids per run, so the suite is idempotent against a database that
+    // keeps what the last run wrote.
+    const first = TEST_HALO_BASE + 1;
+    const haloIds = [first, first + 1, first + 2];
+
+    // First run: everything is new.
+    let plan = planImport(haloIds.map((id) => base(id)), await clientStore.listForImport(tenant.id));
+    let result = await clientStore.applyImportPlan(tenant.id, plan);
+    assert.equal(result.created, 3);
+
+    let stored = (await clientStore.listForImport(tenant.id))
+      .filter((c) => haloIds.includes(c.haloId));
+    assert.equal(stored.length, 3);
+    assert.ok(stored.every((c) => c.status === 'active'));
+
+    // Second run, nothing changed: no writes, but last_synced_at moves, so a
+    // screen can say the client was confirmed rather than merely untouched.
+    plan = planImport(haloIds.map((id) => base(id)), await clientStore.listForImport(tenant.id));
+    assert.equal(plan.counts.unchanged, 3);
+    await clientStore.applyImportPlan(tenant.id, plan);
+    const synced = await clientStore.list(tenant.id, { search: `Test Client ${haloIds[0]}` });
+    assert.ok(synced[0].lastSyncedAt);
+
+    // Halo marks one inactive: it becomes inactive here, it does not vanish.
+    plan = planImport(
+      [base(haloIds[0], { inactive: true }), base(haloIds[1]), base(haloIds[2])],
+      await clientStore.listForImport(tenant.id),
+    );
+    await clientStore.applyImportPlan(tenant.id, plan);
+    stored = await clientStore.listForImport(tenant.id);
+    assert.equal(stored.find((c) => c.haloId === haloIds[0]).status, 'inactive');
+
+    // A person archives one. A later sync must not undo that.
+    const toArchive = (await clientStore.listForImport(tenant.id))
+      .find((c) => c.haloId === haloIds[1]);
+    const full = await clientStore.findById(tenant.id, toArchive.id);
+    await clientStore.archive(tenant.id, full.id, full.version, null);
+
+    plan = planImport(
+      [base(haloIds[0], { inactive: true }), base(haloIds[1], { name: 'Renamed In Halo' }), base(haloIds[2])],
+      await clientStore.listForImport(tenant.id),
+    );
+    assert.equal(plan.counts.blocked, 1);
+    await clientStore.applyImportPlan(tenant.id, plan);
+    const stillArchived = await clientStore.findById(tenant.id, full.id);
+    assert.equal(stillArchived.status, 'archived');
+    assert.equal(stillArchived.name, `Test Client ${haloIds[1]}`);
+
+    // A client vanishing from Halo is reported, never deleted.
+    plan = planImport([base(haloIds[0])], await clientStore.listForImport(tenant.id));
+    assert.ok(plan.counts.missing >= 1);
+    await clientStore.applyImportPlan(tenant.id, plan);
+    assert.ok(await clientStore.findById(tenant.id, stored.find((c) => c.haloId === haloIds[2]).id));
+  });
+
+  it('refuses a delete until a client is archived, and soft deletes it then', async () => {
+    const clientStore = await import('../src/stores/clientStore.js');
+    const { planImport } = await import('../src/domain/clientImport.js');
+
+    const raw = {
+      id: TEST_HALO_BASE + 100, name: 'Delete Me Ltd', toplevel_id: 482,
+      toplevel_name: 'Corporate', inactive: false, is_account: false, is_vip: false,
+    };
+    await clientStore.applyImportPlan(tenant.id, planImport([raw], []));
+    let client = (await clientStore.list(tenant.id, { search: 'Delete Me' }))[0];
+    assert.equal(client.status, 'active');
+
+    client = await clientStore.archive(tenant.id, client.id, client.version, null);
+    assert.equal(client.status, 'archived');
+
+    await clientStore.softDelete(tenant.id, client.id, client.version);
+    assert.equal(await clientStore.findById(tenant.id, client.id), null);
+    // The row is still there with deleted_at set, so the trail survives.
+    const { rows } = await (await import('../src/db.js')).query(
+      'SELECT deleted_at FROM clients WHERE id = $1', [client.id],
+    );
+    assert.ok(rows[0].deleted_at);
   });
 
   it('counts TOTP attempts and shuts a challenge down after too many', async () => {

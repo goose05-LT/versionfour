@@ -22,6 +22,19 @@ export const Actions = {
   USER_DELETED: 'user.deleted',
   AUDIT_READ: 'audit.read',
   USERS_READ: 'user.read',
+  // Reads of client data are recorded as well as writes. In a documentation
+  // platform the interesting event is somebody opening a client.
+  CLIENTS_READ: 'client.list.read',
+  CLIENT_READ: 'client.read',
+  CLIENT_IMPORT_PREVIEW: 'client.import.preview',
+  CLIENT_IMPORT_APPLIED: 'client.import.applied',
+  CLIENT_FILTER_CHANGED: 'client.import.filter.changed',
+  CLIENT_ARCHIVED: 'client.archived',
+  CLIENT_UNARCHIVED: 'client.unarchived',
+  CLIENT_DELETED: 'client.deleted',
+  CONNECTOR_SAVED: 'connector.saved',
+  CONNECTOR_TESTED: 'connector.tested',
+  CONNECTOR_READ: 'connector.read',
 };
 
 // detail is for what happened, never for what came back. A vendor response,
