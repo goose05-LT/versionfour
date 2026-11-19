@@ -142,6 +142,7 @@ router.post('/import/apply', requireAdmin, async (req, res, next) => {
   try {
     return res.json(await importService.apply(req, req.user.tenantId, {
       filter: req.body?.filter ?? null,
+      actorUserId: req.user.id,
     }));
   } catch (err) {
     return handle(err, res, next);

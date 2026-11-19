@@ -71,13 +71,10 @@ router.post('/run', async (req, res, next) => {
       return res.status(409).json({ error: 'A sync is already running. Wait for it to finish.' });
     }
 
-    const runRow = await syncRunStore.startManualRun(tenantId, scheduler.KIND, req.user.id);
-    const result = await scheduler.runImport(tenantId, { runRow, auditor: req });
-
-    return res.status(result.ok ? 200 : 502).json({
-      runId: runRow.id,
-      ...result,
-    });
+    // The run row is created inside the import service, so there is one
+    // place that records a run however it was started.
+    const result = await scheduler.runImport(tenantId, { auditor: req });
+    return res.status(result.ok ? 200 : 502).json(result);
   } catch (err) {
     return next(err);
   }

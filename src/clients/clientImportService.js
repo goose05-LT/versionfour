@@ -9,6 +9,7 @@ import { getHaloConnector } from '../connectors/index.js';
 import { topLevelsFromClients, withCounts } from '../connectors/halo/haloConnector.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
+import * as syncRunStore from '../stores/syncRunStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
 import { planSiteImport, siteIdsNeedingDetail, formatAddress } from '../domain/siteImport.js';
@@ -23,6 +24,10 @@ import { Actions } from '../audit/auditService.js';
 // How many example rows of each bucket travel to the browser. The counts are
 // exact; the lists are a sample and the screen says so.
 const SAMPLE = 100;
+
+// Kept here rather than imported from the scheduler, which imports this
+// module. One string, one direction of dependency.
+export const SYNC_KIND = 'client_import';
 
 export async function getFilter(tenantId) {
   const row = await settingsStore.get(tenantId, settingsStore.Keys.CLIENT_IMPORT);
@@ -263,7 +268,55 @@ export async function preview(req, tenantId, { filter = null } = {}) {
 // Re-fetches and re-plans rather than trusting anything the browser sends
 // back. A preview the user looked at five minutes ago is not authority to
 // write, and Halo may have changed since.
-export async function apply(req, tenantId, { filter = null } = {}) {
+// Every run writes a row, including the failures, and this is the only
+// place an import is applied, so that holds however the run was started.
+//
+// It did not hold before: the Apply button went straight through here while
+// only the scheduler and the Run now button recorded anything, so the first
+// production import left no row at all. Two ways to do the same thing is
+// how a rule like that quietly stops being true.
+export async function apply(req, tenantId, { filter = null, runRow = null, actorUserId = null } = {}) {
+  const ownRun = runRow === null;
+  const run = runRow ?? await syncRunStore.startManualRun(tenantId, SYNC_KIND, actorUserId);
+  const startedAt = Date.now();
+
+  try {
+    const result = await applyInner(req, tenantId, { filter });
+    await syncRunStore.finish(run.id, {
+      outcome: 'ok',
+      detail: {
+        clientsCreated: result.applied.created,
+        clientsUpdated: result.applied.updated,
+        sitesCreated: result.applied.sitesCreated,
+        sitesUpdated: result.applied.sitesUpdated,
+        clientsExcluded: result.counts.excluded,
+        notTouched: result.applied.notTouched,
+        tookMs: Date.now() - startedAt,
+      },
+    }).catch(() => {});
+    return { ...result, runId: run.id };
+  } catch (err) {
+    // The row is the only witness, and a failure is exactly when it matters.
+    await syncRunStore.finish(run.id, {
+      outcome: 'error',
+      detail: { tookMs: Date.now() - startedAt },
+      error: err.message,
+    }).catch(() => {});
+    if (ownRun) {
+      await req.audit({
+        tenantId,
+        action: Actions.SYNC_FAILED,
+        outcome: 'error',
+        objectType: 'sync_run',
+        objectId: run.id,
+        detail: { reason: err.message, trigger: 'manual' },
+      }).catch(() => {});
+    }
+    throw err;
+  }
+}
+
+async function applyInner(req, tenantId, { filter = null } = {}) {
   const built = await buildPlan(tenantId, { filter });
   const { plan, sitePlan } = built;
 

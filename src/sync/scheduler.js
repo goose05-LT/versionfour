@@ -63,39 +63,36 @@ function schedulerAuditor(runId) {
 
 // The one place a run actually happens, scheduled or manual, so the two
 // cannot drift apart.
-export async function runImport(tenantId, { runRow, auditor, log = console }) {
-  const startedAt = Date.now();
+// The run row is written by clientImportService.apply, which is the only
+// place an import is applied. This wrapper exists to pass the claimed row
+// in, and to turn a throw into something the caller can report rather than
+// a scheduler tick dying.
+export async function runImport(tenantId, { runRow = null, auditor, log = console }) {
   try {
-    const result = await apply(auditor, tenantId, {});
+    const result = await apply(auditor, tenantId, { runRow });
     const detail = {
       clientsCreated: result.applied.created,
       clientsUpdated: result.applied.updated,
       sitesCreated: result.applied.sitesCreated,
       sitesUpdated: result.applied.sitesUpdated,
-      clientsExcluded: result.counts.excluded,
-      notTouched: result.applied.notTouched,
-      tookMs: Date.now() - startedAt,
     };
-    await syncRunStore.finish(runRow.id, { outcome: 'ok', detail });
-    log.info(`[sync] ${runRow.trigger} run ok: ${detail.clientsCreated} clients created, ${detail.sitesCreated} sites created, ${detail.tookMs}ms`);
-    return { ok: true, detail };
+    log.info(`[sync] run ok: ${detail.clientsCreated} clients created, ${detail.sitesCreated} sites created`);
+    return { ok: true, runId: result.runId, detail };
   } catch (err) {
-    // A failure writes a row too. This is the case the table exists for.
-    await syncRunStore.finish(runRow.id, {
-      outcome: 'error',
-      detail: { tookMs: Date.now() - startedAt },
-      error: err.message,
-    }).catch(() => {});
-    await record({
-      tenantId,
-      action: Actions.SYNC_FAILED,
-      outcome: 'error',
-      actorLabel: runRow.trigger === 'schedule' ? 'scheduler' : null,
-      objectType: 'sync_run',
-      objectId: runRow.id,
-      detail: { reason: err.message, trigger: runRow.trigger },
-    }).catch(() => {});
-    log.error(`[sync] ${runRow.trigger} run FAILED: ${err.message}`);
+    if (runRow) {
+      // A scheduled failure has nobody watching, so it gets its own audit
+      // entry alongside the run row.
+      await record({
+        tenantId,
+        action: Actions.SYNC_FAILED,
+        outcome: 'error',
+        actorLabel: 'scheduler',
+        objectType: 'sync_run',
+        objectId: runRow.id,
+        detail: { reason: err.message, trigger: 'schedule' },
+      }).catch(() => {});
+    }
+    log.error(`[sync] run FAILED: ${err.message}`);
     return { ok: false, error: err.message };
   }
 }
