@@ -7,10 +7,13 @@ on Runway so they do not get paid for twice.
 
 ## The subscription
 
-Id `bef9f74f-8e13-4638-88dc-0f42c5bce4db`, which is **named `aLTas`** in the
-portal, not "Version Four". This document said "Version Four" until
-19/11/2026; Glyn confirmed the id is the authoritative half. There is no
-subscription called "Version Four" in the Lindentech tenant, so go by the id.
+**Version Four**, id `bef9f74f-8e13-4638-88dc-0f42c5bce4db`.
+
+On 19/11/2026 this file was briefly edited to say the subscription was
+called `aLTas`. That was wrong. `az account list` had served a **stale
+cached subscription list**, and the name only came good after `az logout`
+and a fresh `az login`. If the name here ever disagrees with what `az`
+reports, log out and in before believing `az`.
 
 VersionFour touches this subscription and no other. Runway lives in Conduit,
 and the two must never be confused, because `az` silently reuses whatever
@@ -69,7 +72,12 @@ the zip, and the deploy will succeed while shipping the old code.
 
 - **`az login` reuses a cached sign in.** A stale refresh token fails with
   `AADSTS70043` and logging in again does not necessarily fix it. `az logout`
-  first, then log in
+  first, then log in. Lindentech conditional access caps the token at six
+  hours, so a long session will hit this mid-job. `az account show` keeps
+  reading the cache and looks healthy while every real call fails
+- **A stale sign in also serves stale subscription names.** `az account list`
+  reported this subscription as `aLTas` for a whole session. After a logout
+  and fresh login it read `Version Four`, which it had been all along
 - **Kudu basic auth is disabled by Lindentech tenant policy.** Leave it
   alone. Deploy through `az webapp deploy`, read logs through
   `az webapp log tail`
