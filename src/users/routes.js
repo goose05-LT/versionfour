@@ -1,0 +1,180 @@
+// Administrators pre-create users. This is where they do it, and it is the
+// only place a users row is created from the application.
+
+import express from 'express';
+
+import * as userStore from '../stores/userStore.js';
+import * as sessionStore from '../stores/sessionStore.js';
+import { requireAdmin } from '../auth/guards.js';
+import { hashPassword, passwordProblems, generatePassword } from '../auth/password.js';
+import { Actions } from '../audit/auditService.js';
+
+const router = express.Router();
+
+const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+[.][^@\s]+$/;
+
+router.get('/', requireAdmin, async (req, res, next) => {
+  try {
+    const users = await userStore.list(req.user.tenantId);
+    await req.audit({
+      action: Actions.USERS_READ,
+      outcome: 'ok',
+      objectType: 'users',
+      detail: { returned: users.length },
+    });
+    return res.json({ users: users.map(userStore.publicUser) });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/', requireAdmin, async (req, res, next) => {
+  try {
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    const name = String(req.body?.name ?? '').trim();
+    const role = req.body?.role === 'admin' ? 'admin' : 'member';
+    const password = req.body?.password ?? null;
+
+    const problems = [];
+    if (!EMAIL_PATTERN.test(email)) problems.push('email is not an address');
+    if (name === '') problems.push('name is required');
+    if (password !== null) problems.push(...passwordProblems(password).map((p) => `password ${p}`));
+    if (problems.length > 0) return res.status(400).json({ error: problems.join('; ') });
+
+    const existing = await userStore.findByEmail(req.user.tenantId, email);
+    if (existing) return res.status(409).json({ error: 'That address already has an account' });
+
+    // A break-glass password is optional. Most users sign in with Entra and
+    // should have no password at all.
+    const passwordHash = password ? await hashPassword(password) : null;
+    const user = await userStore.create(req.user.tenantId, { email, name, role, passwordHash });
+
+    await req.audit({
+      action: Actions.USER_CREATED,
+      outcome: 'ok',
+      objectType: 'user',
+      objectId: user.id,
+      detail: { email, role, withPassword: Boolean(password) },
+    });
+
+    return res.status(201).json({ user: userStore.publicUser(user) });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Optimistic concurrency: the client sends back the version it read.
+router.patch('/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const current = await userStore.findById(tenantId, req.params.id);
+    if (!current) return res.status(404).json({ error: 'not found' });
+
+    // Never trust a computed value from the client: the version comes from
+    // the client, everything it guards is read here.
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) {
+      return res.status(400).json({ error: 'version is required' });
+    }
+
+    const patch = {};
+    if (typeof req.body?.name === 'string' && req.body.name.trim() !== '') {
+      patch.name = req.body.name.trim();
+    }
+    if (req.body?.role === 'admin' || req.body?.role === 'member') {
+      patch.role = req.body.role;
+    }
+    if (req.body?.status === 'active' || req.body?.status === 'suspended') {
+      patch.status = req.body.status;
+    }
+
+    // An administrator cannot lock themselves out of their own tenant by
+    // suspending or demoting the account they are using.
+    if (current.id === req.user.id && (patch.status === 'suspended' || patch.role === 'member')) {
+      return res.status(400).json({ error: 'You cannot suspend or demote your own account' });
+    }
+
+    const updated = await userStore.update(tenantId, req.params.id, version, patch);
+
+    // Suspending somebody has to end their sessions now, not at expiry.
+    let revoked = 0;
+    if (patch.status === 'suspended') {
+      revoked = await sessionStore.revokeAllForUser(tenantId, updated.id, 'account suspended');
+    }
+
+    await req.audit({
+      action: Actions.USER_UPDATED,
+      outcome: 'ok',
+      objectType: 'user',
+      objectId: updated.id,
+      detail: { ...patch, sessionsRevoked: revoked },
+    });
+
+    return res.json({ user: userStore.publicUser(updated) });
+  } catch (err) {
+    if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+    if (err.name === 'NotFoundError') return res.status(404).json({ error: 'not found' });
+    return next(err);
+  }
+});
+
+// Issues a break-glass password and returns it once. The TOTP secret is
+// cleared with it, so the next password sign in enrols an authenticator.
+router.post('/:id/break-glass', requireAdmin, async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const current = await userStore.findById(tenantId, req.params.id);
+    if (!current) return res.status(404).json({ error: 'not found' });
+
+    const password = generatePassword();
+    await userStore.update(tenantId, current.id, current.version, {
+      passwordHash: await hashPassword(password),
+      totpSecret: null,
+      totpConfirmedAt: null,
+    });
+
+    await req.audit({
+      action: Actions.USER_UPDATED,
+      outcome: 'ok',
+      objectType: 'user',
+      objectId: current.id,
+      detail: { breakGlassPasswordIssued: true, totpReset: true },
+    });
+
+    // Shown once and never stored in a readable form.
+    return res.json({ password });
+  } catch (err) {
+    if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+    return next(err);
+  }
+});
+
+// Nothing is hard deleted.
+router.delete('/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    if (req.params.id === req.user.id) {
+      return res.status(400).json({ error: 'You cannot delete your own account' });
+    }
+    const current = await userStore.findById(tenantId, req.params.id);
+    if (!current) return res.status(404).json({ error: 'not found' });
+
+    await userStore.softDelete(tenantId, current.id, current.version);
+    const revoked = await sessionStore.revokeAllForUser(tenantId, current.id, 'account deleted');
+
+    await req.audit({
+      action: Actions.USER_DELETED,
+      outcome: 'ok',
+      objectType: 'user',
+      objectId: current.id,
+      detail: { email: current.email, sessionsRevoked: revoked },
+    });
+
+    return res.json({ ok: true });
+  } catch (err) {
+    if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+    return next(err);
+  }
+});
+
+export default router;

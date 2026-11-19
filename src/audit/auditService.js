@@ -1,0 +1,80 @@
+// One way in to the audit log, so every call site records the same shape.
+//
+// Reads go in here as well as writes. In a documentation platform the
+// interesting event is somebody opening a client's documentation, and a read
+// trail that starts the month somebody asks for it is not a read trail.
+
+import * as auditStore from '../stores/auditStore.js';
+import { clientIp, userAgentOf } from '../auth/sessions.js';
+
+export const Actions = {
+  SIGNIN_STARTED: 'auth.signin.started',
+  SIGNIN_OK: 'auth.signin.ok',
+  SIGNIN_DENIED: 'auth.signin.denied',
+  SIGNIN_ERROR: 'auth.signin.error',
+  SIGNOUT: 'auth.signout',
+  TOTP_CHALLENGED: 'auth.totp.challenged',
+  TOTP_FAILED: 'auth.totp.failed',
+  TOTP_ENROLLED: 'auth.totp.enrolled',
+  SESSION_EXPIRED: 'auth.session.expired',
+  USER_CREATED: 'user.created',
+  USER_UPDATED: 'user.updated',
+  USER_DELETED: 'user.deleted',
+  AUDIT_READ: 'audit.read',
+  USERS_READ: 'user.read',
+};
+
+// detail is for what happened, never for what came back. A vendor response,
+// a token, a secret or a password never reaches this function.
+const FORBIDDEN_DETAIL_KEYS = [
+  'password', 'secret', 'token', 'id_token', 'access_token', 'refresh_token',
+  'code', 'code_verifier', 'client_assertion', 'totp', 'totpSecret',
+];
+
+export function safeDetail(detail) {
+  if (!detail || typeof detail !== 'object') return {};
+  const out = {};
+  for (const [key, value] of Object.entries(detail)) {
+    if (FORBIDDEN_DETAIL_KEYS.some((f) => key.toLowerCase().includes(f.toLowerCase()))) {
+      out[key] = '[redacted]';
+      continue;
+    }
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'object') {
+      out[key] = Array.isArray(value) ? value.length : safeDetail(value);
+      continue;
+    }
+    out[key] = typeof value === 'string' ? value.slice(0, 500) : value;
+  }
+  return out;
+}
+
+// Writing the log must not be the thing that takes a request down, but a
+// failure to write it must not pass unseen either.
+export async function record(entry) {
+  try {
+    return await auditStore.record({ ...entry, detail: safeDetail(entry.detail) });
+  } catch (err) {
+    console.error(`[audit] FAILED to record ${entry.action}: ${err.message}`);
+    return null;
+  }
+}
+
+// The form every route uses: context from the request, the rest from the
+// call site.
+export function auditor(req) {
+  return (entry) => record({
+    tenantId: entry.tenantId ?? req.session?.tenantId ?? req.tenantId ?? null,
+    actorUserId: entry.actorUserId ?? req.user?.id ?? null,
+    actorLabel: entry.actorLabel ?? req.user?.email ?? null,
+    ip: clientIp(req),
+    userAgent: userAgentOf(req),
+    requestId: req.id ?? null,
+    ...entry,
+  });
+}
+
+export function attachAuditor(req, _res, next) {
+  req.audit = auditor(req);
+  next();
+}

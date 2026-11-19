@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>VersionFour</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<!-- Sign in. Shown until /auth/me says who is asking. -->
+<div id="signin" class="signin-wrap" hidden>
+  <div class="card">
+    <div class="signin-head">
+      <h1 class="brand-mark">Version<span>Four</span></h1>
+      <p>Lindentech client documentation</p>
+    </div>
+
+    <div id="signin-notice" class="notice bad" hidden></div>
+
+    <div id="signin-entra" hidden>
+      <a href="/auth/signin"><button class="primary" type="button">Sign in with your Lindentech account</button></a>
+      <p class="muted" style="font-size:13px;margin:10px 0 0;text-align:center">
+        An account has to be created for you first. Signing in does not create one.
+      </p>
+    </div>
+
+    <div id="signin-entra-missing" class="notice warn" hidden>
+      Entra sign in is not configured on this deployment.
+    </div>
+
+    <div id="signin-password-block" hidden>
+      <div class="divider">or break glass</div>
+      <form id="password-form">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <button class="primary" type="submit">Continue</button>
+      </form>
+    </div>
+
+    <div id="totp-block" hidden>
+      <div class="divider">authenticator</div>
+      <div id="totp-enrol" hidden>
+        <p style="font-size:13px;margin:0 0 8px">
+          This account has no authenticator yet. Add this to your authenticator app,
+          then enter the code it shows.
+        </p>
+        <div class="secret-block" id="totp-uri"></div>
+      </div>
+      <form id="totp-form">
+        <label for="code">Six digit code</label>
+        <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]{6}" maxlength="6" required>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+      <button class="link" type="button" id="totp-cancel" style="width:100%;margin-top:8px">Start again</button>
+    </div>
+  </div>
+</div>
+
+<!-- The application, once signed in. -->
+<div id="app" hidden>
+  <header class="app-header">
+    <div class="brand-mark">Version<span>Four</span></div>
+    <nav>
+      <button class="link" type="button" data-view="overview" aria-current="true">Overview</button>
+      <button class="link" type="button" data-view="audit" data-admin hidden>Audit log</button>
+      <button class="link" type="button" data-view="users" data-admin hidden>Users</button>
+    </nav>
+    <div class="spacer"></div>
+    <div class="identity">
+      <span class="who" id="who"></span>
+      <span class="how" id="how"></span>
+    </div>
+    <button class="small" type="button" id="signout">Sign out</button>
+  </header>
+
+  <main>
+    <!-- Overview -->
+    <section id="view-overview">
+      <div class="page-head"><h1>Overview</h1></div>
+      <p class="lede">
+        Phase 1 is in place: sign in and the audit log. Clients, documents and the
+        connectors come next.
+      </p>
+      <div class="card">
+        <h2>Your account</h2>
+        <table>
+          <tbody id="account-rows"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Audit log -->
+    <section id="view-audit" hidden>
+      <div class="page-head">
+        <h1>Audit log</h1>
+        <span class="chip">reads and writes</span>
+      </div>
+      <p class="lede">
+        Every sign in, every refusal, and every read of this screen. Opening the
+        audit log is itself recorded.
+      </p>
+      <div class="toolbar">
+        <select id="audit-outcome">
+          <option value="">Every outcome</option>
+          <option value="ok">ok</option>
+          <option value="denied">denied</option>
+          <option value="error">error</option>
+        </select>
+        <input id="audit-action" type="text" placeholder="action, eg auth.signin.ok">
+        <button class="small" type="button" id="audit-apply">Apply</button>
+        <button class="small" type="button" id="audit-refresh">Refresh</button>
+      </div>
+      <div class="card" style="padding:0">
+        <table>
+          <thead>
+            <tr>
+              <th>When</th><th>Action</th><th>Outcome</th><th>Who</th><th>Detail</th>
+            </tr>
+          </thead>
+          <tbody id="audit-rows"></tbody>
+        </table>
+        <div id="audit-empty" class="empty" hidden></div>
+      </div>
+      <button class="small" type="button" id="audit-more" hidden>Load older</button>
+    </section>
+
+    <!-- Users -->
+    <section id="view-users" hidden>
+      <div class="page-head"><h1>Users</h1></div>
+      <p class="lede">
+        Administrators create accounts here. Signing in with a Lindentech account
+        proves who somebody is; it does not give them an account.
+      </p>
+      <div class="card">
+        <h2>Create an account</h2>
+        <form id="user-form">
+          <label for="new-email">Email</label>
+          <input id="new-email" type="email" required>
+          <label for="new-name">Name</label>
+          <input id="new-name" type="text" required>
+          <label for="new-role">Role</label>
+          <select id="new-role">
+            <option value="member">Member</option>
+            <option value="admin">Administrator</option>
+          </select>
+          <button class="primary" type="submit">Create</button>
+        </form>
+      </div>
+      <div class="card" style="padding:0">
+        <table>
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last signed in</th><th></th></tr>
+          </thead>
+          <tbody id="user-rows"></tbody>
+        </table>
+        <div id="users-empty" class="empty" hidden></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="toasts"></div>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>

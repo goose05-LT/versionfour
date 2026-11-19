@@ -1,0 +1,183 @@
+// The Express app and the boot sequence.
+//
+// Migrations run before app.listen(), so a process that is accepting
+// requests is a process whose schema is known good.
+
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import express from 'express';
+
+import config, { validate } from './config.js';
+import { closePool, ping } from './db.js';
+import { migrate } from './migrate.js';
+import { attachSession } from './auth/sessions.js';
+import { attachAuditor } from './audit/auditService.js';
+import authRoutes from './auth/routes.js';
+import auditRoutes from './audit/routes.js';
+import userRoutes from './users/routes.js';
+import * as tenantStore from './stores/tenantStore.js';
+
+const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
+
+// Resolved once at boot. VersionFour serves one tenant per process.
+let currentTenant = null;
+
+export function securityHeaders(req, res, next) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), microphone=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self'",
+      "img-src 'self' data:",
+      "connect-src 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'none'",
+      "object-src 'none'",
+    ].join('; '),
+  );
+  if (config.publicOrigin.startsWith('https://')) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+}
+
+export function createApp({ tenant = currentTenant } = {}) {
+  const app = express();
+
+  // Behind the App Service proxy. req.protocol still reads http, which is
+  // why absolute URLs come from config.publicOrigin and never from here.
+  if (config.trustProxy) app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use(securityHeaders);
+  app.use(express.json({ limit: '256kb' }));
+
+  app.use((req, _res, next) => {
+    req.id = randomUUID();
+    req.tenantId = tenant?.id ?? null;
+    next();
+  });
+
+  app.use(attachSession);
+  app.use(attachAuditor);
+
+  // No database, no session, no audit. It answers what this process knows
+  // about itself and nothing about anybody's data.
+  app.get('/healthz', async (_req, res) => {
+    const health = {
+      ok: true,
+      service: 'versionfour',
+      tenant: tenant?.slug ?? null,
+      database: 'unknown',
+      entra: config.entra.configured ? 'configured' : 'not configured',
+      at: new Date().toISOString(),
+    };
+    try {
+      await ping();
+      health.database = 'ok';
+    } catch (err) {
+      health.ok = false;
+      health.database = 'unreachable';
+      health.detail = err.message;
+    }
+    return res.status(health.ok ? 200 : 503).json(health);
+  });
+
+  app.use('/auth', authRoutes);
+  app.use('/api/audit', auditRoutes);
+  app.use('/api/users', userRoutes);
+
+  app.use(express.static(PUBLIC_DIR, {
+    index: 'index.html',
+    maxAge: config.isProduction ? '1h' : 0,
+  }));
+
+  // Anything not an API path falls through to the single page app, which
+  // decides whether to show the sign in screen.
+  app.get(/^(?!\/api\/).*/, (req, res, next) => {
+    if (req.method !== 'GET') return next();
+    return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
+  });
+
+  app.use((req, res) => {
+    res.status(404).json({ error: 'not found' });
+  });
+
+  // One error handler. It logs the detail and tells the browser nothing it
+  // could use.
+  app.use((err, req, res, _next) => {
+    const status = err.status ?? 500;
+    if (status >= 500) {
+      console.error(`[error] ${req.method} ${req.path} ${req.id}: ${err.stack ?? err.message}`);
+    }
+    if (res.headersSent) return;
+    res.status(status).json({
+      error: status >= 500 ? 'something went wrong' : err.message,
+      requestId: req.id,
+    });
+  });
+
+  return app;
+}
+
+export async function boot({ log = console } = {}) {
+  const problems = validate();
+  if (problems.length > 0) {
+    throw new Error(`Configuration is not usable:\n  - ${problems.join('\n  - ')}`);
+  }
+
+  log.info(`[boot] versionfour starting, env ${config.nodeEnv}, origin ${config.publicOrigin}`);
+
+  const result = await migrate({ log });
+  if (result.applied.length > 0) {
+    log.info(`[boot] migrations applied: ${result.applied.join(', ')}`);
+  }
+
+  currentTenant = await tenantStore.requireBySlug(config.tenantSlug);
+  log.info(`[boot] tenant ${currentTenant.slug} (${currentTenant.id})`);
+
+  if (!config.entra.configured) {
+    log.warn('[boot] Entra sign in is NOT configured. Only the break-glass password path can sign anybody in.');
+  }
+  if (config.passwordLoginEnabled) {
+    log.warn('[boot] break-glass password login is ENABLED');
+  }
+
+  const app = createApp({ tenant: currentTenant });
+  const server = app.listen(config.port, () => {
+    log.info(`[boot] listening on ${config.port}`);
+  });
+
+  const shutdown = async (signal) => {
+    log.info(`[boot] ${signal}, shutting down`);
+    server.close(async () => {
+      await closePool().catch(() => {});
+      process.exit(0);
+    });
+    // App Service waits out the shutdown timeout otherwise.
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+
+  return { app, server, tenant: currentTenant };
+}
+
+const invokedDirectly = process.argv[1] &&
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+
+if (invokedDirectly) {
+  boot().catch((err) => {
+    console.error(`[boot] refused to start: ${err.message}`);
+    process.exit(1);
+  });
+}

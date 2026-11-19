@@ -1,0 +1,21 @@
+{
+  "name": "versionfour",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lindentech client documentation platform",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "check": "node scripts/check.js",
+    "user": "node scripts/user.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "pg": "^8.16.3"
+  }
+}
