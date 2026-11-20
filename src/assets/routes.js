@@ -123,6 +123,20 @@ router.put('/mappings/:sourceId', requireAdmin, async (req, res, next) => {
 
 // Confirms every suggestion at once. The list and its reasoning are on
 // screen first, so this is a person deciding, not the rules deciding.
+// Excluding a type: a decision that it does not belong here. Different
+// from not having decided, and recorded as such.
+router.put('/mappings/:sourceId/exclude', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.excludeType(req, req.user.tenantId, {
+      sourceId: req.params.sourceId,
+      reason: typeof req.body?.reason === 'string' ? req.body.reason.trim() : null,
+      undo: req.body?.undo === true,
+    }));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.post('/mappings/accept-suggestions', requireAdmin, async (req, res, next) => {
   try {
     const only = Array.isArray(req.body?.only) ? req.body.only.map(String) : null;

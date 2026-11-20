@@ -114,7 +114,52 @@ join rather than starting from names.
 
 ---
 
-## Phase 4 (was 3): Identity across systems: NOT STARTED
+## Phase 4: Documentation, processes and checklists: PROPOSED 20/11/2026
+
+Asked for by Glyn on 20/11/2026, and it reshapes what phase 5 was going to
+be. **Proposed, not agreed.**
+
+Assets turned out to be the wrong home for several things Halo keeps as
+assets. `Workstation Setup`, `New User Setup` and `Disable User Process` are
+processes, not hardware, and Lindentech intends to delete them in Halo.
+VersionFour grows its own section for them rather than inheriting somebody
+else's filing.
+
+Four content types, and the relationships between them are the hard part:
+
+- **Client documentation.** Free-form records against a client, which is the
+  ITGlue replacement proper
+- **Network information.** VLANs, subnets, wifi. **Either pulled live from
+  Unifi or typed by hand**, and the screen must always say which. A VLAN
+  somebody typed and a VLAN Unifi reported are different facts with
+  different trust, and a documentation platform that renders them the same
+  is lying by omission
+- **Processes.** What people follow. A process has steps and an owner
+- **Checklists.** What somebody ticks off while doing a process
+
+### The part worth getting right: universal with client exceptions
+
+Lindentech sets a standard process once. A client either follows it, adds to
+it, or overrides a step. That is inheritance, and inheritance is where this
+kind of feature usually goes wrong:
+
+- A client screen must show **what is standard, what is overridden here and
+  what is extra here**, distinguishable at a glance. Flattening them into
+  one list loses the only thing that matters
+- Changing the universal process has to be **visible on every client that
+  inherits it**, and must not silently change one that overrode that step
+- An override is a **decision with a reason and an author**, not a divergence
+  nobody can explain later
+
+This is the same rule as hand-written beating imported, one level up.
+
+**Done when:** a technician follows a client's new user process in
+VersionFour, and can see which steps are Lindentech standard and which that
+client does differently.
+
+---
+
+## Phase 5: Identity across systems: NOT STARTED
 
 The hard problem, and it deserves its own phase rather than being smuggled
 into a connector.
@@ -135,7 +180,7 @@ has to deal with.
 
 ---
 
-## Phase 5 (was 4): The documentation core: NOT STARTED
+## Phase 6: The documentation core, search and versions: NOT STARTED
 
 The actual ITGlue replacement.
 
@@ -150,7 +195,7 @@ because it is faster, not because they were told to.
 
 ---
 
-## Phase 6 (was 5): Live infrastructure: NOT STARTED
+## Phase 7: Live infrastructure: NOT STARTED
 
 The part that makes this better than ITGlue rather than merely a copy of it.
 
@@ -166,7 +211,7 @@ stale rather than looking fresh.
 
 ---
 
-## Phase 7 (was 6): Scheduled sync: DONE 19/11/2026, built early
+## Phase 8: Scheduled sync: DONE 19/11/2026, built early
 
 Everything above is a button until here.
 
@@ -190,7 +235,7 @@ When it does get built, four properties are not optional:
 
 ---
 
-## Phase 8 (was 7): ITGlue migration: NOT STARTED
+## Phase 9: ITGlue migration: NOT STARTED
 
 `itglue_id` is already populated on Halo clients, so the join is an id rather
 than a name match. That is worth a great deal and is the reason this phase is
@@ -198,7 +243,7 @@ tractable at all.
 
 ---
 
-## Phase 9 (was 8): Credentials and secrets: NOT STARTED
+## Phase 10: Credentials and secrets: NOT STARTED
 
 Last, and the one phase that cannot be hurried.
 
@@ -217,24 +262,28 @@ reveal, a break-glass path, and a threat model written down before any code.
 
 ---
 
-## Where this is up to, 19/11/2026
+## Where this is up to, 20/11/2026
 
 | Phase | State |
 |---|---|
 | 0 Foundation | Done, deployed |
 | 1 Sign in and audit log | Done, real Entra sign in and a real refusal, both audited |
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
-| 3 Assets and the type map | Done, 7,939 assets, 59 types to map |
-| 4 Identity across systems | Not started |
-| 5 Documentation core | Not started |
-| 6 Live infrastructure | Not started |
-| 7 Scheduled sync | Done, built early, off in production until switched on |
-| 8 ITGlue migration | Not started |
-| 9 Credentials | Not started |
+| 3 Assets and the type map | Done, 7,939 assets, types being mapped |
+| 4 Documentation, processes, checklists | Proposed 20/11/2026 |
+| 5 Identity across systems | Not started |
+| 6 Documentation core, search, versions | Not started |
+| 7 Live infrastructure | Not started |
+| 8 Scheduled sync | Done, built early, off in production until switched on |
+| 9 ITGlue migration | Not started |
+| 10 Credentials | Not started |
 
-Phase 7 was built out of order because Glyn asked for the import to run on a
+Phase 8 was built out of order because Glyn asked for the import to run on a
 schedule. Its own rule was still honoured: a real run was applied and looked
 at first, and it is off in production until somebody turns it on.
+
+Production currently has phase 0 to 2 and the scheduler. Assets are local
+only.
 
 ---
 

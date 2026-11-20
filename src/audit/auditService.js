@@ -42,6 +42,7 @@ export const Actions = {
   ASSET_IMPORT_APPLIED: 'asset.import.applied',
   ASSET_TYPE_MAPPED: 'asset.type.mapped',
   ASSET_TYPE_CHANGED: 'asset.type.changed',
+  ASSET_TYPE_EXCLUDED: 'asset.type.excluded',
   ASSETS_READ: 'asset.list.read',
 };
 

@@ -166,6 +166,17 @@ export async function applyTypeToExisting(tenantId, { source = 'halo', sourceTyp
   return rowCount;
 }
 
+// Marks the assets of an excluded type. They are not deleted: they keep
+// their Halo type and stop being something to deal with.
+export async function markTypeExcluded(tenantId, { source = 'halo', sourceTypeId, excluded }) {
+  const { rowCount } = await query(
+    `UPDATE assets SET type_excluded = $4, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND source = $2 AND source_type_id = $3 AND deleted_at IS NULL`,
+    [tenantId, source, String(sourceTypeId), excluded],
+  );
+  return rowCount;
+}
+
 export async function archive(tenantId, id, version, userId) {
   const { rows } = await query(
     `UPDATE assets SET status = 'archived', archived_at = now(), archived_by = $4,

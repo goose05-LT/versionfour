@@ -165,6 +165,56 @@ describe('buildMappingView', () => {
   });
 });
 
+describe('excluding a type', () => {
+  const sourceTypes = [
+    { id: 177, name: 'Workstation Setup', assetCount: 3 },
+    { id: 111, name: 'WINDOWS_SERVER', assetCount: 800 },
+  ];
+
+  // "Not decided yet" and "decided we do not want this" are opposite facts.
+  it('reads as settled, not as still waiting', () => {
+    const view = buildMappingView(sourceTypes, [
+      { sourceId: '177', excludedAt: new Date(), excludedReason: 'becomes a process in VersionFour' },
+    ]);
+    const excluded = view.find((r) => r.sourceName === 'Workstation Setup');
+    assert.equal(excluded.excluded, true);
+    assert.equal(excluded.mappedTypeKey, null);
+    assert.match(excluded.excludedReason, /process/);
+  });
+
+  it('drops out of the worklist, so the top row is still what matters', () => {
+    const view = buildMappingView(sourceTypes, [
+      { sourceId: '111', excludedAt: new Date() },
+    ]);
+    // The big one is excluded, so the small undecided one sorts first.
+    assert.equal(view[0].sourceName, 'Workstation Setup');
+  });
+
+  it('is counted apart from mapped and from undecided', () => {
+    const view = buildMappingView(sourceTypes, [
+      { sourceId: '177', excludedAt: new Date() },
+    ]);
+    const summary = mappingSummary(view);
+    assert.equal(summary.excluded, 1);
+    assert.equal(summary.mapped, 0);
+    assert.equal(summary.unmapped, 1);
+    assert.equal(summary.assetsExcluded, 3);
+    // The excluded assets are not counted as waiting for a decision.
+    assert.equal(summary.assetsUnmapped, 800);
+  });
+
+  it('is settled only when nothing is undecided', () => {
+    assert.equal(mappingSummary(buildMappingView(sourceTypes, [
+      { sourceId: '177', excludedAt: new Date() },
+    ])).settled, false);
+
+    assert.equal(mappingSummary(buildMappingView(sourceTypes, [
+      { sourceId: '177', excludedAt: new Date() },
+      { sourceId: '111', assetTypeKey: 'server', assetTypeName: 'Server', confirmedAt: new Date() },
+    ])).settled, true);
+  });
+});
+
 describe('mappingSummary', () => {
   it('counts assets behind unmapped types, not just the types', () => {
     // 59 unmapped types sounds like a list. 11,000 unmapped assets is the

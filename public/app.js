@@ -684,13 +684,15 @@ async function loadTypeMap() {
   state.assetTypes = result.types;
 
   const chip = $('map-state');
-  chip.textContent = result.summary.unmapped === 0 ? 'all mapped' : `${result.summary.unmapped} to decide`;
-  chip.className = result.summary.unmapped === 0 ? 'chip ok' : 'chip warn';
+  // Settled is not the same as mapped: some types were deliberately left out.
+  chip.textContent = result.summary.settled ? 'all decided' : `${result.summary.unmapped} to decide`;
+  chip.className = result.summary.settled ? 'chip ok' : 'chip warn';
 
   $('map-summary').replaceChildren(
     stat(result.summary.types, 'Halo types'),
     stat(result.summary.mapped, 'mapped', 'good'),
     stat(result.summary.unmapped, 'to decide', result.summary.unmapped > 0 ? 'warn' : ''),
+    stat(result.summary.excluded, 'excluded'),
     // The number that matters: not how many types, but how many assets sit
     // behind them with no type.
     stat(result.summary.assetsUnmapped, 'assets without a type',
@@ -747,7 +749,17 @@ async function loadTypeMap() {
 
     // A suggestion is a prompt with its reasoning shown, never an answer.
     const suggestion = document.createElement('td');
-    if (row.confirmed) {
+    if (row.excluded) {
+      // A decision, not an absence of one, so it reads as settled.
+      suggestion.append(text('span', 'excluded', 'chip'));
+      if (row.excludedReason) suggestion.append(text('span', row.excludedReason, 'change muted'));
+      const undo = document.createElement('button');
+      undo.className = 'small';
+      undo.textContent = 'Put back';
+      undo.addEventListener('click', () => excludeType(row, { undo: true }));
+      suggestion.append(undo);
+      select.disabled = true;
+    } else if (row.confirmed) {
       suggestion.append(text('span', 'confirmed', 'chip ok'));
     } else if (row.suggestedTypeName) {
       const accept = document.createElement('button');
@@ -777,8 +789,40 @@ async function loadTypeMap() {
         'muted'));
       suggestion.append(text('span', row.suggestionReason, 'change muted'));
     }
+
+    // Available on anything not already settled: some types are things
+    // Lindentech will delete in Halo and never wants to see again.
+    if (!row.excluded && !row.mappedTypeKey) {
+      const skip = document.createElement('button');
+      skip.className = 'small';
+      skip.textContent = 'Exclude';
+      skip.addEventListener('click', () => excludeType(row, { undo: false }));
+      suggestion.append(skip);
+    }
+
     tr.append(suggestion);
     body.append(tr);
+  }
+}
+
+async function excludeType(row, { undo }) {
+  const reason = undo ? null : (prompt(
+    `Why is "${row.sourceName}" excluded? This is kept with the decision.`,
+    'not something VersionFour documents',
+  ));
+  // Cancelling the prompt is cancelling the exclusion.
+  if (!undo && reason === null) return;
+  try {
+    const result = await api(`/api/assets/mappings/${encodeURIComponent(row.sourceId)}/exclude`, {
+      method: 'PUT',
+      body: { undo, reason },
+    });
+    toast(undo
+      ? `${row.sourceName} is back on the list`
+      : `${row.sourceName} excluded, ${result.assetsMarked} assets marked`);
+    loadAssets();
+  } catch (err) {
+    toast(err.message, 'bad');
   }
 }
 

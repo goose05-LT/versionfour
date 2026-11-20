@@ -48,6 +48,8 @@ export async function mappingView(tenantId) {
       assetTypeKey: m.assetTypeKey,
       assetTypeName: m.assetTypeName,
       confirmedAt: m.confirmedAt,
+      excludedAt: m.excludedAt,
+      excludedReason: m.excludedReason,
     })),
     types,
   );
@@ -86,6 +88,40 @@ export async function confirmMapping(req, tenantId, { sourceId, assetTypeId }) {
   });
 
   return { mapping, assetsRetyped: retyped };
+}
+
+// Excluding a vendor type: a decision that it does not belong here, which
+// is different from not having decided. The assets are marked rather than
+// deleted, because deleting documentation on the strength of a filing
+// decision is how a documentation platform loses things.
+export async function excludeType(req, tenantId, { sourceId, reason = null, undo = false }) {
+  const mapping = undo
+    ? await assetTypeStore.unexcludeMapping(tenantId, { source: SOURCE, sourceId })
+    : await assetTypeStore.excludeMapping(tenantId, {
+      source: SOURCE, sourceId, userId: req.user?.id ?? null, reason,
+    });
+
+  const marked = await assetStore.markTypeExcluded(tenantId, {
+    source: SOURCE,
+    sourceTypeId: sourceId,
+    excluded: !undo,
+  });
+
+  await req.audit({
+    tenantId,
+    action: Actions.ASSET_TYPE_EXCLUDED,
+    outcome: 'ok',
+    objectType: 'asset_type_mapping',
+    objectId: String(sourceId),
+    detail: {
+      sourceName: mapping.sourceName,
+      excluded: !undo,
+      reason,
+      assetsMarked: marked,
+    },
+  });
+
+  return { mapping, assetsMarked: marked };
 }
 
 // Confirms every suggestion that nobody has decided on yet.

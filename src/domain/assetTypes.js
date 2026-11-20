@@ -187,6 +187,11 @@ export function buildMappingView(sourceTypes, existingMappings = [], types = SEE
       mappedTypeKey: current?.assetTypeKey ?? null,
       mappedTypeName: current?.assetTypeName ?? null,
       confirmed: Boolean(current?.confirmedAt),
+      // Excluded is a decision, not an absence of one. "We have not decided"
+      // and "we decided we do not want this" are opposite facts and must
+      // never render the same.
+      excluded: Boolean(current?.excludedAt),
+      excludedReason: current?.excludedReason ?? null,
       suggestedTypeKey: suggested?.key ?? null,
       suggestedTypeName: suggested?.name ?? null,
       suggestionReason: suggestion.reason,
@@ -195,23 +200,31 @@ export function buildMappingView(sourceTypes, existingMappings = [], types = SEE
       deliberatelyUnsuggested: Boolean(suggestion.deliberate),
     };
   }).sort((a, b) => {
-    // Unmapped first, biggest first. The row worth dealing with is at the top.
-    if (Boolean(a.mappedTypeKey) !== Boolean(b.mappedTypeKey)) return a.mappedTypeKey ? 1 : -1;
+    // Undecided first, biggest first. The row worth dealing with is at the
+    // top, and a settled row, mapped or excluded, is out of the way.
+    const aOpen = !a.mappedTypeKey && !a.excluded;
+    const bOpen = !b.mappedTypeKey && !b.excluded;
+    if (aOpen !== bOpen) return aOpen ? -1 : 1;
     return b.assetCount - a.assetCount;
   });
 }
 
 export function mappingSummary(view) {
   const mapped = view.filter((row) => row.mappedTypeKey);
-  const unmapped = view.filter((row) => !row.mappedTypeKey);
+  const excluded = view.filter((row) => row.excluded);
+  const undecided = view.filter((row) => !row.mappedTypeKey && !row.excluded);
   return {
     types: view.length,
     mapped: mapped.length,
-    unmapped: unmapped.length,
-    // The number that actually matters: not how many types are unmapped but
-    // how many assets are sitting behind them.
-    assetsUnmapped: unmapped.reduce((sum, row) => sum + row.assetCount, 0),
+    excluded: excluded.length,
+    unmapped: undecided.length,
+    // The number that actually matters: not how many types are undecided
+    // but how many assets are sitting behind them.
+    assetsUnmapped: undecided.reduce((sum, row) => sum + row.assetCount, 0),
     assetsMapped: mapped.reduce((sum, row) => sum + row.assetCount, 0),
-    suggestionsWaiting: unmapped.filter((row) => row.suggestedTypeKey).length,
+    assetsExcluded: excluded.reduce((sum, row) => sum + row.assetCount, 0),
+    suggestionsWaiting: undecided.filter((row) => row.suggestedTypeKey).length,
+    // Nothing left to decide, which is different from everything mapped.
+    settled: undecided.length === 0,
   };
 }

@@ -12,7 +12,8 @@ const TYPE_COLUMNS = `
 const MAP_COLUMNS = `
   id, tenant_id, source, source_id, source_name,
   asset_type_id, suggested_type_id, suggestion_reason,
-  confirmed_at, confirmed_by, asset_count, last_seen_at,
+  confirmed_at, confirmed_by, excluded_at, excluded_by, excluded_reason,
+  asset_count, last_seen_at,
   version, created_at, updated_at, deleted_at
 `;
 
@@ -179,6 +180,7 @@ export async function confirmMapping(tenantId, { source = 'halo', sourceId, asse
   const { rows } = await query(
     `UPDATE asset_type_mappings
         SET asset_type_id = $4,
+            excluded_at = NULL, excluded_by = NULL, excluded_reason = NULL,
             confirmed_at = CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END,
             confirmed_by = CASE WHEN $4::uuid IS NULL THEN NULL ELSE $5::uuid END,
             version = version + 1, updated_at = now()
@@ -188,6 +190,47 @@ export async function confirmMapping(tenantId, { source = 'halo', sourceId, asse
   );
   if (rows.length === 0) throw new NotFoundError('That vendor type has not been seen yet');
   return camelKeys(rows[0]);
+}
+
+
+// Excluding a vendor type. A decision in its own right, not an absence of
+// one, so it clears any mapping and leaves the worklist.
+export async function excludeMapping(tenantId, { source = 'halo', sourceId, userId, reason = null }) {
+  const { rows } = await query(
+    `UPDATE asset_type_mappings
+        SET asset_type_id = NULL, confirmed_at = NULL, confirmed_by = NULL,
+            excluded_at = now(), excluded_by = $4, excluded_reason = $5,
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND source = $2 AND source_id = $3 AND deleted_at IS NULL
+      RETURNING ${MAP_COLUMNS}`,
+    [tenantId, source, String(sourceId), userId, reason === null ? null : String(reason).slice(0, 500)],
+  );
+  if (rows.length === 0) throw new NotFoundError('That vendor type has not been seen yet');
+  return camelKeys(rows[0]);
+}
+
+export async function unexcludeMapping(tenantId, { source = 'halo', sourceId }) {
+  const { rows } = await query(
+    `UPDATE asset_type_mappings
+        SET excluded_at = NULL, excluded_by = NULL, excluded_reason = NULL,
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND source = $2 AND source_id = $3 AND deleted_at IS NULL
+      RETURNING ${MAP_COLUMNS}`,
+    [tenantId, source, String(sourceId)],
+  );
+  if (rows.length === 0) throw new NotFoundError('That vendor type has not been seen yet');
+  return camelKeys(rows[0]);
+}
+
+// The excluded set, so the import can mark assets rather than ask again.
+export async function excludedSourceIds(tenantId, { source = 'halo' } = {}) {
+  const { rows } = await query(
+    `SELECT source_id FROM asset_type_mappings
+      WHERE tenant_id = $1 AND source = $2 AND deleted_at IS NULL
+        AND excluded_at IS NOT NULL`,
+    [tenantId, source],
+  );
+  return new Set(rows.map((row) => String(row.source_id)));
 }
 
 // Confirmed mappings only, keyed by vendor type id, for the import to use.
