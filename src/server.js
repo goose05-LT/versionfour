@@ -21,6 +21,7 @@ import clientRoutes from './clients/routes.js';
 import connectorRoutes from './connectors/routes.js';
 import syncRoutes from './sync/routes.js';
 import assetRoutes from './assets/routes.js';
+import processRoutes from './processes/routes.js';
 import * as assetService from './assets/assetService.js';
 import * as scheduler from './sync/scheduler.js';
 import * as tenantStore from './stores/tenantStore.js';
@@ -105,6 +106,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/connectors', connectorRoutes);
   app.use('/api/sync', syncRoutes);
   app.use('/api/assets', assetRoutes);
+  app.use('/api/processes', processRoutes);
 
   app.use(express.static(PUBLIC_DIR, {
     index: 'index.html',

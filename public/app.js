@@ -12,6 +12,9 @@ const state = {
   filterVersion: null,
   scheduleVersion: null,
   assetTypes: [],
+  currentTemplate: null,
+  currentProcess: null,
+  currentRun: null,
 };
 
 // --- plumbing ---------------------------------------------------------------
@@ -179,7 +182,7 @@ $('signout').addEventListener('click', async () => {
 
 // --- views ------------------------------------------------------------------
 
-const VIEWS = ['overview', 'clients', 'assets', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'processes', 'assets', 'import', 'connectors', 'audit', 'users'];
 
 function showView(name) {
   for (const view of VIEWS) {
@@ -192,6 +195,7 @@ function showView(name) {
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
   if (name === 'assets') loadAssets();
+  if (name === 'processes') loadProcesses();
   if (name === 'import') { loadSync(); loadImportFilter(); }
   if (name === 'connectors') loadConnectors();
 }
@@ -629,6 +633,488 @@ $('import-apply').addEventListener('click', async (event) => {
   } finally {
     button.disabled = false;
     button.textContent = 'Apply this import';
+  }
+});
+
+// --- processes --------------------------------------------------------------
+
+const ORIGIN_LABEL = {
+  standard: 'Lindentech standard',
+  overridden: 'done differently here',
+  extra: 'this client only',
+  removed: 'not done here',
+};
+
+function show(id, visible) { $(id).hidden = !visible; }
+
+async function loadProcesses() {
+  show('process-detail', false);
+  show('run-detail', false);
+  show('process-list', true);
+
+  const select = $('process-client');
+  if (select.options.length <= 1) {
+    try {
+      const { clients } = await api('/api/clients');
+      for (const client of clients) {
+        const option = document.createElement('option');
+        option.value = client.id;
+        option.textContent = client.name;
+        select.append(option);
+      }
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }
+
+  const clientId = select.value;
+  $('process-scope').textContent = clientId
+    ? select.options[select.selectedIndex].textContent
+    : 'Lindentech standard';
+
+  const host = $('process-list');
+  host.replaceChildren();
+  const empty = $('processes-empty');
+
+  if (!clientId) {
+    let result;
+    try {
+      result = await api('/api/processes/templates');
+    } catch (err) {
+      toast(err.message, 'bad');
+      return;
+    }
+    for (const t of result.templates) {
+      const row = document.createElement('div');
+      row.className = 'process-row';
+      row.append(text('span', t.name, 'pr-name'));
+      row.append(text('span', t.category, 'chip'));
+      row.append(text('span', `${t.stepCount} steps`, 'pr-meta'));
+      // How many clients follow it, which is the number that says whether
+      // editing it matters.
+      row.append(text('span', `${t.clientCount} clients follow it`, 'pr-meta'));
+      row.append(text('span', t.publishedAt ? 'published' : 'draft',
+        t.publishedAt ? 'chip ok' : 'chip warn'));
+      row.addEventListener('click', () => openTemplate(t.id));
+      host.append(row);
+    }
+    if (result.templates.length === 0) {
+      emptyState(empty, 'No standard processes yet',
+        'Create one, and every client can then follow it or diverge from it with a reason.');
+    } else {
+      empty.hidden = true;
+    }
+    return;
+  }
+
+  let result;
+  try {
+    result = await api(`/api/processes/clients/${clientId}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  for (const p of result.processes) {
+    const row = document.createElement('div');
+    row.className = 'process-row';
+    row.append(text('span', p.displayName, 'pr-name'));
+    row.append(text('span', p.clientOnly ? 'client only' : p.category, 'chip'));
+    row.append(text('span', `${p.stepCount} steps`, 'pr-meta'));
+    // The one-line answer to "does this client do it our way?".
+    row.append(text('span', p.divergenceText,
+      p.divergence.identical ? 'chip ok' : 'chip warn'));
+    row.addEventListener('click', () => openClientProcess(p.id));
+    host.append(row);
+  }
+
+  if (result.processes.length === 0) {
+    emptyState(empty, 'This client follows nothing yet',
+      'Nobody has given them a process. Adopting a standard one gives them every step without copying anything.');
+  } else {
+    empty.hidden = true;
+  }
+}
+
+function stepCard(step, index, { editable, onDecide, onClear }) {
+  const card = document.createElement('div');
+  card.className = `step is-${step.origin}`;
+
+  const head = document.createElement('div');
+  head.className = 'step-head';
+  head.append(text('span', step.origin === 'removed' ? '' : String(index), 'step-n'));
+  head.append(text('span', step.title, 'step-title'));
+  const chipClass = step.origin === 'standard' ? 'chip'
+    : (step.origin === 'extra' ? 'chip ok' : (step.origin === 'removed' ? 'chip bad' : 'chip warn'));
+  head.append(text('span', ORIGIN_LABEL[step.origin], chipClass));
+  if (!step.required) head.append(text('span', 'optional', 'chip'));
+  card.append(head);
+
+  if (step.detail && step.origin !== 'removed') card.append(text('div', step.detail, 'step-detail'));
+
+  // What the standard says, next to what this client does instead.
+  if (step.standard && step.origin === 'overridden') {
+    card.append(text('div', `Standard: ${step.standard.title}`, 'step-was'));
+  }
+  if (step.reason) {
+    const why = document.createElement('div');
+    why.className = 'step-why';
+    const label = document.createElement('b');
+    label.textContent = 'Why: ';
+    why.append(label, text('span', step.reason));
+    card.append(why);
+  }
+
+  if (editable) {
+    const actions = document.createElement('div');
+    actions.className = 'step-actions';
+    if (step.origin === 'standard') {
+      const over = document.createElement('button');
+      over.className = 'small';
+      over.textContent = 'Do it differently';
+      over.addEventListener('click', () => onDecide(step, 'override'));
+      const skip = document.createElement('button');
+      skip.className = 'small';
+      skip.textContent = 'Not done here';
+      skip.addEventListener('click', () => onDecide(step, 'remove'));
+      actions.append(over, skip);
+    } else {
+      const back = document.createElement('button');
+      back.className = 'small';
+      back.textContent = step.origin === 'extra' ? 'Remove this step' : 'Back to standard';
+      back.addEventListener('click', () => onClear(step));
+      actions.append(back);
+    }
+    card.append(actions);
+  }
+
+  return card;
+}
+
+async function openTemplate(id) {
+  let result;
+  try {
+    result = await api(`/api/processes/templates/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.currentTemplate = result;
+  show('process-list', false);
+  show('processes-empty', false);
+  show('process-detail', true);
+
+  $('pd-name').textContent = result.template.name;
+  $('pd-divergence').textContent = `${result.clients} clients follow this`;
+  $('pd-divergence').className = 'chip';
+  $('pd-sub').textContent = result.template.summary
+    ?? 'The Lindentech standard. Editing a step reaches every client who has not decided otherwise.';
+  $('pd-start-run').hidden = true;
+  const add = $('pd-add-step');
+  add.hidden = state.user.role !== 'admin';
+  add.textContent = 'Add a standard step';
+  add.onclick = () => addTemplateStep(id);
+
+  const host = $('pd-steps');
+  host.replaceChildren();
+  result.steps.forEach((step, i) => {
+    const card = document.createElement('div');
+    card.className = 'step is-standard';
+    const head = document.createElement('div');
+    head.className = 'step-head';
+    head.append(text('span', String(i + 1), 'step-n'));
+    head.append(text('span', step.title, 'step-title'));
+    if (!step.required) head.append(text('span', 'optional', 'chip'));
+    card.append(head);
+    if (step.detail) card.append(text('div', step.detail, 'step-detail'));
+    // The consequence of an edit, on screen before the edit.
+    card.append(text('div',
+      `${step.inheritedBy} clients inherit this step. ${step.divergedBy} have already decided otherwise and will not change.`,
+      'step-why'));
+    host.append(card);
+  });
+}
+
+async function openClientProcess(id) {
+  let result;
+  try {
+    result = await api(`/api/processes/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.currentProcess = result;
+  show('process-list', false);
+  show('processes-empty', false);
+  show('process-detail', true);
+
+  $('pd-name').textContent = `${result.process.clientName}: ${result.process.displayName}`;
+  const chip = $('pd-divergence');
+  chip.textContent = result.divergenceText;
+  chip.className = result.divergence.identical ? 'chip ok' : 'chip warn';
+  $('pd-sub').textContent = result.process.clientOnly
+    ? 'A process only this client has. Nothing here is inherited.'
+    : `Following the standard "${result.process.templateName}". Only the differences are stored here.`;
+
+  const add = $('pd-add-step');
+  add.hidden = state.user.role !== 'admin';
+  add.textContent = 'Add a step for this client';
+  add.onclick = () => addClientStep(id);
+
+  const run = $('pd-start-run');
+  run.hidden = false;
+  run.onclick = () => startRun(id);
+
+  const host = $('pd-steps');
+  host.replaceChildren();
+  let n = 0;
+  for (const step of result.steps) {
+    if (step.origin !== 'removed') n += 1;
+    host.append(stepCard(step, n, {
+      editable: state.user.role === 'admin',
+      onDecide: (s, action) => decideStep(id, s, action),
+      onClear: (s) => clearDecision(id, s),
+    }));
+  }
+}
+
+async function decideStep(clientProcessId, step, action) {
+  const reason = prompt(action === 'remove'
+    ? `Why does this client not do "${step.title}"?`
+    : `Why does this client do "${step.title}" differently?`);
+  // A divergence nobody can explain later is worse than no divergence.
+  if (reason === null || reason.trim() === '') return;
+
+  const body = { action, templateStepId: step.templateStepId, reason: reason.trim() };
+  if (action === 'override') {
+    const title = prompt('What does this client do instead? Leave blank to keep the standard wording.', step.title);
+    if (title === null) return;
+    body.title = title.trim();
+    const detail = prompt('Any detail? Leave blank for the standard detail.', step.detail ?? '');
+    if (detail !== null) body.detail = detail.trim();
+  }
+
+  try {
+    await api(`/api/processes/${clientProcessId}/steps`, { method: 'POST', body });
+    toast('Saved');
+    openClientProcess(clientProcessId);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function clearDecision(clientProcessId, step) {
+  const decision = (state.currentProcess?.decisions ?? []).find((d) => (
+    step.origin === 'extra' ? d.id === step.key.replace('extra:', '') : d.templateStepId === step.templateStepId
+  ));
+  if (!decision) return;
+  try {
+    await api(`/api/processes/${clientProcessId}/steps/${decision.id}`, { method: 'DELETE' });
+    toast(step.origin === 'extra' ? 'Step removed' : 'Back to the standard');
+    openClientProcess(clientProcessId);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function addTemplateStep(templateId) {
+  const title = prompt('What is the step?');
+  if (title === null || title.trim() === '') return;
+  const detail = prompt('Any detail?', '');
+  try {
+    await api(`/api/processes/templates/${templateId}/steps`, {
+      method: 'POST',
+      body: { title: title.trim(), detail: detail === null ? null : detail.trim() },
+    });
+    toast('Step added');
+    openTemplate(templateId);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function addClientStep(clientProcessId) {
+  const title = prompt('What extra step does this client do?');
+  if (title === null || title.trim() === '') return;
+  const reason = prompt('Why do they do it?');
+  if (reason === null || reason.trim() === '') return;
+  const after = prompt('After which step number? Leave blank for the end.', '');
+  const steps = state.currentProcess?.steps ?? [];
+  let position = (steps.length === 0 ? 0 : Math.max(...steps.map((s) => s.position))) + 10;
+  const n = Number.parseInt(after, 10);
+  if (Number.isFinite(n) && steps[n - 1]) {
+    const here = steps[n - 1].position;
+    const next = steps[n]?.position ?? here + 20;
+    position = Math.floor((here + next) / 2);
+    // No room between two adjacent numbers, so sit on the later one and let
+    // the stable sort keep it after.
+    if (position <= here) position = next;
+  }
+
+  try {
+    await api(`/api/processes/${clientProcessId}/steps`, {
+      method: 'POST',
+      body: { action: 'extra', title: title.trim(), reason: reason.trim(), position },
+    });
+    toast('Step added for this client');
+    openClientProcess(clientProcessId);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+$('process-new').addEventListener('click', async () => {
+  const name = prompt('What is the process called?');
+  if (name === null || name.trim() === '') return;
+  const category = prompt('What kind of process? For example onboarding, offboarding, maintenance.', 'general');
+  try {
+    const { template } = await api('/api/processes/templates', {
+      method: 'POST',
+      body: { name: name.trim(), category: (category ?? 'general').trim() || 'general' },
+    });
+    toast('Created');
+    openTemplate(template.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+});
+
+$('process-client').addEventListener('change', () => loadProcesses());
+$('pd-back').addEventListener('click', () => loadProcesses());
+
+// --- checklist runs ---------------------------------------------------------
+
+async function startRun(clientProcessId) {
+  const label = prompt('What is this run for? For example the person being onboarded.', '');
+  if (label === null) return;
+  try {
+    const { run } = await api(`/api/processes/${clientProcessId}/runs`, {
+      method: 'POST',
+      body: { label: label.trim() },
+    });
+    openRun(run.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function openRun(runId) {
+  let result;
+  try {
+    result = await api(`/api/processes/runs/${runId}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.currentRun = result;
+  show('process-list', false);
+  show('processes-empty', false);
+  show('process-detail', false);
+  show('run-detail', true);
+
+  $('run-name').textContent = result.run.label
+    ? `${result.run.clientName}: ${result.run.label}`
+    : result.run.clientName;
+  const chip = $('run-progress');
+  // Ticked and skipped never share a number: skipping is a result.
+  chip.textContent = `${result.progress.ticked} ticked, ${result.progress.skipped} skipped, ${result.progress.outstanding} to go`;
+  chip.className = result.progress.complete ? 'chip ok' : 'chip warn';
+  $('run-bar').style.width = `${result.progress.percent}%`;
+
+  const notice = $('run-notice');
+  if (result.run.completedAt) {
+    notice.className = 'notice ok';
+    notice.textContent = `Finished ${when(result.run.completedAt)}.`;
+    notice.hidden = false;
+  } else if (result.run.abandonedAt) {
+    notice.className = 'notice warn';
+    notice.textContent = `Abandoned ${when(result.run.abandonedAt)}.`;
+    notice.hidden = false;
+  } else {
+    notice.hidden = true;
+  }
+
+  const finished = Boolean(result.run.completedAt || result.run.abandonedAt);
+  $('run-finish').hidden = finished;
+
+  const host = $('run-steps');
+  host.replaceChildren();
+  for (const item of result.items) {
+    const card = document.createElement('div');
+    const done = item.tickedAt ? 'is-standard' : (item.skippedAt ? 'is-removed' : '');
+    card.className = `step ${done}`.trim();
+
+    const head = document.createElement('div');
+    head.className = 'step-head';
+    head.append(text('span', String(item.position), 'step-n'));
+    head.append(text('span', item.title, 'step-title'));
+    if (item.tickedAt) {
+      head.append(text('span', `ticked ${when(item.tickedAt)}`, 'chip ok'));
+    } else if (item.skippedAt) {
+      head.append(text('span', 'skipped', 'chip warn'));
+    }
+    card.append(head);
+
+    if (item.skipReason) card.append(text('div', `Skipped because: ${item.skipReason}`, 'step-why'));
+    if (item.tickedByName) card.append(text('div', `By ${item.tickedByName}`, 'step-why'));
+
+    if (!finished) {
+      const actions = document.createElement('div');
+      actions.className = 'step-actions';
+      if (!item.tickedAt) {
+        const tick = document.createElement('button');
+        tick.className = 'small primary';
+        tick.textContent = 'Tick';
+        tick.addEventListener('click', () => markStep(runId, item, 'ticked'));
+        actions.append(tick);
+      }
+      if (!item.skippedAt) {
+        const skip = document.createElement('button');
+        skip.className = 'small';
+        skip.textContent = 'Skip';
+        skip.addEventListener('click', () => markStep(runId, item, 'skipped'));
+        actions.append(skip);
+      }
+      if (item.tickedAt || item.skippedAt) {
+        const undo = document.createElement('button');
+        undo.className = 'small';
+        undo.textContent = 'Undo';
+        undo.addEventListener('click', () => markStep(runId, item, 'untouched'));
+        actions.append(undo);
+      }
+      card.append(actions);
+    }
+    host.append(card);
+  }
+}
+
+async function markStep(runId, item, nextState) {
+  const body = { state: nextState };
+  if (nextState === 'skipped') {
+    // Skipping needs a reason the way an override does.
+    const reason = prompt(`Why is "${item.title}" being skipped?`);
+    if (reason === null || reason.trim() === '') return;
+    body.skipReason = reason.trim();
+  }
+  try {
+    await api(`/api/processes/runs/${runId}/items/${encodeURIComponent(item.stepRef)}`, {
+      method: 'PUT',
+      body,
+    });
+    openRun(runId);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+$('run-back').addEventListener('click', () => loadProcesses());
+$('run-finish').addEventListener('click', async () => {
+  try {
+    await api(`/api/processes/runs/${state.currentRun.run.id}/finish`, { method: 'POST', body: {} });
+    toast('Finished');
+    openRun(state.currentRun.run.id);
+  } catch (err) {
+    toast(err.message, 'bad');
   }
 });
 

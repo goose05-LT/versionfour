@@ -114,7 +114,7 @@ join rather than starting from names.
 
 ---
 
-## Phase 4: Documentation, processes and checklists: PROPOSED 20/11/2026
+## Phase 4: Documentation, processes and checklists: PART DONE 20/11/2026
 
 Asked for by Glyn on 20/11/2026, and it reshapes what phase 5 was going to
 be. **Proposed, not agreed.**
@@ -156,6 +156,29 @@ This is the same rule as hand-written beating imported, one level up.
 **Done when:** a technician follows a client's new user process in
 VersionFour, and can see which steps are Lindentech standard and which that
 client does differently.
+
+### What is built, 20/11/2026
+
+Processes and checklists, with the inheritance working against real clients.
+A client that follows the standard exactly stores nothing, so an edit to a
+standard step reaches everybody who inherits it and leaves alone anybody who
+already decided otherwise. Verified rather than assumed: three real clients
+adopted one process, two inherited a later edit to its wording and the third
+kept its override.
+
+Every difference carries a reason and who decided. A removed step still
+shows, struck through, because deliberately not doing something is worth
+seeing and is not the same as the step never having existed. A checklist run
+snapshots its steps when it starts, so a template edited halfway through
+does not change what somebody already ticked or add a step they never saw,
+and skipping needs a reason the way an override does.
+
+Before an edit to a standard step, the screen says how many clients inherit
+it and how many have already decided otherwise. The consequence is visible
+before the change, not discovered after it.
+
+**Still to build in this phase:** client documentation, and network
+information including whether a VLAN was pulled from Unifi or typed by hand.
 
 ---
 
@@ -270,7 +293,7 @@ reveal, a break-glass path, and a threat model written down before any code.
 | 1 Sign in and audit log | Done, real Entra sign in and a real refusal, both audited |
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
 | 3 Assets and the type map | Done, 7,939 assets, types being mapped |
-| 4 Documentation, processes, checklists | Proposed 20/11/2026 |
+| 4 Documentation, processes, checklists | Processes and checklists done. Documents and network information not started |
 | 5 Identity across systems | Not started |
 | 6 Documentation core, search, versions | Not started |
 | 7 Live infrastructure | Not started |

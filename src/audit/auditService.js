@@ -43,6 +43,13 @@ export const Actions = {
   ASSET_TYPE_MAPPED: 'asset.type.mapped',
   ASSET_TYPE_CHANGED: 'asset.type.changed',
   ASSET_TYPE_EXCLUDED: 'asset.type.excluded',
+  PROCESS_READ: 'process.read',
+  PROCESS_TEMPLATE_CHANGED: 'process.template.changed',
+  PROCESS_ADOPTED: 'process.adopted',
+  PROCESS_STEP_DECIDED: 'process.step.decided',
+  CHECKLIST_STARTED: 'checklist.started',
+  CHECKLIST_TICKED: 'checklist.ticked',
+  CHECKLIST_FINISHED: 'checklist.finished',
   ASSETS_READ: 'asset.list.read',
 };
 

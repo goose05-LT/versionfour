@@ -69,6 +69,7 @@
       <button class="link" type="button" data-view="overview" aria-current="true">Overview</button>
       <button class="link" type="button" data-view="clients">Clients</button>
       <button class="link" type="button" data-view="assets">Assets</button>
+      <button class="link" type="button" data-view="processes">Processes</button>
       <button class="link" type="button" data-view="import" data-admin hidden>Import</button>
       <button class="link" type="button" data-view="connectors" data-admin hidden>Integrations</button>
       <button class="link" type="button" data-view="audit" data-admin hidden>Audit log</button>
@@ -129,6 +130,60 @@
       </div>
     </section>
 
+
+    <!-- Processes -->
+    <section id="view-processes" hidden>
+      <div class="page-head">
+        <h1>Processes</h1>
+        <span class="chip" id="process-scope">Lindentech standard</span>
+      </div>
+      <p class="lede">
+        Lindentech sets a process once. A client follows it, adds to it, or
+        overrides a step. Every difference carries a reason and who decided.
+      </p>
+
+      <div class="toolbar">
+        <select id="process-client">
+          <option value="">The Lindentech standard</option>
+        </select>
+        <button class="small" type="button" id="process-new" data-admin hidden>New standard process</button>
+      </div>
+
+      <div id="process-list"></div>
+      <div id="processes-empty" class="empty" hidden></div>
+
+      <div id="process-detail" hidden>
+        <div class="card">
+          <div class="page-head">
+            <h2 id="pd-name"></h2>
+            <span class="chip" id="pd-divergence"></span>
+          </div>
+          <p class="muted hint" id="pd-sub"></p>
+          <div class="toolbar">
+            <button class="small" type="button" id="pd-back">Back to the list</button>
+            <button class="small" type="button" id="pd-add-step" data-admin hidden></button>
+            <button class="small primary" type="button" id="pd-start-run" hidden>Start a checklist</button>
+          </div>
+        </div>
+        <div id="pd-steps" class="steps"></div>
+      </div>
+
+      <div id="run-detail" hidden>
+        <div class="card">
+          <div class="page-head">
+            <h2 id="run-name"></h2>
+            <span class="chip" id="run-progress"></span>
+          </div>
+          <div class="meter-bar"><i id="run-bar"></i></div>
+          <div class="toolbar">
+            <button class="small" type="button" id="run-back">Back</button>
+            <button class="small primary" type="button" id="run-finish">Finish</button>
+          </div>
+          <div id="run-notice" class="notice warn" hidden></div>
+        </div>
+        <div id="run-steps" class="steps"></div>
+      </div>
+    </section>
 
     <!-- Assets -->
     <section id="view-assets" hidden>
