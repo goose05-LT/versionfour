@@ -38,6 +38,11 @@ export const Actions = {
   SYNC_FAILED: 'sync.failed',
   SYNC_SCHEDULE_CHANGED: 'sync.schedule.changed',
   SYNC_RUNS_READ: 'sync.runs.read',
+  ASSET_IMPORT_PREVIEW: 'asset.import.preview',
+  ASSET_IMPORT_APPLIED: 'asset.import.applied',
+  ASSET_TYPE_MAPPED: 'asset.type.mapped',
+  ASSET_TYPE_CHANGED: 'asset.type.changed',
+  ASSETS_READ: 'asset.list.read',
 };
 
 // detail is for what happened, never for what came back. A vendor response,

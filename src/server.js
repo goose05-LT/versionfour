@@ -20,6 +20,8 @@ import userRoutes from './users/routes.js';
 import clientRoutes from './clients/routes.js';
 import connectorRoutes from './connectors/routes.js';
 import syncRoutes from './sync/routes.js';
+import assetRoutes from './assets/routes.js';
+import * as assetService from './assets/assetService.js';
 import * as scheduler from './sync/scheduler.js';
 import * as tenantStore from './stores/tenantStore.js';
 
@@ -102,6 +104,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/clients', clientRoutes);
   app.use('/api/connectors', connectorRoutes);
   app.use('/api/sync', syncRoutes);
+  app.use('/api/assets', assetRoutes);
 
   app.use(express.static(PUBLIC_DIR, {
     index: 'index.html',
@@ -161,6 +164,11 @@ export async function boot({ log = console } = {}) {
 
   // Started after migrations and the tenant resolve, before listen, so a
   // process that cannot serve also does not sync.
+  // The starting type list is seeded once. A list somebody has since
+  // edited is left exactly as they left it.
+  const seeded = await assetService.ensureTypes(currentTenant.id);
+  if (seeded.seeded > 0) log.info(`[boot] seeded ${seeded.seeded} asset types`);
+
   scheduler.start(currentTenant.id, { log });
 
   const app = createApp({ tenant: currentTenant });

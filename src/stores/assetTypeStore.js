@@ -1,0 +1,207 @@
+// asset_types and asset_type_mappings. Lindentech's own vocabulary, and
+// what each vendor's names mean in it.
+
+import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import { SEED_TYPES } from '../domain/assetTypes.js';
+
+const TYPE_COLUMNS = `
+  id, tenant_id, key, name, kind, sort, body,
+  version, created_at, updated_at, deleted_at
+`;
+
+const MAP_COLUMNS = `
+  id, tenant_id, source, source_id, source_name,
+  asset_type_id, suggested_type_id, suggestion_reason,
+  confirmed_at, confirmed_by, asset_count, last_seen_at,
+  version, created_at, updated_at, deleted_at
+`;
+
+export async function listTypes(tenantId, { includeDeleted = false } = {}) {
+  const { rows } = await query(
+    `SELECT ${TYPE_COLUMNS} FROM asset_types
+      WHERE tenant_id = $1 AND ($2::boolean OR deleted_at IS NULL)
+      ORDER BY sort, lower(name)`,
+    [tenantId, includeDeleted],
+  );
+  return rows.map(camelKeys);
+}
+
+// Seeds the starting list once. Idempotent: a type somebody renamed or
+// deleted is left exactly as they left it, because the list is theirs from
+// the moment it exists.
+export async function seedTypes(tenantId, types = SEED_TYPES) {
+  return tx(async (client) => {
+    let inserted = 0;
+    for (const type of types) {
+      const { rowCount } = await client.query(
+        `INSERT INTO asset_types (tenant_id, key, name, kind, sort)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT DO NOTHING`,
+        [tenantId, type.key, type.name, type.kind, type.sort],
+      );
+      inserted += rowCount;
+    }
+    return { inserted, total: types.length };
+  });
+}
+
+export async function createType(tenantId, { key, name, kind = 'device', sort = 100 }) {
+  const { rows } = await query(
+    `INSERT INTO asset_types (tenant_id, key, name, kind, sort)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${TYPE_COLUMNS}`,
+    [tenantId, key, name, kind, sort],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updateType(tenantId, id, version, patch) {
+  const sets = [];
+  const params = [tenantId, id, version];
+  for (const field of ['name', 'kind', 'sort']) {
+    if (patch[field] === undefined) continue;
+    params.push(patch[field]);
+    sets.push(`${field} = $${params.length}`);
+  }
+  if (sets.length === 0) return findType(tenantId, id);
+
+  const { rows } = await query(
+    `UPDATE asset_types SET ${sets.join(', ')}, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${TYPE_COLUMNS}`,
+    params,
+  );
+  if (rows.length === 0) {
+    const current = await findType(tenantId, id);
+    if (!current) throw new NotFoundError('Asset type not found');
+    throw new ConflictError('This type was changed by somebody else. Reload and try again.');
+  }
+  return camelKeys(rows[0]);
+}
+
+export async function findType(tenantId, id) {
+  const { rows } = await query(
+    `SELECT ${TYPE_COLUMNS} FROM asset_types
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
+export async function findTypeByKey(tenantId, key) {
+  const { rows } = await query(
+    `SELECT ${TYPE_COLUMNS} FROM asset_types
+      WHERE tenant_id = $1 AND key = $2 AND deleted_at IS NULL`,
+    [tenantId, key],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
+// A type still in use cannot be removed without leaving assets pointing at
+// nothing, so the count comes back with the refusal rather than after it.
+export async function deleteType(tenantId, id, version) {
+  const { rows: used } = await query(
+    `SELECT count(*)::integer AS n FROM assets
+      WHERE tenant_id = $1 AND asset_type_id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  if (used[0].n > 0) {
+    const err = new Error(`${used[0].n} assets still use this type. Move them first.`);
+    err.status = 400;
+    throw err;
+  }
+  const { rows } = await query(
+    `UPDATE asset_types SET deleted_at = now(), version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING id`,
+    [tenantId, id, version],
+  );
+  if (rows.length === 0) throw new ConflictError('This type was changed or is already gone');
+  return true;
+}
+
+// --- mappings ---------------------------------------------------------------
+
+export async function listMappings(tenantId, { source = 'halo' } = {}) {
+  const { rows } = await query(
+    `SELECT m.${MAP_COLUMNS.trim().split(/\s*,\s*/).join(', m.')},
+            t.key AS asset_type_key, t.name AS asset_type_name, t.kind AS asset_type_kind,
+            s.key AS suggested_type_key, s.name AS suggested_type_name
+       FROM asset_type_mappings m
+       LEFT JOIN asset_types t ON t.id = m.asset_type_id AND t.deleted_at IS NULL
+       LEFT JOIN asset_types s ON s.id = m.suggested_type_id AND s.deleted_at IS NULL
+      WHERE m.tenant_id = $1 AND m.source = $2 AND m.deleted_at IS NULL
+      ORDER BY m.asset_count DESC`,
+    [tenantId, source],
+  );
+  return rows.map(camelKeys);
+}
+
+// Records that a vendor type exists and how many assets carry it. Never
+// sets the mapping: seeing a type is not deciding what it means.
+export async function recordSeenTypes(tenantId, source, seen) {
+  return tx(async (client) => {
+    let touched = 0;
+    for (const row of seen) {
+      await client.query(
+        `INSERT INTO asset_type_mappings
+           (tenant_id, source, source_id, source_name, asset_count, last_seen_at,
+            suggested_type_id, suggestion_reason)
+         VALUES ($1, $2, $3, $4, $5, now(), $6, $7)
+         ON CONFLICT (tenant_id, source, source_id) WHERE deleted_at IS NULL
+         DO UPDATE SET
+           source_name = EXCLUDED.source_name,
+           asset_count = EXCLUDED.asset_count,
+           last_seen_at = now(),
+           -- A suggestion is only refreshed while nobody has decided. Once
+           -- a person has confirmed one, the rules stop having an opinion.
+           suggested_type_id = CASE
+             WHEN asset_type_mappings.confirmed_at IS NULL
+             THEN EXCLUDED.suggested_type_id ELSE asset_type_mappings.suggested_type_id END,
+           suggestion_reason = CASE
+             WHEN asset_type_mappings.confirmed_at IS NULL
+             THEN EXCLUDED.suggestion_reason ELSE asset_type_mappings.suggestion_reason END,
+           updated_at = now()`,
+        [
+          tenantId, source, String(row.sourceId), row.sourceName,
+          row.assetCount ?? 0, row.suggestedTypeId ?? null, row.suggestionReason ?? null,
+        ],
+      );
+      touched += 1;
+    }
+    return touched;
+  });
+}
+
+// A person confirming a mapping. assetTypeId null clears it back to
+// unmapped, which is a legitimate decision and not an error.
+export async function confirmMapping(tenantId, { source = 'halo', sourceId, assetTypeId, userId }) {
+  const { rows } = await query(
+    `UPDATE asset_type_mappings
+        SET asset_type_id = $4,
+            confirmed_at = CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END,
+            confirmed_by = CASE WHEN $4::uuid IS NULL THEN NULL ELSE $5::uuid END,
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND source = $2 AND source_id = $3 AND deleted_at IS NULL
+      RETURNING ${MAP_COLUMNS}`,
+    [tenantId, source, String(sourceId), assetTypeId, userId],
+  );
+  if (rows.length === 0) throw new NotFoundError('That vendor type has not been seen yet');
+  return camelKeys(rows[0]);
+}
+
+// Confirmed mappings only, keyed by vendor type id, for the import to use.
+// A suggestion is not a mapping and must not reach this map.
+export async function confirmedMap(tenantId, { source = 'halo' } = {}) {
+  const { rows } = await query(
+    `SELECT m.source_id, t.id, t.name, t.kind
+       FROM asset_type_mappings m
+       JOIN asset_types t ON t.id = m.asset_type_id AND t.deleted_at IS NULL
+      WHERE m.tenant_id = $1 AND m.source = $2 AND m.deleted_at IS NULL
+        AND m.asset_type_id IS NOT NULL`,
+    [tenantId, source],
+  );
+  return new Map(rows.map((row) => [String(row.source_id), {
+    id: row.id, name: row.name, kind: row.kind,
+  }]));
+}

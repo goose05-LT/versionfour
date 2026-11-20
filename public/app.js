@@ -11,6 +11,7 @@ const state = {
   auditCursor: null,
   filterVersion: null,
   scheduleVersion: null,
+  assetTypes: [],
 };
 
 // --- plumbing ---------------------------------------------------------------
@@ -178,7 +179,7 @@ $('signout').addEventListener('click', async () => {
 
 // --- views ------------------------------------------------------------------
 
-const VIEWS = ['overview', 'clients', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'assets', 'import', 'connectors', 'audit', 'users'];
 
 function showView(name) {
   for (const view of VIEWS) {
@@ -190,6 +191,7 @@ function showView(name) {
   if (name === 'audit') loadAudit({ reset: true });
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
+  if (name === 'assets') loadAssets();
   if (name === 'import') { loadSync(); loadImportFilter(); }
   if (name === 'connectors') loadConnectors();
 }
@@ -272,6 +274,7 @@ async function loadClients() {
     tr.append(text('td', client.topLevelName ?? '', 'muted'));
     // 0 sites and sites never imported are different facts.
     tr.append(text('td', client.siteCount > 0 ? String(client.siteCount) : 'none', client.siteCount > 0 ? 'mono' : 'mono muted'));
+    tr.append(text('td', client.assetCount > 0 ? String(client.assetCount) : 'none', client.assetCount > 0 ? 'mono' : 'mono muted'));
     const statusCell = document.createElement('td');
     statusCell.append(statusChip(client.status));
     tr.append(statusCell);
@@ -628,6 +631,193 @@ $('import-apply').addEventListener('click', async (event) => {
     button.textContent = 'Apply this import';
   }
 });
+
+// --- assets and the type map ------------------------------------------------
+
+async function loadAssets() {
+  let summary;
+  try {
+    summary = await api('/api/assets/summary');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  $('asset-counts').replaceChildren(
+    text('span', `${summary.counts.active} active`, 'chip ok'),
+    text('span', `${summary.counts.inactive} inactive`, 'chip warn'),
+    text('span', `${summary.counts.archived} archived`, 'chip'),
+  );
+
+  const body = $('asset-type-rows');
+  body.replaceChildren();
+  for (const row of summary.byType) {
+    const tr = document.createElement('tr');
+    // A null type name is not a type called nothing. It is an asset nobody
+    // has mapped yet, and it has to read that way.
+    tr.append(text('td', row.typeName ?? 'not mapped yet', row.typeName ? '' : 'muted'));
+    tr.append(text('td', row.kind ?? '', 'muted'));
+    tr.append(text('td', String(row.n), 'mono'));
+    body.append(tr);
+  }
+
+  const empty = $('assets-empty');
+  if (summary.counts.total === 0) {
+    emptyState(empty, 'No assets imported yet',
+      'Nothing has been pulled from Halo. Preview the asset import below.');
+  } else {
+    empty.hidden = true;
+  }
+
+  if (state.user.role === 'admin') await loadTypeMap();
+}
+
+async function loadTypeMap() {
+  $('asset-map-card').hidden = false;
+  let result;
+  try {
+    result = await api('/api/assets/mappings');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.assetTypes = result.types;
+
+  const chip = $('map-state');
+  chip.textContent = result.summary.unmapped === 0 ? 'all mapped' : `${result.summary.unmapped} to decide`;
+  chip.className = result.summary.unmapped === 0 ? 'chip ok' : 'chip warn';
+
+  $('map-summary').replaceChildren(
+    stat(result.summary.types, 'Halo types'),
+    stat(result.summary.mapped, 'mapped', 'good'),
+    stat(result.summary.unmapped, 'to decide', result.summary.unmapped > 0 ? 'warn' : ''),
+    // The number that matters: not how many types, but how many assets sit
+    // behind them with no type.
+    stat(result.summary.assetsUnmapped, 'assets without a type',
+      result.summary.assetsUnmapped > 0 ? 'warn' : ''),
+    stat(result.summary.suggestionsWaiting, 'suggested, unconfirmed'),
+  );
+
+  $('map-table-card').hidden = result.mappings.length === 0;
+  const body = $('map-rows');
+  body.replaceChildren();
+
+  for (const row of result.mappings) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.sourceName, 'mono'));
+    tr.append(text('td', String(row.assetCount), 'mono muted'));
+
+    const choice = document.createElement('td');
+    const select = document.createElement('select');
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'not mapped';
+    select.append(none);
+    for (const type of result.types) {
+      const option = document.createElement('option');
+      option.value = type.id;
+      option.textContent = `${type.name} (${type.kind})`;
+      option.selected = type.key === row.mappedTypeKey;
+      select.append(option);
+    }
+    select.addEventListener('change', async () => {
+      select.disabled = true;
+      try {
+        const saved = await api(`/api/assets/mappings/${encodeURIComponent(row.sourceId)}`, {
+          method: 'PUT',
+          body: { assetTypeId: select.value === '' ? null : select.value },
+        });
+        toast(saved.assetsRetyped > 0
+          ? `Saved, ${saved.assetsRetyped} assets retyped`
+          : 'Saved');
+        loadAssets();
+      } catch (err) {
+        toast(err.message, 'bad');
+        select.disabled = false;
+      }
+    });
+    choice.append(select);
+    tr.append(choice);
+
+    // A suggestion is a prompt with its reasoning shown, never an answer.
+    const suggestion = document.createElement('td');
+    if (row.confirmed) {
+      suggestion.append(text('span', 'confirmed', 'chip ok'));
+    } else if (row.suggestedTypeName) {
+      const accept = document.createElement('button');
+      accept.className = 'small';
+      accept.textContent = `Use ${row.suggestedTypeName}`;
+      accept.addEventListener('click', async () => {
+        accept.disabled = true;
+        const type = result.types.find((t) => t.key === row.suggestedTypeKey);
+        try {
+          const saved = await api(`/api/assets/mappings/${encodeURIComponent(row.sourceId)}`, {
+            method: 'PUT',
+            body: { assetTypeId: type.id },
+          });
+          toast(`Mapped, ${saved.assetsRetyped} assets retyped`);
+          loadAssets();
+        } catch (err) {
+          toast(err.message, 'bad');
+          accept.disabled = false;
+        }
+      });
+      suggestion.append(accept);
+      suggestion.append(text('span', row.suggestionReason, 'change muted'));
+    } else {
+      // Choosing not to guess must not read as the rules failing.
+      suggestion.append(text('span',
+        row.deliberatelyUnsuggested ? 'no suggestion on purpose' : 'no suggestion',
+        'muted'));
+      suggestion.append(text('span', row.suggestionReason, 'change muted'));
+    }
+    tr.append(suggestion);
+    body.append(tr);
+  }
+}
+
+async function runAssetImport(apply) {
+  const button = apply ? $('asset-apply') : $('asset-preview');
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = apply ? 'Applying...' : 'Asking Halo...';
+  const notice = $('asset-notice');
+  notice.hidden = true;
+  try {
+    const result = await api(`/api/assets/import/${apply ? 'apply' : 'preview'}`, { method: 'POST' });
+    const bits = [
+      `${result.counts.create} to create`,
+      `${result.counts.update} to update`,
+      `${result.counts.assetsWithoutType} with no type yet`,
+    ];
+    if (apply) {
+      toast(`Created ${result.applied.created}, updated ${result.applied.updated}`);
+    } else {
+      $('asset-apply').hidden = false;
+      notice.className = 'notice';
+      notice.textContent = `Swept ${result.clientsSwept} clients, ${result.haloTotal} assets: ${bits.join(', ')}.`;
+      notice.hidden = false;
+    }
+    if (result.clientsFailed > 0) {
+      notice.className = 'notice warn';
+      notice.textContent = `${result.clientsFailed} clients would not load their assets. Those keep whatever is already here.`;
+      notice.hidden = false;
+    }
+    loadAssets();
+  } catch (err) {
+    notice.className = 'notice bad';
+    notice.textContent = err.payload?.needsConnector
+      ? 'Halo is not connected yet. Add it on the Integrations screen first.'
+      : err.message;
+    notice.hidden = false;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+$('asset-preview').addEventListener('click', () => runAssetImport(false));
+$('asset-apply').addEventListener('click', () => runAssetImport(true));
 
 // --- schedule and run history -----------------------------------------------
 

@@ -1,0 +1,152 @@
+// Thin routes. The rules live in domain/assetTypes.js and
+// domain/assetImport.js.
+
+import express from 'express';
+
+import * as assetService from './assetService.js';
+import * as assetStore from '../stores/assetStore.js';
+import * as assetTypeStore from '../stores/assetTypeStore.js';
+import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { Actions } from '../audit/auditService.js';
+
+const router = express.Router();
+
+router.use(requireAuth);
+
+function handle(err, res, next) {
+  if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+  if (err.name === 'NotFoundError') return res.status(404).json({ error: 'not found' });
+  if (err.name === 'ConnectorNotConfigured') {
+    return res.status(503).json({ error: err.message, needsConnector: true });
+  }
+  if (err.name === 'HaloError') {
+    return res.status(err.status >= 500 ? 502 : err.status)
+      .json({ error: err.message, detail: err.detail ?? null });
+  }
+  if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+  return next(err);
+}
+
+router.get('/types', async (req, res, next) => {
+  try {
+    return res.json({ types: await assetService.listTypes(req.user.tenantId) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/types', requireAdmin, async (req, res, next) => {
+  try {
+    const key = String(req.body?.key ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
+    const name = String(req.body?.name ?? '').trim();
+    const kind = ['device', 'record', 'service'].includes(req.body?.kind) ? req.body.kind : 'device';
+    if (key === '' || name === '') {
+      return res.status(400).json({ error: 'A key and a name are required' });
+    }
+    const type = await assetTypeStore.createType(req.user.tenantId, {
+      key, name, kind, sort: Number.parseInt(req.body?.sort, 10) || 500,
+    });
+    await req.audit({
+      action: Actions.ASSET_TYPE_CHANGED,
+      outcome: 'ok',
+      objectType: 'asset_type',
+      objectId: type.id,
+      detail: { created: true, key, name, kind },
+    });
+    return res.status(201).json({ type });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/types/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+    const type = await assetTypeStore.updateType(req.user.tenantId, req.params.id, version, {
+      name: typeof req.body?.name === 'string' ? req.body.name.trim() : undefined,
+      kind: ['device', 'record', 'service'].includes(req.body?.kind) ? req.body.kind : undefined,
+      sort: req.body?.sort === undefined ? undefined : Number.parseInt(req.body.sort, 10),
+    });
+    await req.audit({
+      action: Actions.ASSET_TYPE_CHANGED,
+      outcome: 'ok',
+      objectType: 'asset_type',
+      objectId: type.id,
+      detail: { name: type.name, kind: type.kind },
+    });
+    return res.json({ type });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/types/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+    await assetTypeStore.deleteType(req.user.tenantId, req.params.id, version);
+    await req.audit({
+      action: Actions.ASSET_TYPE_CHANGED,
+      outcome: 'ok',
+      objectType: 'asset_type',
+      objectId: req.params.id,
+      detail: { deleted: true },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// The mapping worklist, and confirming one.
+router.get('/mappings', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.mappingView(req.user.tenantId));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/mappings/:sourceId', requireAdmin, async (req, res, next) => {
+  try {
+    // null is a legitimate decision: back to unmapped.
+    const assetTypeId = req.body?.assetTypeId ?? null;
+    return res.json(await assetService.confirmMapping(req, req.user.tenantId, {
+      sourceId: req.params.sourceId,
+      assetTypeId,
+    }));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/import/preview', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.preview(req, req.user.tenantId));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/import/apply', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.apply(req, req.user.tenantId));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.get('/summary', async (req, res, next) => {
+  try {
+    const [byType, totals] = await Promise.all([
+      assetStore.countsByType(req.user.tenantId),
+      assetStore.counts(req.user.tenantId),
+    ]);
+    return res.json({ byType, counts: totals });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+export default router;

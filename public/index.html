@@ -68,6 +68,7 @@
     <nav>
       <button class="link" type="button" data-view="overview" aria-current="true">Overview</button>
       <button class="link" type="button" data-view="clients">Clients</button>
+      <button class="link" type="button" data-view="assets">Assets</button>
       <button class="link" type="button" data-view="import" data-admin hidden>Import</button>
       <button class="link" type="button" data-view="connectors" data-admin hidden>Integrations</button>
       <button class="link" type="button" data-view="audit" data-admin hidden>Audit log</button>
@@ -118,13 +119,54 @@
         <table>
           <thead>
             <tr>
-              <th>Name</th><th>Top level</th><th>Sites</th><th>Status</th>
+              <th>Name</th><th>Top level</th><th>Sites</th><th>Assets</th><th>Status</th>
               <th>Last synced</th><th>From</th><th></th>
             </tr>
           </thead>
           <tbody id="client-rows"></tbody>
         </table>
         <div id="clients-empty" class="empty" hidden></div>
+      </div>
+    </section>
+
+
+    <!-- Assets -->
+    <section id="view-assets" hidden>
+      <div class="page-head">
+        <h1>Assets</h1>
+        <span id="asset-counts"></span>
+      </div>
+      <p class="lede">
+        Halo's asset types are mapped onto Lindentech's own. An asset whose
+        type nobody has mapped still comes in, and shows up here until
+        somebody decides what it is.
+      </p>
+
+      <div class="card" id="asset-map-card" hidden>
+        <h2>Type map <span class="chip" id="map-state"></span></h2>
+        <div id="map-summary" class="stat-row"></div>
+        <div class="toolbar">
+          <button class="small" type="button" id="asset-preview">Preview the asset import</button>
+          <button class="small" type="button" id="asset-apply" hidden>Apply</button>
+        </div>
+        <div id="asset-notice" class="notice warn" hidden></div>
+      </div>
+
+      <div class="card flush" id="map-table-card" hidden>
+        <table>
+          <thead>
+            <tr><th>Halo type</th><th>Assets</th><th>VersionFour type</th><th>Suggestion</th></tr>
+          </thead>
+          <tbody id="map-rows"></tbody>
+        </table>
+      </div>
+
+      <div class="card flush" id="asset-type-card">
+        <table>
+          <thead><tr><th>Our type</th><th>Kind</th><th>Assets</th></tr></thead>
+          <tbody id="asset-type-rows"></tbody>
+        </table>
+        <div id="assets-empty" class="empty" hidden></div>
       </div>
     </section>
 

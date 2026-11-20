@@ -76,11 +76,14 @@ actually looks after, with nothing in the list he would have to ignore.
 
 ---
 
-## Phase 3: Assets, and the asset type map: PROPOSED, not yet agreed
+## Phase 3: Assets, and the asset type map: DONE 20/11/2026
 
-Asked for by Glyn on 19/11/2026. **Inserted here as a proposal rather than
-agreed**, because it pushes every later phase down a number and that is his
-call, not mine. See `docs/ASSETS.md` for the design and the real data.
+Asked for by Glyn on 19/11/2026 and agreed on 20/11/2026, which pushed
+every later phase down a number. See `docs/ASSETS.md` for the design.
+
+**7,939 assets imported for the 65 managed clients**, every one placed at a
+site, 4,629 of them already carrying a Ninja id. 59 Halo types recorded,
+with a suggestion against each one that is not deliberately left alone.
 
 The short version: Halo has 11,717 assets across 59 asset types, and those
 types carry three different naming conventions, several duplicates
@@ -221,7 +224,7 @@ reveal, a break-glass path, and a threat model written down before any code.
 | 0 Foundation | Done, deployed |
 | 1 Sign in and audit log | Done, real Entra sign in and a real refusal, both audited |
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
-| 3 Assets and the type map | Proposed, waiting on Glyn |
+| 3 Assets and the type map | Done, 7,939 assets, 59 types to map |
 | 4 Identity across systems | Not started |
 | 5 Documentation core | Not started |
 | 6 Live infrastructure | Not started |

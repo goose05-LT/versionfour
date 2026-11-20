@@ -7,6 +7,7 @@ import express from 'express';
 
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
+import * as assetStore from '../stores/assetStore.js';
 import * as importService from './clientImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
@@ -38,12 +39,13 @@ router.get('/', async (req, res, next) => {
       search: req.query.search || null,
       includeArchived: req.query.includeArchived === 'true',
     };
-    const [clients, counts, topLevels, siteCounts, siteTotals] = await Promise.all([
+    const [clients, counts, topLevels, siteCounts, siteTotals, assetCounts] = await Promise.all([
       clientStore.list(tenantId, filters),
       clientStore.counts(tenantId),
       clientStore.topLevelsInUse(tenantId),
       siteStore.countsByClient(tenantId),
       siteStore.counts(tenantId),
+      assetStore.countsByClient(tenantId),
     ]);
 
     await req.audit({
@@ -54,7 +56,7 @@ router.get('/', async (req, res, next) => {
     });
 
     return res.json({
-      clients: clients.map((c) => ({ ...c, siteCount: siteCounts.get(c.id) ?? 0 })),
+      clients: clients.map((c) => ({ ...c, siteCount: siteCounts.get(c.id) ?? 0, assetCount: assetCounts.get(c.id) ?? 0 })),
       counts,
       topLevels,
       siteCounts: siteTotals,
@@ -80,8 +82,11 @@ router.get('/:id', async (req, res, next) => {
       detail: { name: client.name },
     });
 
-    const sites = await siteStore.listForClient(req.user.tenantId, client.id);
-    return res.json({ client, sites });
+    const [sites, assets] = await Promise.all([
+      siteStore.listForClient(req.user.tenantId, client.id),
+      assetStore.listForClient(req.user.tenantId, client.id),
+    ]);
+    return res.json({ client, sites, assets });
   } catch (err) {
     return handle(err, res, next);
   }

@@ -125,6 +125,71 @@ export function createHaloConnector(config) {
     return { details, failed };
   }
 
+
+  // GET /Asset caps page_size at 50 and ignores anything larger, so the
+  // whole set is 235 pages. client_id filters server side, so the real
+  // shape is one small sweep per imported client. toplevel_id is accepted
+  // and silently ignored, which is worse than an error because it looks
+  // like it worked.
+  const ASSET_PAGE_SIZE = 50;
+
+  async function listAssetsForClient(haloClientId) {
+    const assets = [];
+    for (let pageNo = 1; pageNo <= MAX_PAGES; pageNo += 1) {
+      const page = await client.get('/Asset', {
+        paginate: true,
+        page_size: ASSET_PAGE_SIZE,
+        page_no: pageNo,
+        includeinactive: true,
+        client_id: haloClientId,
+      });
+      const rows = readRows(page);
+      assets.push(...rows);
+      if (rows.length < ASSET_PAGE_SIZE) break;
+    }
+    return assets;
+  }
+
+  // One sweep per client rather than one of everything. Best effort per
+  // client: one client whose assets will not load must not take the whole
+  // import down, but it is reported rather than passed over.
+  async function listAssets(haloClientIds, { onProgress = null, concurrency = 3 } = {}) {
+    const assets = [];
+    const failed = [];
+    const queue = [...(haloClientIds ?? [])];
+    let done = 0;
+
+    async function worker() {
+      while (queue.length > 0) {
+        const haloClientId = queue.shift();
+        try {
+          assets.push(...await listAssetsForClient(haloClientId));
+        } catch (err) {
+          failed.push({ haloClientId, reason: err.message });
+        }
+        done += 1;
+        if (onProgress) onProgress({ done, total: (haloClientIds ?? []).length, soFar: assets.length });
+      }
+    }
+
+    await Promise.all(Array.from(
+      { length: Math.min(concurrency, (haloClientIds ?? []).length) },
+      worker,
+    ));
+    return { assets, failed };
+  }
+
+  // The 59 asset types, which is what the mapping table maps FROM.
+  async function listAssetTypes() {
+    const page = await client.get('/AssetType');
+    return readRows(page)
+      .map((row) => ({
+        id: row?.id === undefined || row?.id === null ? null : String(row.id),
+        name: typeof row?.name === 'string' ? row.name.trim() : '',
+      }))
+      .filter((row) => row.id !== null && row.name !== '');
+  }
+
   async function listTopLevels() {
     try {
       const page = await client.get('/TopLevel');
@@ -177,6 +242,9 @@ export function createHaloConnector(config) {
     listClients,
     listSites,
     getSiteDetails,
+    listAssets,
+    listAssetsForClient,
+    listAssetTypes,
     listTopLevels,
     listLookup,
     listFilterOptions,
