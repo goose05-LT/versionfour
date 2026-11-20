@@ -698,6 +698,12 @@ async function loadTypeMap() {
     stat(result.summary.suggestionsWaiting, 'suggested, unconfirmed'),
   );
 
+  // Still a person confirming: the list and every reason are on screen
+  // before this is pressed.
+  const accept = $('accept-suggestions');
+  accept.hidden = result.summary.suggestionsWaiting === 0;
+  accept.textContent = `Accept all ${result.summary.suggestionsWaiting} suggestions`;
+
   $('map-table-card').hidden = result.mappings.length === 0;
   const body = $('map-rows');
   body.replaceChildren();
@@ -815,6 +821,27 @@ async function runAssetImport(apply) {
     button.textContent = label;
   }
 }
+
+$('accept-suggestions').addEventListener('click', async (event) => {
+  const button = event.target;
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Confirming...';
+  try {
+    const result = await api('/api/assets/mappings/accept-suggestions', { method: 'POST' });
+    const parts = [`Confirmed ${result.confirmed} types`, `${result.assetsRetyped} assets retyped`];
+    // The ones with no suggestion are still waiting, and saying so stops
+    // this reading as "all done".
+    if (result.leftAlone > 0) parts.push(`${result.leftAlone} still need a decision`);
+    toast(parts.join(', '));
+    loadAssets();
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+});
 
 $('asset-preview').addEventListener('click', () => runAssetImport(false));
 $('asset-apply').addEventListener('click', () => runAssetImport(true));

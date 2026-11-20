@@ -88,6 +88,72 @@ export async function confirmMapping(req, tenantId, { sourceId, assetTypeId }) {
   return { mapping, assetsRetyped: retyped };
 }
 
+// Confirms every suggestion that nobody has decided on yet.
+//
+// This is still a person confirming: they are looking at the list, with
+// every suggestion and its reasoning on screen, and acting on all of it at
+// once. What the rule forbids is a mapping applied without anybody seeing
+// it, not a decision made about more than one row.
+//
+// Only rows with a suggestion are touched. A type deliberately left
+// unsuggested, like MAC, stays unmapped, which is the point of marking it
+// deliberate in the first place.
+export async function acceptSuggestions(req, tenantId, { only = null } = {}) {
+  const view = await mappingView(tenantId);
+  const byKey = new Map(view.types.map((t) => [t.key, t]));
+
+  const candidates = view.mappings.filter((row) => (
+    !row.mappedTypeKey
+    && row.suggestedTypeKey
+    && (only === null || only.includes(row.sourceId))
+  ));
+
+  const accepted = [];
+  for (const row of candidates) {
+    const type = byKey.get(row.suggestedTypeKey);
+    if (!type) continue;
+    const retyped = await assetStore.applyTypeToExisting(tenantId, {
+      source: SOURCE,
+      sourceTypeId: row.sourceId,
+      assetTypeId: type.id,
+    });
+    await assetTypeStore.confirmMapping(tenantId, {
+      source: SOURCE,
+      sourceId: row.sourceId,
+      assetTypeId: type.id,
+      userId: req.user?.id ?? null,
+    });
+    accepted.push({
+      sourceName: row.sourceName,
+      typeName: type.name,
+      assetsRetyped: retyped,
+    });
+  }
+
+  await req.audit({
+    tenantId,
+    action: Actions.ASSET_TYPE_MAPPED,
+    outcome: 'ok',
+    objectType: 'asset_type_mapping',
+    detail: {
+      bulk: true,
+      confirmed: accepted.length,
+      assetsRetyped: accepted.reduce((sum, row) => sum + row.assetsRetyped, 0),
+      // Which ones, not just how many. A trail that says "49" cannot answer
+      // why a particular asset ended up where it did.
+      mapped: accepted.map((row) => `${row.sourceName} to ${row.typeName}`),
+    },
+  });
+
+  return {
+    accepted,
+    confirmed: accepted.length,
+    assetsRetyped: accepted.reduce((sum, row) => sum + row.assetsRetyped, 0),
+    // Said plainly: these were left alone and why.
+    leftAlone: view.mappings.filter((row) => !row.mappedTypeKey && !row.suggestedTypeKey).length,
+  };
+}
+
 // Fetches assets for the imported clients and works out what would change.
 // Writes nothing.
 export async function buildPlan(tenantId, { onProgress = null } = {}) {

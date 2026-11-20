@@ -121,6 +121,17 @@ router.put('/mappings/:sourceId', requireAdmin, async (req, res, next) => {
   }
 });
 
+// Confirms every suggestion at once. The list and its reasoning are on
+// screen first, so this is a person deciding, not the rules deciding.
+router.post('/mappings/accept-suggestions', requireAdmin, async (req, res, next) => {
+  try {
+    const only = Array.isArray(req.body?.only) ? req.body.only.map(String) : null;
+    return res.json(await assetService.acceptSuggestions(req, req.user.tenantId, { only }));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.post('/import/preview', requireAdmin, async (req, res, next) => {
   try {
     return res.json(await assetService.preview(req, req.user.tenantId));
