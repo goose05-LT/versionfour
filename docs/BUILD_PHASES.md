@@ -109,7 +109,7 @@ maps into them, which is the same shape as the client spine one level down.
 names, and every unmapped Halo type is on a list somebody has to deal with.
 
 **Why it goes before identity:** assets already carry `ninjarmm_id`,
-`auvik_device_id` and `datto_id`, so the next phase inherits a populated
+`auvik_device_id` and `datto_id`, so the identity phase inherits a populated
 join rather than starting from names.
 
 ---
@@ -177,12 +177,65 @@ Before an edit to a standard step, the screen says how many clients inherit
 it and how many have already decided otherwise. The consequence is visible
 before the change, not discovered after it.
 
-**Still to build in this phase:** client documentation, and network
-information including whether a VLAN was pulled from Unifi or typed by hand.
+**Still to build in this phase:** technology domains, client documentation,
+and network information including whether a VLAN was pulled from Unifi or
+typed by hand.
+
+### Technology domains, added 21/11/2026
+
+The fourteen technology domains from the assessment are how documentation
+gets filed, not only how standards get grouped. They therefore go in **before
+client documentation**, because a document filed without a domain has to be
+refiled by hand later, and later means every document anybody has written by
+then. See `docs/STANDARDS.md` for the list.
 
 ---
 
-## Phase 5: Identity across systems: NOT STARTED
+## Phase 5: Standards and the alignment score: NOT STARTED
+
+Asked for by Glyn on 21/11/2026, from the Bourkes Real Estate assessment.
+**Proposed, not agreed.** See `docs/STANDARDS.md` for the design, the maths
+and the open questions. It pushes identity and the documentation core down a
+number; phase 8 keeps its number because it is already built.
+
+Lindentech assesses a client against its gold standard today and the output
+is a PDF. The assessment is good. The format is the problem: it cannot be
+searched, it cannot be trended, and the recommendations inside it have to be
+retyped before anybody can quote them.
+
+- **The standards library**, universal, editable, per tenant. A standard
+  carries the **why** in our words, the **how to assess** naming the system
+  the evidence lives in, a **link to a KB article or a process**, and a
+  **weight**
+- **Client level exceptions**, the same inheritance already built for
+  processes. Exclude or override, with a reason and an author
+- **The assessment**, one per client per point in time, snapshotting the
+  standard as it was on the day so editing it in January does not rewrite
+  what November said
+- **Two numbers, never one.** The alignment score, and how much of the
+  standard was actually assessed. Bourkes reads 56.3% aligned on 26%
+  assessed, and a product that shows only the first is lying by omission
+- **Initiatives**, raised from a finding and carrying it, so the work is
+  quotable without reopening the PDF. The Quotory connector is later and
+  separate
+
+**What is wrong with the current score, and this is verified rather than
+assumed:** the overall figure is the mean of the scored domain percentages,
+not of the items. On Bourkes, a domain assessed on two items carries the same
+quarter of the headline as one assessed on nine. Weighting fixes it.
+
+**Why it goes here rather than after the connectors:** it needs clients,
+sites, assets and processes, and all four exist. The live evidence makes some
+items answer themselves later, and the standard already names where to look,
+so phase 9 improves this feature rather than being a prerequisite for it.
+
+**Done when:** Bourkes Real Estate is assessed in VersionFour instead of in
+the PDF tool, the score matches what a person would defend, and the server
+refresh is an initiative somebody can quote from.
+
+---
+
+## Phase 6: Identity across systems: NOT STARTED
 
 The hard problem, and it deserves its own phase rather than being smuggled
 into a connector.
@@ -203,7 +256,7 @@ has to deal with.
 
 ---
 
-## Phase 6: The documentation core, search and versions: NOT STARTED
+## Phase 7: The documentation core, search and versions: NOT STARTED
 
 The actual ITGlue replacement.
 
@@ -218,7 +271,7 @@ because it is faster, not because they were told to.
 
 ---
 
-## Phase 7: Live infrastructure: NOT STARTED
+## Phase 9: Live infrastructure: NOT STARTED
 
 The part that makes this better than ITGlue rather than merely a copy of it.
 
@@ -258,7 +311,7 @@ When it does get built, four properties are not optional:
 
 ---
 
-## Phase 9: ITGlue migration: NOT STARTED
+## Phase 10: ITGlue migration: NOT STARTED
 
 `itglue_id` is already populated on Halo clients, so the join is an id rather
 than a name match. That is worth a great deal and is the reason this phase is
@@ -266,7 +319,7 @@ tractable at all.
 
 ---
 
-## Phase 10: Credentials and secrets: NOT STARTED
+## Phase 11: Credentials and secrets: NOT STARTED
 
 Last, and the one phase that cannot be hurried.
 
@@ -285,7 +338,7 @@ reveal, a break-glass path, and a threat model written down before any code.
 
 ---
 
-## Where this is up to, 20/11/2026
+## Where this is up to, 21/11/2026
 
 | Phase | State |
 |---|---|
@@ -293,20 +346,23 @@ reveal, a break-glass path, and a threat model written down before any code.
 | 1 Sign in and audit log | Done, real Entra sign in and a real refusal, both audited |
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
 | 3 Assets and the type map | Done, 7,939 assets, types being mapped |
-| 4 Documentation, processes, checklists | Processes and checklists done. Documents and network information not started |
-| 5 Identity across systems | Not started |
-| 6 Documentation core, search, versions | Not started |
-| 7 Live infrastructure | Not started |
+| 4 Documentation, processes, checklists | Processes and checklists done. Technology domains, documents and network information not started |
+| 5 Standards and the alignment score | Not started, designed 21/11/2026 |
+| 6 Identity across systems | Not started |
+| 7 Documentation core, search, versions | Not started |
 | 8 Scheduled sync | Done, built early, off in production until switched on |
-| 9 ITGlue migration | Not started |
-| 10 Credentials | Not started |
+| 9 Live infrastructure | Not started |
+| 10 ITGlue migration | Not started |
+| 11 Credentials | Not started |
 
 Phase 8 was built out of order because Glyn asked for the import to run on a
 schedule. Its own rule was still honoured: a real run was applied and looked
-at first, and it is off in production until somebody turns it on.
+at first, and it is off in production until somebody turns it on. It keeps
+its number through the 21/11/2026 renumber because it is already built and
+moving a finished phase helps nobody.
 
-Production currently has phase 0 to 2 and the scheduler. Assets are local
-only.
+Production currently has phase 0 to 2 and the scheduler. **Assets, processes
+and checklists are local only.**
 
 ---
 
@@ -323,7 +379,18 @@ only.
   as Runway.~~ Closed 19/11/2026: yes. Every Lindentech subscription sits in
   tenant `b431d9eb-f158-4a6a-a09d-dab4f79db809`, so there was never a second
   one to choose. See `docs/AZURE.md`
-- Whether Meraki is phase 5 or later. It was named alongside Unifi, but
+- **The three technology domain overlaps.** Endpoints against Devices and
+  Hardware Lifecycle, Identity and Access Management against Security, and
+  Business Collaboration Platform being both a domain and a standard inside
+  another one. Raised 21/11/2026. Weighted scoring double counts an overlap,
+  so these have to be settled before any weight is set. See
+  `docs/STANDARDS.md`
+- **The weight scale, and whether an At Risk item caps its domain.** Six
+  satisfactory and one at risk currently reads as 85%, and a missing UPS on
+  the only host running the domain controller is not an 85% kind of problem
+- **Whether a client sees their own alignment score.** It changes the tone of
+  every comment written against it
+- Whether Meraki is phase 6 or later. It was named alongside Unifi, but
   Lindentech's Meraki footprint may be small enough to defer
 - Whether client entitlement is per-person from day one, or everybody sees
   every client until there is a reason not to. The audit log works either
