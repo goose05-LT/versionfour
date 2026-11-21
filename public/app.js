@@ -2734,8 +2734,20 @@ async function loadPlans() {
   }
 
   const scope = state.plans.scope ?? 'current';
-  const groupId = state.plans.groupId ?? '';
   const sort = state.plans.sort ?? 'staircase';
+
+  // One group's matrix by default. Current and legacy plans side by side is
+  // a dozen columns and a row of crosses for inclusions that were never on
+  // half of them, which is worse than two readable grids.
+  if (state.plans.groupId === undefined) {
+    try {
+      const first = (await api('/api/plans/plan-groups')).planGroups[0];
+      state.plans.groupId = first ? first.id : '';
+    } catch {
+      state.plans.groupId = '';
+    }
+  }
+  const groupId = state.plans.groupId ?? '';
   $('plans-scope').value = scope;
   $('plans-sort').value = sort;
 
@@ -2751,9 +2763,8 @@ async function loadPlans() {
 
   // The group picker is driven by the groups that exist, not a hardcoded two.
   const groupSelect = $('plans-group');
-  const chosen = groupSelect.value;
   groupSelect.replaceChildren();
-  const every = text('option', 'Every group together');
+  const every = text('option', 'Every group side by side');
   every.value = '';
   groupSelect.append(every);
   for (const group of matrix.planGroups) {
@@ -2767,13 +2778,19 @@ async function loadPlans() {
     none.value = 'none';
     groupSelect.append(none);
   }
-  groupSelect.value = chosen;
+  // The value the grid was actually built with, not whatever the select held
+  // before it was rebuilt: on the first load that is the empty placeholder,
+  // and the picker then said "every group" over a single group's grid.
+  groupSelect.value = groupId;
 
   // A grid that quietly dropped rows is a grid nobody can trust, so it says.
   $('plans-scope-note').textContent = [
     `${matrix.currentCount} in use, ${matrix.archivedCount} archived`,
     matrix.hiddenCount
-      ? `${matrix.hiddenCount} inclusions belong only to the plans not shown`
+      ? `${matrix.hiddenCount} inclusions do not appear on this group`
+      : '',
+    matrix.unfiledCount
+      ? `${matrix.unfiledCount} inclusions are not filed into a plan group, so they show everywhere`
       : '',
     sort === 'staircase'
       ? 'Columns run from the plan that includes least to the one that includes most, and the ticks stack down from the top of each band'
@@ -3030,29 +3047,37 @@ async function newFeature() {
 
   // --- which plans ----------------------------------------------------------
 
-  const planGroupWrap = document.createElement('label');
-  planGroupWrap.append(text('span', 'Plan group'));
-  const planGroup = document.createElement('select');
-  const everyGroup = text('option', 'Every plan');
-  everyGroup.value = '';
-  planGroup.append(everyGroup);
+  // Which matrices this inclusion appears on at all. Security awareness
+  // training was never on a legacy plan, so it should not be a line there,
+  // not even a row of crosses: a cross says somebody considered it and said
+  // no, and nobody did.
+  const scopeWrap = document.createElement('div');
+  scopeWrap.append(text('span', 'Which plan groups it appears on', 'field-label'));
+  const scopeBoxes = new Map();
+  const scopeList = document.createElement('div');
+  scopeList.className = 'pick-list';
   for (const g of planGroups.planGroups) {
-    const option = document.createElement('option');
-    option.value = g.id;
-    option.textContent = `${g.name} (${g.planCount})`;
-    planGroup.append(option);
+    const row = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    // Default to whatever the grid is showing, since that is almost always
+    // the group somebody is working in.
+    box.checked = String(state.plans.groupId ?? '') === String(g.id);
+    row.append(box, text('span', `${g.name} (${g.planCount} plans)`));
+    scopeList.append(row);
+    scopeBoxes.set(g.id, box);
   }
-  const ungroupedPlans = plans.plans.filter((p) => !p.planGroupId).length;
-  if (ungroupedPlans) {
-    const option = text('option', `Not in a group (${ungroupedPlans})`);
-    option.value = 'none';
-    planGroup.append(option);
+  if (!planGroups.planGroups.length) {
+    scopeList.append(text('p', 'No plan groups yet, so it will show everywhere.', 'muted'));
   }
-  // Start on whatever the grid is showing, since that is almost always the
-  // group somebody is working in.
-  planGroup.value = state.plans.groupId ?? '';
-  planGroupWrap.append(planGroup);
-  body.append(planGroupWrap);
+  scopeWrap.append(scopeList);
+  body.append(scopeWrap);
+
+  for (const box of scopeBoxes.values()) {
+    box.addEventListener('change', () => renderPicks());
+  }
+
+  body.append(text('span', 'What each plan gives them', 'field-label'));
 
   const picks = document.createElement('div');
   picks.className = 'pick-list';
@@ -3064,15 +3089,14 @@ async function newFeature() {
 
   const selects = new Map();
 
+  // Exactly the plans in the groups this inclusion appears on. Ticking a
+  // group adds its plans here, which is the whole point of ticking it.
   function plansInGroup() {
-    const chosen = planGroup.value;
+    const scoped = [...scopeBoxes.entries()]
+      .filter(([, box]) => box.checked).map(([id]) => String(id));
     return plans.plans
       .filter((p) => !p.retiredAt)
-      .filter((p) => {
-        if (!chosen) return true;
-        if (chosen === 'none') return !p.planGroupId;
-        return String(p.planGroupId ?? '') === String(chosen);
-      });
+      .filter((p) => !scoped.length || scoped.includes(String(p.planGroupId ?? '')));
   }
 
   function renderPicks() {
@@ -3125,7 +3149,6 @@ async function newFeature() {
     tools.append(button);
   }
 
-  planGroup.addEventListener('change', renderPicks);
   renderPicks();
 
   // --- the standard ---------------------------------------------------------
@@ -3177,6 +3200,8 @@ async function newFeature() {
           description: description.value.trim() || null,
           groupId,
           standardId: standard.value || null,
+          planGroupIds: [...scopeBoxes.entries()]
+            .filter(([, box]) => box.checked).map(([id]) => id),
         },
       });
 
@@ -3967,11 +3992,24 @@ async function openInclusion(featureId) {
     return;
   }
 
-  const { feature, content, described, links, plans } = result;
+  const { content, described, links, plans } = result;
+  const feature = { ...result.feature, planGroups: result.planGroups ?? [] };
   const admin = state.user?.role === 'admin';
   const body = document.createElement('div');
 
   if (feature.description) body.append(text('p', feature.description, 'muted'));
+
+  // Where this row appears at all, before what it says on each plan.
+  const where = document.createElement('div');
+  where.className = 'head-actions';
+  if (feature.planGroups.length) {
+    for (const group of feature.planGroups) {
+      where.append(text('span', group.planGroupName, 'chip'));
+    }
+  } else {
+    where.append(text('span', 'Not filed into a plan group, so it shows on every matrix', 'chip warn'));
+  }
+  body.append(where);
 
   // Which plans include it, and at what. Undecided stays undecided.
   const chips = document.createElement('div');
@@ -4242,7 +4280,33 @@ async function editInclusion(feature) {
   }
   standardWrap.append(standard);
 
-  body.append(nameWrap, descWrap, groupWrap, standardWrap);
+  // Which matrices it appears on at all.
+  let planGroups = { planGroups: [] };
+  try {
+    planGroups = await api('/api/plans/plan-groups');
+  } catch { /* leave it empty */ }
+
+  const current = new Set((feature.planGroups ?? []).map((g) => String(g.planGroupId)));
+  const scopeWrap = document.createElement('div');
+  scopeWrap.append(text('span', 'Which plan groups it appears on', 'field-label'));
+  const scopeList = document.createElement('div');
+  scopeList.className = 'pick-list';
+  const scopeBoxes = new Map();
+  for (const g of planGroups.planGroups) {
+    const row = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = current.has(String(g.id));
+    row.append(box, text('span', `${g.name} (${g.planCount} plans)`));
+    scopeList.append(row);
+    scopeBoxes.set(g.id, box);
+  }
+  scopeWrap.append(scopeList);
+  scopeWrap.append(text('p',
+    'None ticked means nobody has filed it, and it shows on every matrix until somebody does.',
+    'muted'));
+
+  body.append(nameWrap, descWrap, groupWrap, scopeWrap, standardWrap);
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -4260,6 +4324,13 @@ async function editInclusion(feature) {
           description: description.value.trim() || null,
           groupId: group.value || null,
           standardId: standard.value || null,
+        },
+      });
+      await api(`/api/plans/features/${feature.id}/plan-groups`, {
+        method: 'PUT',
+        body: {
+          planGroupIds: [...scopeBoxes.entries()]
+            .filter(([, box]) => box.checked).map(([id]) => id),
         },
       });
       toast('Saved', 'ok');

@@ -308,11 +308,30 @@ router.get('/features', async (req, res, next) => {
   }
 });
 
+router.put('/features/:id/plan-groups', requireAdmin, async (req, res, next) => {
+  try {
+    const ids = Array.isArray(req.body?.planGroupIds) ? req.body.planGroupIds : null;
+    if (!ids) return bad(res, 'planGroupIds is required, and may be empty');
+    const result = await planStore.setFeatureScopes(req.user.tenantId, req.params.id, ids);
+    await req.audit({
+      action: Actions.PLAN_FEATURE_CHANGED, outcome: 'ok',
+      objectType: 'plan_feature', objectId: req.params.id,
+      detail: { change: 'plan groups set', groups: ids.length },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.post('/features', requireAdmin, async (req, res, next) => {
   try {
     const { key, name } = req.body ?? {};
     if (!key || !name) return bad(res, 'key and name are required');
     const feature = await planStore.createFeature(req.user.tenantId, req.body);
+    if (Array.isArray(req.body.planGroupIds) && req.body.planGroupIds.length) {
+      await planStore.setFeatureScopes(req.user.tenantId, feature.id, req.body.planGroupIds);
+    }
     await req.audit({
       action: Actions.PLAN_FEATURE_CHANGED, outcome: 'ok',
       objectType: 'plan_feature', objectId: feature.id,

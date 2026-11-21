@@ -994,3 +994,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   width: 11rem;
   margin-bottom: 0;
 }
+
+/* A label for a block of checkboxes, which is not a <label> for one control. */
+.form .field-label,
+.field-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  margin-bottom: 4px;
+}

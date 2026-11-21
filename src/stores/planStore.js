@@ -369,6 +369,52 @@ export async function deleteFeature(tenantId, id) {
   });
 }
 
+// --- which plan groups an inclusion appears on ------------------------------
+
+export async function listFeatureScopes(tenantId) {
+  const { rows } = await query(
+    `SELECT feature_id, plan_group_id FROM plan_feature_scope
+      WHERE tenant_id = $1 AND deleted_at IS NULL`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function scopesForFeature(tenantId, featureId) {
+  const { rows } = await query(
+    `SELECT s.plan_group_id, g.name AS plan_group_name, g.position
+       FROM plan_feature_scope s
+       JOIN plan_groups g ON g.id = s.plan_group_id AND g.deleted_at IS NULL
+      WHERE s.tenant_id = $1 AND s.feature_id = $2 AND s.deleted_at IS NULL
+      ORDER BY g.position`,
+    [tenantId, featureId],
+  );
+  return rows.map(camelKeys);
+}
+
+// Replace the whole set in one go. An inclusion with no groups is one nobody
+// has filed, which shows everywhere rather than nowhere.
+export async function setFeatureScopes(tenantId, featureId, planGroupIds = []) {
+  return tx(async (client) => {
+    await client.query(
+      `UPDATE plan_feature_scope SET deleted_at = now()
+        WHERE tenant_id = $1 AND feature_id = $2 AND deleted_at IS NULL
+          AND NOT (plan_group_id = ANY($3::uuid[]))`,
+      [tenantId, featureId, planGroupIds],
+    );
+    for (const planGroupId of planGroupIds) {
+      await client.query(
+        `INSERT INTO plan_feature_scope (tenant_id, feature_id, plan_group_id)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (feature_id, plan_group_id) WHERE deleted_at IS NULL
+         DO NOTHING`,
+        [tenantId, featureId, planGroupId],
+      );
+    }
+    return { ok: true, groups: planGroupIds.length };
+  });
+}
+
 export async function listValues(tenantId) {
   const { rows } = await query(
     `SELECT ${VALUE_COLUMNS} FROM plan_feature_values

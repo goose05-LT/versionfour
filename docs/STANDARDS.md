@@ -361,6 +361,34 @@ which is a different fact from a plan Lindentech no longer sells.
 order, and whether it is archived. Before this there was no way to correct a
 plan's name at all, which made the grid a row of words nobody could fix.
 
+### Which plan groups an inclusion appears on
+
+Added 21/11/2026, replacing a rule that was a guess dressed up as one.
+
+A row used to appear on a matrix if any plan shown had decided about it.
+That gets two things wrong:
+
+- **Security awareness training was never on a legacy plan.** It should not
+  be a line on the legacy matrix at all, not even a row of crosses, because
+  **a cross says somebody considered it and said no**, and nobody did
+- **Emergency site visits belongs on both.** Deriving that from the cells
+  means it appears the moment somebody fills in one cell, which is backwards:
+  where a row belongs is a decision, and it comes before the answers
+
+So it is stored. An inclusion names the plan groups it appears on, and it can
+name more than one. Ticking a group in the new-inclusion dialog adds that
+group's plans to the list of plans to decide, which is the whole point of
+ticking it.
+
+**An inclusion that names no group shows everywhere.** Nobody has filed it,
+which is not the same as it belonging nowhere, and the grid counts those so
+they stay visible until somebody says. The migration backfilled from where
+each inclusion already had answers, which is the best evidence there is.
+
+**One group's matrix at a time, by default.** Current and legacy side by side
+is a dozen columns, and it was the arrangement that made the missing rule
+obvious. "Every group side by side" is still there for comparing a move.
+
 ### Adding an inclusion decides every plan at once
 
 Pick the plan group first, then set every plan in it on the same screen,

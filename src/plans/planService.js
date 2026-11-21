@@ -14,13 +14,14 @@ import { getHaloConnector } from '../connectors/index.js';
 // inclusions, and showing them next to the plans Lindentech sells today is
 // how a grid becomes unreadable. So the rows follow the columns.
 export async function matrix(tenantId, { scope = 'current', groupId = null, sort = 'staircase' } = {}) {
-  const [allPlans, planGroups, groups, features, values, links] = await Promise.all([
+  const [allPlans, planGroups, groups, features, values, links, scopes] = await Promise.all([
     planStore.listPlans(tenantId, { scope: 'all' }),
     planStore.listPlanGroups(tenantId),
     planStore.listGroups(tenantId),
     planStore.listFeatures(tenantId),
     planStore.listValues(tenantId),
     planStore.listFeatureLinks(tenantId),
+    planStore.listFeatureScopes(tenantId),
   ]);
 
   const plans = allPlans.filter((p) => {
@@ -29,29 +30,33 @@ export async function matrix(tenantId, { scope = 'current', groupId = null, sort
     if (groupId === 'none') return p.planGroupId == null;
     return String(p.planGroupId ?? '') === String(groupId);
   });
-  const shown = new Set(plans.map((p) => String(p.id)));
 
-  // An inclusion belongs on this grid if one of the plans shown has decided
-  // about it, or if nobody has decided about it anywhere, which is how a
-  // brand new inclusion stays visible long enough to be filled in. An
-  // inclusion only a legacy plan ever used drops out of the current grid on
-  // its own, without a second archive flag to keep in step.
-  const decidedIn = new Map();
-  for (const value of values) {
-    const key = String(value.featureId);
-    if (!decidedIn.has(key)) decidedIn.set(key, new Set());
-    decidedIn.get(key).add(String(value.planId));
+  // An inclusion appears on this grid if it names one of the plan groups
+  // shown. Where a row belongs is a decision somebody makes, not something
+  // worked out from which cells happen to be filled in: a cross says "we
+  // considered this and said no", and drawing one for an inclusion that was
+  // never on a legacy plan would be putting words in somebody's mouth.
+  //
+  // An inclusion that names no group at all is one nobody has filed, and it
+  // shows everywhere so it stays visible long enough to be dealt with.
+  const scopeOf = new Map();
+  for (const row of scopes) {
+    const key = String(row.featureId);
+    if (!scopeOf.has(key)) scopeOf.set(key, new Set());
+    scopeOf.get(key).add(String(row.planGroupId));
   }
 
+  const shownGroups = new Set(plans.map((p) => String(p.planGroupId ?? '')));
+
   const relevant = features.filter((feature) => {
-    if (scope === 'all') return true;
-    const decided = decidedIn.get(String(feature.id));
-    if (!decided || decided.size === 0) return true;
-    for (const planId of decided) if (shown.has(planId)) return true;
+    const named = scopeOf.get(String(feature.id));
+    if (!named || named.size === 0) return true;
+    for (const planGroupId of named) if (shownGroups.has(planGroupId)) return true;
     return false;
   });
 
   const hiddenCount = features.length - relevant.length;
+  const unfiledCount = features.filter((f) => !scopeOf.get(String(f.id))?.size).length;
 
   const linksByFeature = new Map();
   for (const link of links) {
@@ -94,6 +99,9 @@ export async function matrix(tenantId, { scope = 'current', groupId = null, sort
     // Said out loud rather than left to be noticed. A grid that quietly
     // dropped rows is a grid nobody can trust.
     hiddenCount,
+    // Inclusions nobody has filed into a plan group. They show on every
+    // matrix until somebody says where they belong.
+    unfiledCount,
     archivedCount: allPlans.filter((p) => p.retiredAt).length,
     currentCount: allPlans.filter((p) => !p.retiredAt).length,
   };
@@ -147,11 +155,12 @@ export async function inclusionDetail(tenantId, id) {
   const feature = await planStore.findFeature(tenantId, id);
   if (!feature) return null;
 
-  const [links, plans, values, overriding] = await Promise.all([
+  const [links, plans, values, overriding, planGroups] = await Promise.all([
     planStore.listLinksForFeature(tenantId, id),
     planStore.listPlans(tenantId, { scope: 'all' }),
     planStore.listValues(tenantId),
     planStore.clientsOverriding(tenantId, id),
+    planStore.scopesForFeature(tenantId, id),
   ]);
 
   const byPlan = new Map(values
@@ -163,6 +172,8 @@ export async function inclusionDetail(tenantId, id) {
     return {
       planId: plan.id,
       planName: plan.name,
+      planGroupId: plan.planGroupId ?? null,
+      planGroupName: plan.planGroupName ?? null,
       included: value?.included ?? null,
       // Undecided, which is not a cross, and says so here too.
       decided: Boolean(value),
@@ -175,7 +186,12 @@ export async function inclusionDetail(tenantId, id) {
     content: normaliseBody(feature.body),
     described: describedness(feature.body),
     links,
-    plans: inPlans,
+    // Only the plans in a group this inclusion appears on. Showing it
+    // against a legacy plan it was never part of is the thing this replaced.
+    plans: planGroups.length
+      ? inPlans.filter((p) => planGroups.some((g) => String(g.planGroupId) === String(p.planGroupId)))
+      : inPlans,
+    planGroups,
     // Who already does something different here, so a change to the matrix
     // says who it will not reach before it is made.
     overriding,
