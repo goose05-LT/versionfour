@@ -135,6 +135,47 @@ Both of these cost time on 19/11/2026, creating the resources above.
 
 ---
 
+## Copying content up
+
+A deploy carries files, not rows. Anything typed into the local app stays
+local, and after the first deploy of a new screen that gap is a day of
+somebody's typing.
+
+`scripts/copy-plans-to-production.mjs` copies the plan matrix. It reads the
+production connection string from App Service through `az`, so nobody pastes
+a secret, never prints it, is idempotent, and deletes nothing. It **refuses**
+if anything in the plan tables points at a standard, a technology domain, a
+process or a client, because those are seeded or imported separately in each
+database and do not share ids, so such a row would land on the wrong thing
+silently.
+
+Reaching the production database needs a firewall rule, which stays a human
+action: opened by hand and closed by hand.
+
+```bash
+az postgres flexible-server firewall-rule create --resource-group versionfour-rg --server-name versionfour-db --rule-name temp-plan-copy --start-ip-address <your ip> --end-ip-address <your ip>
+```
+
+```bash
+node --env-file=.env scripts/copy-plans-to-production.mjs --dry-run
+```
+
+```bash
+node --env-file=.env scripts/copy-plans-to-production.mjs
+```
+
+```bash
+az postgres flexible-server firewall-rule delete --resource-group versionfour-rg --server-name versionfour-db --rule-name temp-plan-copy --yes
+```
+
+**Close the rule straight away.** It is the production database, and the rule
+is open to whatever sits behind that address until it goes.
+
+`--check` reads this machine only and reports what would be copied, without
+touching production or needing the firewall open at all.
+
+---
+
 ## Secrets
 
 The Postgres admin password, `APP_SECRET` and the Entra certificate never go
