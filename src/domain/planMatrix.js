@@ -60,17 +60,51 @@ export function inclusiveness(planId, rows = []) {
   return { included, available };
 }
 
-export function orderPlansByInclusiveness(plans = [], rows = []) {
-  const scored = plans.map((plan, index) => ({
-    plan,
-    index,
-    ...inclusiveness(plan.id, rows),
-  }));
+// Plan groups never interleave. Current plans stand together and legacy
+// plans stand together, in group order, whichever way the columns inside a
+// group are sorted. A grid with MSP Core, Legacy Premium, MSP Complete side
+// by side is sorted correctly and reads as nonsense.
+function groupRank(plan) {
+  const position = plan.planGroupPosition;
+  // Plans in no group go last rather than first, so an unfiled plan does not
+  // push the real ones to the right.
+  return position === null || position === undefined ? Number.MAX_SAFE_INTEGER : position;
+}
 
-  return scored
-    .sort((a, b) => a.included - b.included
+// A plan nobody has decided anything for is not a plan that includes
+// nothing. It is a plan nobody has filled in, and ranking it as the least
+// inclusive would shove a brand new column to the far left and look like a
+// bug. Those keep the place somebody put them, and the plans that do have
+// answers staircase around them.
+export function orderPlansByInclusiveness(plans = [], rows = []) {
+  const entered = orderPlansAsEntered(plans);
+
+  const scored = entered.map((plan, index) => {
+    const counts = inclusiveness(plan.id, rows);
+    return { plan, index, ...counts, known: counts.included + counts.available > 0 };
+  });
+
+  const known = scored
+    .filter((entry) => entry.known)
+    .sort((a, b) => groupRank(a.plan) - groupRank(b.plan)
+      || String(a.plan.planGroupId ?? '').localeCompare(String(b.plan.planGroupId ?? ''))
+      || a.included - b.included
       || a.available - b.available
       // Ties keep the order somebody set by hand.
+      || a.index - b.index);
+
+  const queue = [...known];
+  return scored.map((entry) => (entry.known ? queue.shift().plan : entry.plan));
+}
+
+// The order somebody set: by plan group, then by the position on each plan.
+export function orderPlansAsEntered(plans = []) {
+  return [...plans]
+    .map((plan, index) => ({ plan, index }))
+    .sort((a, b) => groupRank(a.plan) - groupRank(b.plan)
+      || String(a.plan.planGroupId ?? '').localeCompare(String(b.plan.planGroupId ?? ''))
+      || (a.plan.position ?? 0) - (b.plan.position ?? 0)
+      || String(a.plan.name ?? '').localeCompare(String(b.plan.name ?? ''))
       || a.index - b.index)
     .map((entry) => entry.plan);
 }
@@ -118,10 +152,7 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
     byCell.set(cellKey(value.planId, value.featureId), value);
   }
 
-  const columns = [...plans]
-    .filter((p) => p)
-    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0)
-      || String(a.name ?? '').localeCompare(String(b.name ?? '')));
+  const columns = orderPlansAsEntered(plans.filter((p) => p));
 
   const groupById = new Map(groups.map((g) => [String(g.id), g]));
   const banded = new Map();
@@ -196,7 +227,7 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
     plans: orderedPlans.map((p) => ({
       id: p.id, name: p.name, key: p.key ?? null,
       retiredAt: p.retiredAt ?? null, planGroupId: p.planGroupId ?? null,
-      planGroupName: p.planGroupName ?? null,
+      planGroupName: p.planGroupName ?? null, position: p.position ?? 0,
     })),
     groups: rows,
     featureCount: ordered.length,

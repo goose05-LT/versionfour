@@ -10,6 +10,7 @@ import {
   evidenceForStandards,
   inclusiveness,
   orderPlansByInclusiveness,
+  orderPlansAsEntered,
   staircaseRows,
 } from '../src/domain/planMatrix.js';
 
@@ -342,4 +343,124 @@ test('an empty matrix sorts without falling over', () => {
   assert.equal(matrix.groups.length, 0);
   assert.deepEqual(staircaseRows([], []), []);
   assert.deepEqual(orderPlansByInclusiveness([], []), []);
+});
+
+// --- plan groups never interleave -------------------------------------------
+
+const GROUPED_PLANS = [
+  // Legacy carries more than Core, so an inclusiveness sort alone would put
+  // it in the middle of the current plans.
+  { id: 'legacy', name: 'Legacy Premium', position: 10, planGroupId: 'lg', planGroupPosition: 20 },
+  { id: 'core', name: 'MSP Core', position: 10, planGroupId: 'cu', planGroupPosition: 10 },
+  { id: 'gov', name: 'MSP Complete + Governance', position: 30, planGroupId: 'cu', planGroupPosition: 10 },
+  { id: 'complete', name: 'MSP Complete', position: 20, planGroupId: 'cu', planGroupPosition: 10 },
+];
+
+const GROUPED_FEATURES = [
+  { id: 'a', name: 'Monitoring', groupId: 'b', position: 10 },
+  { id: 'b', name: 'Helpdesk', groupId: 'b', position: 20 },
+  { id: 'c', name: 'Managed EDR', groupId: 'b', position: 30 },
+  { id: 'd', name: 'Whitelisting', groupId: 'b', position: 40 },
+];
+
+const GROUPED_VALUES = [
+  { planId: 'core', featureId: 'a', included: 'yes' },
+  { planId: 'complete', featureId: 'a', included: 'yes' },
+  { planId: 'gov', featureId: 'a', included: 'yes' },
+  { planId: 'legacy', featureId: 'a', included: 'yes' },
+
+  { planId: 'core', featureId: 'b', included: 'payg' },
+  { planId: 'complete', featureId: 'b', included: 'yes' },
+  { planId: 'gov', featureId: 'b', included: 'yes' },
+  { planId: 'legacy', featureId: 'b', included: 'yes' },
+
+  { planId: 'core', featureId: 'c', included: 'no' },
+  { planId: 'complete', featureId: 'c', included: 'yes' },
+  { planId: 'gov', featureId: 'c', included: 'yes' },
+  { planId: 'legacy', featureId: 'c', included: 'no' },
+
+  { planId: 'core', featureId: 'd', included: 'no' },
+  { planId: 'complete', featureId: 'd', included: 'no' },
+  { planId: 'gov', featureId: 'd', included: 'yes' },
+  { planId: 'legacy', featureId: 'd', included: 'no' },
+];
+
+const GROUPED = {
+  plans: GROUPED_PLANS,
+  groups: [{ id: 'b', name: 'Everything', position: 10 }],
+  features: GROUPED_FEATURES,
+  values: GROUPED_VALUES,
+};
+
+test('current plans stand together and legacy plans stand together', () => {
+  const matrix = buildMatrix(GROUPED);
+  assert.deepEqual(matrix.plans.map((p) => p.planGroupId), ['cu', 'cu', 'cu', 'lg']);
+});
+
+test('inside a group the staircase still runs least to most', () => {
+  const matrix = buildMatrix(GROUPED);
+  assert.deepEqual(matrix.plans.map((p) => p.name), [
+    'MSP Core', 'MSP Complete', 'MSP Complete + Governance', 'Legacy Premium',
+  ]);
+});
+
+test('as entered follows the position on each plan, group by group', () => {
+  const matrix = buildMatrix({ ...GROUPED, sort: 'entered' });
+  assert.deepEqual(matrix.plans.map((p) => p.name), [
+    'MSP Core', 'MSP Complete', 'MSP Complete + Governance', 'Legacy Premium',
+  ]);
+});
+
+test('changing a position moves the column, and only within its group', () => {
+  const moved = GROUPED_PLANS.map((p) => (p.id === 'gov' ? { ...p, position: 5 } : p));
+  const matrix = buildMatrix({ ...GROUPED, plans: moved, sort: 'entered' });
+  assert.deepEqual(matrix.plans.map((p) => p.name), [
+    'MSP Complete + Governance', 'MSP Core', 'MSP Complete', 'Legacy Premium',
+  ]);
+  assert.equal(matrix.plans.at(-1).planGroupId, 'lg', 'the legacy plan does not move into the gap');
+});
+
+test('a plan in no group goes last rather than pushing the real ones right', () => {
+  const matrix = buildMatrix({
+    ...GROUPED,
+    plans: [{ id: 'loose', name: 'Unfiled', position: 1 }, ...GROUPED_PLANS],
+  });
+  assert.equal(matrix.plans.at(-1).name, 'Unfiled');
+});
+
+test('the order somebody set is returned as given when nothing distinguishes the plans', () => {
+  const plans = [
+    { id: 'b', name: 'Bravo', position: 20, planGroupId: 'g', planGroupPosition: 10 },
+    { id: 'a', name: 'Alpha', position: 10, planGroupId: 'g', planGroupPosition: 10 },
+  ];
+  assert.deepEqual(orderPlansAsEntered(plans).map((p) => p.name), ['Alpha', 'Bravo']);
+});
+
+test('a plan nobody has filled in keeps its place instead of being read as empty', () => {
+  // Governance is third by position and has no decided cells at all. Ranking
+  // it as the least inclusive would throw it to the far left.
+  const matrix = buildMatrix({
+    ...GROUPED,
+    values: GROUPED_VALUES.filter((v) => v.planId !== 'gov'),
+  });
+
+  assert.deepEqual(matrix.plans.map((p) => p.name), [
+    'MSP Core', 'MSP Complete', 'MSP Complete + Governance', 'Legacy Premium',
+  ]);
+});
+
+test('once it has answers it sorts by them like everything else', () => {
+  const matrix = buildMatrix({
+    ...GROUPED,
+    plans: GROUPED_PLANS.map((p) => (p.id === 'gov' ? { ...p, position: 5 } : p)),
+  });
+  // Entered first by position, but it includes the most, so it ends up last.
+  assert.equal(matrix.plans.at(-2).name, 'MSP Complete + Governance');
+});
+
+test('two unfilled plans keep their order relative to each other', () => {
+  const matrix = buildMatrix({ ...GROUPED, values: [] });
+  assert.deepEqual(matrix.plans.map((p) => p.name), [
+    'MSP Core', 'MSP Complete', 'MSP Complete + Governance', 'Legacy Premium',
+  ]);
 });

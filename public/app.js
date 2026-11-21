@@ -4434,62 +4434,135 @@ async function archivePlan(plan, archived) {
   }
 }
 
+// Plans, in their groups, in the order they appear on the grid.
+//
+// The column order is the position on each plan. Typing numbers into a
+// dialog is a poor way to say "Core, then Complete, then Governance", so
+// this moves a plan and renumbers its group behind the scenes.
 async function managePlans() {
   let plans;
+  let planGroups;
   try {
-    plans = await api('/api/plans?scope=all');
+    [plans, planGroups] = await Promise.all([
+      api('/api/plans?scope=all'),
+      api('/api/plans/plan-groups'),
+    ]);
   } catch (err) {
     toast(err.message, 'bad');
     return;
   }
 
   const body = document.createElement('div');
-  if (!plans.plans.length) {
-    body.append(text('p', 'No plans yet.', 'muted'));
-  }
+  body.append(text('p',
+    'Left to right on the grid. Moving a plan only moves it within its own group, because current and legacy plans never interleave.',
+    'muted'));
 
-  for (const plan of plans.plans) {
-    const row = document.createElement('div');
-    row.className = 'section-block';
-    const head = document.createElement('div');
-    head.className = 'section-head';
-    head.append(text('b', plan.name));
-    head.append(text('span', `${plan.clientCount} clients`, 'chip'));
-    if (plan.retiredAt) head.append(text('span', 'archived', 'chip warn'));
+  const buckets = [
+    ...planGroups.planGroups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      plans: plans.plans
+        .filter((p) => String(p.planGroupId ?? '') === String(group.id))
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0)
+          || String(a.name).localeCompare(String(b.name))),
+    })),
+    {
+      id: null,
+      name: 'Not in a group',
+      plans: plans.plans.filter((p) => !p.planGroupId)
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
+    },
+  ].filter((bucket) => bucket.plans.length);
 
-    const toggle = text('button', plan.retiredAt ? 'Bring it back' : 'Archive');
-    toggle.type = 'button';
-    toggle.className = 'small';
-    toggle.addEventListener('click', async () => {
-      if (!plan.retiredAt && plan.clientCount > 0) {
-        const ok = window.confirm(
-          `${plan.clientCount} clients are on ${plan.name}. Archiving keeps them on it and keeps its matrix, it just stops it standing beside the current plans. Carry on?`,
-        );
-        if (!ok) return;
-      }
-      await archivePlan(plan, !plan.retiredAt);
-      closeModal();
-    });
+  if (!buckets.length) body.append(text('p', 'No plans yet.', 'muted'));
 
-    const bulk = text('button', 'Apply to clients');
-    bulk.type = 'button';
-    bulk.className = 'small';
-    bulk.addEventListener('click', () => bulkApplyPlan(plan));
+  for (const bucket of buckets) {
+    body.append(text('h3', bucket.name, 'sub'));
 
-    const edit = text('button', 'Edit');
-    edit.type = 'button';
-    edit.className = 'small';
-    edit.addEventListener('click', () => editPlan(plan));
+    for (const [index, plan] of bucket.plans.entries()) {
+      const row = document.createElement('div');
+      row.className = 'section-block';
+      const head = document.createElement('div');
+      head.className = 'section-head';
+      head.append(text('span', `${index + 1}.`, 'weight'));
+      head.append(text('b', plan.name));
+      head.append(text('span', `${plan.clientCount} clients`, 'chip'));
+      if (plan.retiredAt) head.append(text('span', 'archived', 'chip warn'));
 
-    head.append(edit, toggle, bulk);
-    row.append(head);
-    if (plan.summary) row.append(text('div', plan.summary, 'intro'));
-    if (plan.audience) row.append(text('div', plan.audience, 'muted'));
-    body.append(row);
+      const left = text('button', 'Move left');
+      left.type = 'button';
+      left.className = 'small';
+      left.disabled = index === 0;
+      left.addEventListener('click', () => reorderPlans(bucket.plans, index, index - 1));
+
+      const right = text('button', 'Move right');
+      right.type = 'button';
+      right.className = 'small';
+      right.disabled = index === bucket.plans.length - 1;
+      right.addEventListener('click', () => reorderPlans(bucket.plans, index, index + 1));
+
+      const edit = text('button', 'Edit');
+      edit.type = 'button';
+      edit.className = 'small';
+      edit.addEventListener('click', () => editPlan(plan));
+
+      const toggle = text('button', plan.retiredAt ? 'Bring it back' : 'Archive');
+      toggle.type = 'button';
+      toggle.className = 'small';
+      toggle.addEventListener('click', async () => {
+        if (!plan.retiredAt && plan.clientCount > 0) {
+          const ok = window.confirm(
+            `${plan.clientCount} clients are on ${plan.name}. Archiving keeps them on it and keeps its matrix, it just stops it standing beside the plans in use. Carry on?`,
+          );
+          if (!ok) return;
+        }
+        await archivePlan(plan, !plan.retiredAt);
+        closeModal();
+      });
+
+      const bulk = text('button', 'Apply to clients');
+      bulk.type = 'button';
+      bulk.className = 'small';
+      bulk.addEventListener('click', () => bulkApplyPlan(plan));
+
+      head.append(left, right, edit, toggle, bulk);
+      row.append(head);
+      if (plan.summary) row.append(text('div', plan.summary, 'intro'));
+      body.append(row);
+    }
   }
 
   openModal('Plans', body);
 }
+
+// Move one plan and renumber the whole group from ten. Renumbering rather
+// than swapping, because a group where every plan was created with the same
+// position has nothing to swap.
+async function reorderPlans(groupPlans, from, to) {
+  const order = [...groupPlans];
+  const [moved] = order.splice(from, 1);
+  order.splice(to, 0, moved);
+
+  try {
+    for (const [index, plan] of order.entries()) {
+      const wanted = (index + 1) * 10;
+      if (plan.position === wanted) continue;
+      // Each save bumps the version, so the row is read back rather than
+      // trusting the copy the dialog was drawn from.
+      const fresh = (await api(`/api/plans/${plan.id}`)).plan;
+      await api(`/api/plans/${plan.id}`, {
+        method: 'PATCH',
+        body: { version: fresh.version, position: wanted },
+      });
+    }
+    toast(`${moved.name} moved`, 'ok');
+    managePlans();
+    loadPlans();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
 
 // --- bulk apply -------------------------------------------------------------
 

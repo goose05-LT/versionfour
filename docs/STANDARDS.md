@@ -405,6 +405,30 @@ step are ordered by strength, so a PAYG beats a flat no.
 Lindentech files the thing, and reordering rows between them would be tidying
 away the structure to make the ticks line up.
 
+**Plan groups never interleave either.** Current plans stand together and
+legacy plans stand together, in group order, whichever way the columns inside
+a group are sorted. MSP Core, Legacy Premium, MSP Complete side by side would
+be sorted correctly and read as nonsense.
+
+**A plan nobody has filled in keeps its place.** It is not a plan that
+includes nothing, it is a plan nobody has decided anything for, and ranking
+it as the least inclusive would shove a brand new column to the far left and
+look like a bug. The plans that do have answers staircase around it. This is
+the same absent-is-not-empty rule the rest of the product runs on, applied to
+a sort order.
+
+### Setting the column order by hand
+
+The column order is the `position` on each plan, and **Manage plans** moves
+one left or right within its group, renumbering the group from ten behind the
+scenes. Renumbering rather than swapping, because a group whose plans were
+all created with the same position has nothing to swap.
+
+"As entered" then follows that order exactly. "Least to most included" still
+respects it as the tiebreak and for any plan nobody has filled in, so with an
+empty matrix the two agree, and they diverge only once there are answers to
+sort by.
+
 **The staircase is not always clean, and that is the useful part.** Look at
 the SECURITY band above: Core includes MFA and Premium does not. A legacy
 plan is not a subset of a current one, and a broken step is precisely where
