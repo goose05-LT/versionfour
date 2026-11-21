@@ -600,3 +600,241 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
   main { padding: 16px; }
   table { font-size: 13px; }
 }
+
+/* Phase 5: standards, the plan matrix and onboarding.
+   No hex values here or anywhere else. Everything comes off the tokens at
+   the top of this file, so dark mode is one definition rather than two. */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 18px;
+}
+.tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+.tab:hover { color: var(--ink); }
+.tab[aria-current="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--brand-dark);
+  font-weight: 600;
+}
+
+.head-actions { display: flex; gap: 8px; }
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.filter-bar label { color: var(--ink-soft); font-size: 13px; }
+
+.split-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--gap);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .split-cols { grid-template-columns: 1fr; }
+}
+
+h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight: 600; }
+
+/* A standard, in the library. */
+.standard {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.standard.is-overridden { border-left-color: var(--warn); }
+.standard.is-excluded {
+  border-left-color: var(--bad);
+  background: var(--surface-sunk);
+}
+.standard.is-excluded .standard-title { text-decoration: line-through; color: var(--ink-faint); }
+
+.standard-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.standard-title { font-weight: 600; }
+.standard-why { color: var(--ink-soft); font-size: 13px; }
+.standard-meta {
+  color: var(--ink-faint);
+  font-size: 12px;
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+/* The weight, as a number somebody can argue with rather than a hidden
+   multiplier. */
+.weight {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+}
+
+/* An exception: the reason is the point of it, so it is not a tooltip. */
+.exception {
+  background: var(--surface-sunk);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.exception b { color: var(--ink); font-weight: 600; }
+
+/* Score and coverage are shown together. A score without its coverage is a
+   stale page that looks fresh. */
+.score-pair {
+  display: flex;
+  gap: 28px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+.score-big {
+  font-size: 40px;
+  font-weight: 300;
+  line-height: 1;
+  color: var(--ink);
+}
+.score-big.none { font-size: 20px; color: var(--ink-faint); }
+.score-label { color: var(--ink-soft); font-size: 13px; margin-top: 4px; }
+
+.bar {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--surface-sunk);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+  min-width: 180px;
+}
+.bar i { display: block; height: 100%; }
+.bar .b-ok { background: var(--brand); }
+.bar .b-warn { background: var(--warn); }
+.bar .b-bad { background: var(--bad); }
+
+.domain-row {
+  display: grid;
+  grid-template-columns: 1fr 180px 70px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.domain-row:last-child { border-bottom: none; }
+.domain-row .n { font-family: var(--mono); font-size: 13px; text-align: right; }
+.domain-row .unassessed { color: var(--ink-faint); font-size: 12px; }
+
+/* The licensing grid. */
+.matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+.matrix th, .matrix td {
+  border: 1px solid var(--border);
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.matrix thead th { background: var(--surface-sunk); font-weight: 600; }
+.matrix tbody th { font-weight: 400; }
+.matrix tr.band th {
+  background: var(--surface-sunk);
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.matrix td.cell { text-align: center; width: 140px; }
+.matrix .mark { font-size: 15px; line-height: 1; }
+.matrix .mark.yes { color: var(--ok); }
+.matrix .mark.no { color: var(--bad); }
+.matrix .mark.optional, .matrix .mark.addon { color: var(--warn); }
+/* Undecided is its own answer and is never drawn as a cross. */
+.matrix .mark.undecided { color: var(--ink-faint); font-size: 12px; font-style: italic; }
+.matrix .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
+
+/* Onboarding. */
+.run-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+}
+.run-card:hover { border-color: var(--border-strong); }
+.run-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.run-head b { font-weight: 600; }
+
+.role-block { margin-bottom: 18px; }
+.role-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.role-head b { font-weight: 600; }
+
+.step.is-done { border-left-color: var(--brand); }
+.step.is-blocked { border-left-color: var(--bad); background: var(--bad-bg); }
+.step.is-skipped { border-left-color: var(--ink-faint); background: var(--surface-sunk); }
+.step.is-skipped .step-title { text-decoration: line-through; color: var(--ink-faint); }
+
+/* Modal forms. Bare inputs and textareas get the same treatment as the
+   typed ones above, so a new form does not have to remember a class. */
+.form label { margin-bottom: 10px; }
+.form label span { display: block; margin-bottom: 4px; font-weight: 600; }
+.form input,
+.form textarea,
+.form select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  margin-bottom: 8px;
+}
+.form textarea { resize: vertical; min-height: 56px; }
+
+.form label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}
+.form label.checkbox input { width: auto; margin: 0; }
+.form label.checkbox span { margin: 0; font-weight: 400; }
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.clickable { cursor: pointer; }
+.clickable:hover { border-color: var(--border-strong); }

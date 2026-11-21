@@ -1,0 +1,282 @@
+// Assessments, client exceptions and initiatives.
+
+import express from 'express';
+
+import * as standardStore from '../stores/standardStore.js';
+import * as standardService from './standardService.js';
+import { requireAuth } from '../auth/guards.js';
+import { Actions } from '../audit/auditService.js';
+
+const router = express.Router();
+
+router.use(requireAuth);
+
+function handle(err, res, next) {
+  if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+  if (err.name === 'NotFoundError') return res.status(404).json({ error: 'not found' });
+  if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+  return next(err);
+}
+
+function bad(res, message) {
+  return res.status(400).json({ error: message });
+}
+
+const RATINGS = new Set(['satisfactory', 'needs_attention', 'at_risk', 'not_applicable']);
+
+// --- how one client stands --------------------------------------------------
+
+// The standards this client is held to, and what they do differently.
+router.get('/clients/:clientId/standards', async (req, res, next) => {
+  try {
+    const result = await standardService.standardsForClient(req.user.tenantId, req.params.clientId);
+    await req.audit({
+      action: Actions.STANDARDS_READ, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: result.counts,
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// The flag. What this client is short on, and what they are excused from.
+router.get('/clients/:clientId/alignment', async (req, res, next) => {
+  try {
+    const result = await standardService.alignmentForClient(req.user.tenantId, req.params.clientId);
+    await req.audit({
+      action: Actions.ASSESSMENT_READ, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { assessed: result.assessed, gaps: result.gaps.length },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// An exception. Never accepted without a reason.
+router.put('/clients/:clientId/standards/:standardId', async (req, res, next) => {
+  try {
+    const { action, reason } = req.body ?? {};
+    if (action !== 'exclude' && action !== 'override') {
+      return bad(res, 'action must be exclude or override');
+    }
+    if (!reason || !String(reason).trim()) {
+      return bad(res, 'an exception needs a reason');
+    }
+
+    const exception = await standardStore.setClientStandard(req.user.tenantId, {
+      ...req.body,
+      clientId: req.params.clientId,
+      standardId: req.params.standardId,
+      decidedBy: req.user.id,
+    });
+
+    await req.audit({
+      action: Actions.STANDARD_EXCEPTION_DECIDED, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { standardId: req.params.standardId, exceptionAction: action },
+    });
+    return res.json({ exception });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/clients/:clientId/standards/:standardId', async (req, res, next) => {
+  try {
+    await standardStore.clearClientStandard(
+      req.user.tenantId, req.params.clientId, req.params.standardId,
+    );
+    await req.audit({
+      action: Actions.STANDARD_EXCEPTION_DECIDED, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { standardId: req.params.standardId, exceptionAction: 'cleared' },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- assessments ------------------------------------------------------------
+
+router.get('/', async (req, res, next) => {
+  try {
+    const assessments = await standardStore.listAssessments(req.user.tenantId, {
+      clientId: req.query.clientId ?? null,
+    });
+    await req.audit({
+      action: Actions.ASSESSMENT_READ, outcome: 'ok',
+      detail: { count: assessments.length },
+    });
+    return res.json({ assessments });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/', async (req, res, next) => {
+  try {
+    const { clientId, title } = req.body ?? {};
+    if (!clientId || !title) return bad(res, 'clientId and title are required');
+
+    const result = await standardService.startAssessment(req.user.tenantId, {
+      clientId,
+      title,
+      assessedOn: req.body.assessedOn ?? null,
+      assessorUserId: req.user.id,
+    });
+
+    await req.audit({
+      action: Actions.ASSESSMENT_STARTED, outcome: 'ok',
+      objectType: 'assessment', objectId: result.assessment.id,
+      detail: { clientId, items: result.items, suggested: result.suggested },
+    });
+    return res.status(201).json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const result = await standardService.assessmentWithScore(req.user.tenantId, req.params.id);
+    if (!result) return res.status(404).json({ error: 'not found' });
+    await req.audit({
+      action: Actions.ASSESSMENT_READ, outcome: 'ok',
+      objectType: 'assessment', objectId: req.params.id,
+      detail: {
+        clientId: result.assessment.clientId,
+        score: result.score.score,
+        coverage: result.score.coverage,
+      },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/items/:id', async (req, res, next) => {
+  try {
+    const { rating, version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    if (rating !== null && rating !== undefined && !RATINGS.has(rating)) {
+      return bad(res, 'rating must be one of satisfactory, needs_attention, at_risk, not_applicable');
+    }
+
+    const item = await standardStore.rateItem(req.user.tenantId, req.params.id, {
+      rating: rating ?? null,
+      comment: req.body.comment ?? null,
+      // A rating a person set is theirs, even if a suggestion put it there
+      // first. Confirming a suggestion is still a decision.
+      source: req.body.confirmingSuggestion ? 'confirmed' : 'manual',
+      ratedBy: req.user.id,
+    }, version);
+
+    await req.audit({
+      action: Actions.ASSESSMENT_RATED, outcome: 'ok',
+      objectType: 'assessment_item', objectId: item.id,
+      detail: { rating: item.rating, source: item.source },
+    });
+    return res.json({ item });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/:id/publish', async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const result = await standardService.publish(req.user.tenantId, req.params.id, version);
+    await req.audit({
+      action: Actions.ASSESSMENT_PUBLISHED, outcome: 'ok',
+      objectType: 'assessment', objectId: req.params.id,
+      detail: {
+        score: result.score.score,
+        coverage: result.score.coverage,
+        scored: result.score.scored,
+        applicable: result.score.applicable,
+      },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- initiatives ------------------------------------------------------------
+
+router.get('/initiatives/all', async (req, res, next) => {
+  try {
+    const initiatives = await standardStore.listInitiatives(req.user.tenantId, {
+      clientId: req.query.clientId ?? null,
+      status: req.query.status ?? null,
+    });
+    await req.audit({
+      action: Actions.INITIATIVES_READ, outcome: 'ok',
+      detail: { count: initiatives.length },
+    });
+    return res.json({ initiatives });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/items/:id/initiative', async (req, res, next) => {
+  try {
+    const initiative = await standardService.raiseFromItem(
+      req.user.tenantId, req.params.id, req.body, req.user.id,
+    );
+    await req.audit({
+      action: Actions.INITIATIVE_RAISED, outcome: 'ok',
+      objectType: 'initiative', objectId: initiative.id,
+      detail: { clientId: initiative.clientId, from: 'assessment' },
+    });
+    return res.status(201).json({ initiative });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/initiatives', async (req, res, next) => {
+  try {
+    const { clientId, title } = req.body ?? {};
+    if (!clientId || !title) return bad(res, 'clientId and title are required');
+    const initiative = await standardStore.createInitiative(req.user.tenantId, {
+      ...req.body, createdBy: req.user.id,
+    });
+    await req.audit({
+      action: Actions.INITIATIVE_RAISED, outcome: 'ok',
+      objectType: 'initiative', objectId: initiative.id,
+      detail: { clientId, from: 'manual' },
+    });
+    return res.status(201).json({ initiative });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/initiatives/:id', async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const initiative = await standardStore.updateInitiative(
+      req.user.tenantId, req.params.id, req.body, version,
+    );
+    await req.audit({
+      action: Actions.INITIATIVE_CHANGED, outcome: 'ok',
+      objectType: 'initiative', objectId: initiative.id,
+      detail: { status: initiative.status },
+    });
+    return res.json({ initiative });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+export default router;

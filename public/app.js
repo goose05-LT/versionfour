@@ -182,7 +182,7 @@ $('signout').addEventListener('click', async () => {
 
 // --- views ------------------------------------------------------------------
 
-const VIEWS = ['overview', 'clients', 'processes', 'assets', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'import', 'connectors', 'audit', 'users'];
 
 function showView(name) {
   for (const view of VIEWS) {
@@ -196,6 +196,9 @@ function showView(name) {
   if (name === 'clients') loadClients();
   if (name === 'assets') loadAssets();
   if (name === 'processes') loadProcesses();
+  if (name === 'standards') loadStandards();
+  if (name === 'plans') loadPlans();
+  if (name === 'onboarding') loadOnboarding();
   if (name === 'import') { loadSync(); loadImportFilter(); }
   if (name === 'connectors') loadConnectors();
 }
@@ -1797,5 +1800,1701 @@ async function start() {
   renderAccount(payload);
   showView('overview');
 }
+
+// --- phase 5: standards, plans and onboarding -------------------------------
+
+const RATING_LABEL = {
+  satisfactory: 'Satisfactory',
+  needs_attention: 'Needs attention',
+  at_risk: 'At risk',
+  not_applicable: 'Not applicable',
+};
+
+const RATING_KIND = {
+  satisfactory: 'ok',
+  needs_attention: 'warn',
+  at_risk: 'bad',
+  not_applicable: '',
+};
+
+const STANDARD_ORIGIN_LABEL = {
+  standard: 'Lindentech standard',
+  overridden: 'Done differently here',
+  excluded: 'Not held to this',
+};
+
+const INCLUSION_MARK = { yes: 'Yes', no: 'No', optional: 'Optional', addon: 'Add-on' };
+
+state.standards = { tab: 'library', domains: [], list: [], clientId: null, alignment: null };
+state.plans = { tab: 'matrix', matrix: null, clientId: null };
+state.onboarding = { runs: [], templates: [], current: null };
+
+// Clients for the pickers. Cached, because three screens want the same list.
+async function clientOptions() {
+  if (state.clientCache) return state.clientCache;
+  const result = await api('/api/clients?status=active');
+  state.clientCache = result.clients ?? [];
+  return state.clientCache;
+}
+
+async function fillClientPicker(id, onChange) {
+  const select = $(id);
+  if (select.dataset.filled === 'true') return;
+  const clients = await clientOptions();
+  for (const client of clients) {
+    const option = document.createElement('option');
+    option.value = client.id;
+    option.textContent = client.name;
+    select.append(option);
+  }
+  select.dataset.filled = 'true';
+  select.addEventListener('change', () => onChange(select.value));
+}
+
+function tabsFor(containerId, onPick) {
+  for (const button of document.querySelectorAll(`#${containerId} .tab`)) {
+    button.addEventListener('click', () => {
+      for (const other of document.querySelectorAll(`#${containerId} .tab`)) {
+        other.setAttribute('aria-current', String(other === button));
+      }
+      onPick(button.dataset.tab);
+    });
+  }
+}
+
+// A percentage that is genuinely unknown reads as unknown, never as zero.
+function scoreBlock(value, label, detail) {
+  const wrap = document.createElement('div');
+  const big = document.createElement('div');
+  if (value === null || value === undefined) {
+    big.className = 'score-big none';
+    big.textContent = 'Not assessed';
+  } else {
+    big.className = 'score-big';
+    big.textContent = `${value}%`;
+  }
+  wrap.append(big, text('div', label, 'score-label'));
+  if (detail) wrap.append(text('div', detail, 'score-label'));
+  return wrap;
+}
+
+function bandBar(bands) {
+  const total = (bands.satisfactory ?? 0) + (bands.needs_attention ?? 0) + (bands.at_risk ?? 0);
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  if (!total) return bar;
+  const parts = [
+    ['b-ok', bands.satisfactory ?? 0],
+    ['b-warn', bands.needs_attention ?? 0],
+    ['b-bad', bands.at_risk ?? 0],
+  ];
+  for (const [cls, n] of parts) {
+    if (!n) continue;
+    const i = document.createElement('i');
+    i.className = cls;
+    i.style.width = `${(n / total) * 100}%`;
+    bar.append(i);
+  }
+  return bar;
+}
+
+// --- standards --------------------------------------------------------------
+
+async function loadStandards() {
+  if (!state.standards.wired) {
+    tabsFor('standards-tabs', (tab) => {
+      state.standards.tab = tab;
+      $('standards-library').hidden = tab !== 'library';
+      $('standards-client').hidden = tab !== 'client';
+      $('standards-initiatives').hidden = tab !== 'initiatives';
+      if (tab === 'initiatives') loadInitiatives();
+      if (tab === 'client') fillClientPicker('standards-client-picker', openClientAlignment);
+    });
+    $('standards-domain').addEventListener('change', renderStandardList);
+    $('standard-new').addEventListener('click', newStandard);
+    $('assessment-new').addEventListener('click', startAssessment);
+    state.standards.wired = true;
+  }
+
+  let domains;
+  let standards;
+  try {
+    [domains, standards] = await Promise.all([
+      api('/api/standards/domains'),
+      api('/api/standards'),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  state.standards.domains = domains.domains;
+  state.standards.list = standards.standards;
+
+  const select = $('standards-domain');
+  select.replaceChildren(text('option', 'Every domain'));
+  select.firstChild.value = '';
+  for (const domain of domains.domains) {
+    const option = document.createElement('option');
+    option.value = domain.id;
+    option.textContent = `${domain.name} (${domain.standardCount})`;
+    select.append(option);
+  }
+
+  const written = domains.domains.filter((d) => d.standardCount > 0).length;
+  $('standards-counts').replaceChildren(
+    stat(standards.standards.length, 'standards'),
+    stat(domains.domains.length, 'technology domains'),
+    stat(domains.domains.length - written, 'domains with none written yet',
+      domains.domains.length - written > 0 ? 'warn' : ''),
+  );
+
+  renderStandardList();
+}
+
+function standardCard(standard, { origin = 'standard', exception = null, onClick } = {}) {
+  const card = document.createElement('div');
+  card.className = `standard is-${origin}`;
+
+  const head = document.createElement('div');
+  head.className = 'standard-head';
+  head.append(text('span', standard.title, 'standard-title'));
+  head.append(text('span', `weight ${standard.weight}`, 'weight'));
+  if (origin !== 'standard') {
+    head.append(text('span', STANDARD_ORIGIN_LABEL[origin],
+      `chip ${origin === 'excluded' ? 'bad' : 'warn'}`));
+  }
+  card.append(head);
+
+  // Absent is not empty. A standard with no guide says so.
+  card.append(text('div', standard.why ?? 'No reason written down yet.',
+    standard.why ? 'standard-why' : 'standard-why muted'));
+
+  const meta = document.createElement('div');
+  meta.className = 'standard-meta';
+  meta.append(text('span', standard.domainName ?? ''));
+  meta.append(text('span', standard.evidenceSystem
+    ? `Evidence: ${standard.evidenceSystem}`
+    : 'No evidence source named'));
+  if (standard.autoSource) meta.append(text('span', `${standard.autoSource} can suggest this later`));
+  if (standard.linkCount) meta.append(text('span', `${standard.linkCount} linked`));
+  if (standard.exceptionCount) {
+    meta.append(text('span', `${standard.exceptionCount} client exceptions`));
+  }
+  card.append(meta);
+
+  if (exception) {
+    const box = document.createElement('div');
+    box.className = 'exception';
+    box.append(text('b', exception.action === 'exclude' ? 'Not held to this: ' : 'Done differently: '));
+    box.append(document.createTextNode(exception.reason ?? 'no reason recorded'));
+    if (exception.remediation) {
+      box.append(document.createElement('br'));
+      box.append(text('b', 'Plan: '));
+      box.append(document.createTextNode(exception.remediation));
+    }
+    card.append(box);
+  }
+
+  if (onClick) {
+    card.classList.add('clickable');
+    card.addEventListener('click', onClick);
+  }
+  return card;
+}
+
+function renderStandardList() {
+  const holder = $('standards-list');
+  holder.replaceChildren();
+  const domainId = $('standards-domain').value;
+  const list = domainId
+    ? state.standards.list.filter((s) => s.domainId === domainId)
+    : state.standards.list;
+
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    emptyState(empty, 'No standards here yet',
+      'The library is editable. Add the ones Lindentech actually holds, with the reason and how to assess them.');
+    holder.append(empty);
+    return;
+  }
+
+  let currentDomain = null;
+  for (const standard of list) {
+    if (standard.domainName !== currentDomain) {
+      currentDomain = standard.domainName;
+      holder.append(text('h2', currentDomain, 'sub'));
+    }
+    holder.append(standardCard(standard, { onClick: () => openStandard(standard.id) }));
+  }
+}
+
+async function openStandard(id) {
+  let result;
+  try {
+    result = await api(`/api/standards/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const { standard, impact } = result;
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const admin = state.user?.role === 'admin';
+
+  const rows = [
+    ['Why we hold it', 'why', standard.why],
+    ['How to assess it', 'howToAssess', standard.howToAssess],
+    ['Where the evidence lives', 'evidenceSystem', standard.evidenceSystem],
+    ['Satisfactory reads as', 'satisfactoryDescriptor', standard.satisfactoryDescriptor],
+  ];
+
+  const title = document.createElement('label');
+  title.append(text('span', 'Title'));
+  const titleInput = document.createElement('input');
+  titleInput.value = standard.title;
+  titleInput.disabled = !admin;
+  title.append(titleInput);
+  body.append(title);
+
+  const inputs = { title: titleInput };
+  for (const [label, key, value] of rows) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const field = document.createElement('textarea');
+    field.rows = 2;
+    field.value = value ?? '';
+    field.placeholder = 'Not written down yet';
+    field.disabled = !admin;
+    wrap.append(field);
+    body.append(wrap);
+    inputs[key] = field;
+  }
+
+  const weightWrap = document.createElement('label');
+  weightWrap.append(text('span', 'Weight, 1 to 5. How much being out of alignment costs'));
+  const weight = document.createElement('input');
+  weight.type = 'number';
+  weight.min = '1';
+  weight.max = '5';
+  weight.value = String(standard.weight);
+  weight.disabled = !admin;
+  weightWrap.append(weight);
+  body.append(weightWrap);
+
+  // Links: where the how-to actually lives.
+  const linkBox = document.createElement('div');
+  linkBox.append(text('h3', 'Linked guidance', 'sub'));
+  if (standard.links.length) {
+    for (const link of standard.links) {
+      const row = document.createElement('div');
+      row.className = 'exception';
+      row.append(text('b', `${link.kind}: `));
+      row.append(document.createTextNode(link.processName ?? link.label));
+      linkBox.append(row);
+    }
+  } else {
+    linkBox.append(text('p', 'Nothing linked. A standard with no guide is an opinion.', 'muted'));
+  }
+  body.append(linkBox);
+
+  // The consequence before the change, not after it.
+  const impactBox = document.createElement('div');
+  impactBox.className = 'notice';
+  if (impact.willNotChangeCount === 0) {
+    impactBox.textContent = 'Every client inherits this standard, so an edit reaches all of them.';
+  } else {
+    impactBox.append(text('strong',
+      `${impact.willNotChangeCount} clients have already decided otherwise and will not change: `));
+    impactBox.append(document.createTextNode(impact.willNotChange.join(', ')));
+  }
+  body.append(impactBox);
+
+  if (admin) {
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const save = text('button', 'Save');
+    save.type = 'button';
+    save.className = 'primary';
+    save.addEventListener('click', async () => {
+      try {
+        await api(`/api/standards/${id}`, {
+          method: 'PATCH',
+          body: {
+            version: standard.version,
+            title: titleInput.value.trim(),
+            why: inputs.why.value.trim() || null,
+            howToAssess: inputs.howToAssess.value.trim() || null,
+            evidenceSystem: inputs.evidenceSystem.value.trim() || null,
+            satisfactoryDescriptor: inputs.satisfactoryDescriptor.value.trim() || null,
+            weight: Number(weight.value),
+          },
+        });
+        closeModal();
+        toast('Standard saved', 'ok');
+        loadStandards();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    actions.append(save);
+    body.append(actions);
+  }
+
+  openModal(standard.title, body);
+}
+
+async function newStandard() {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const domainWrap = document.createElement('label');
+  domainWrap.append(text('span', 'Technology domain'));
+  const domain = document.createElement('select');
+  for (const d of state.standards.domains) {
+    const option = document.createElement('option');
+    option.value = d.id;
+    option.textContent = d.name;
+    domain.append(option);
+  }
+  domainWrap.append(domain);
+
+  const titleWrap = document.createElement('label');
+  titleWrap.append(text('span', 'Title'));
+  const title = document.createElement('input');
+  titleWrap.append(title);
+
+  const whyWrap = document.createElement('label');
+  whyWrap.append(text('span', 'Why we hold it, in our words'));
+  const why = document.createElement('textarea');
+  why.rows = 3;
+  whyWrap.append(why);
+
+  const howWrap = document.createElement('label');
+  howWrap.append(text('span', 'How to assess it, and which system to look in'));
+  const how = document.createElement('textarea');
+  how.rows = 3;
+  howWrap.append(how);
+
+  const evidenceWrap = document.createElement('label');
+  evidenceWrap.append(text('span', 'Where the evidence lives'));
+  const evidence = document.createElement('input');
+  evidenceWrap.append(evidence);
+
+  const weightWrap = document.createElement('label');
+  weightWrap.append(text('span', 'Weight, 1 to 5'));
+  const weight = document.createElement('input');
+  weight.type = 'number';
+  weight.min = '1';
+  weight.max = '5';
+  weight.value = '3';
+  weightWrap.append(weight);
+
+  body.append(domainWrap, titleWrap, whyWrap, howWrap, evidenceWrap, weightWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add the standard');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!title.value.trim()) return toast('A standard needs a title', 'bad');
+    const key = title.value.trim().toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+    try {
+      await api('/api/standards', {
+        method: 'POST',
+        body: {
+          domainId: domain.value,
+          key: `${key}-${Date.now().toString(36).slice(-4)}`,
+          title: title.value.trim(),
+          why: why.value.trim() || null,
+          howToAssess: how.value.trim() || null,
+          evidenceSystem: evidence.value.trim() || null,
+          weight: Number(weight.value),
+        },
+      });
+      closeModal();
+      toast('Standard added', 'ok');
+      loadStandards();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('New standard', body);
+}
+
+// --- one client's alignment -------------------------------------------------
+
+async function openClientAlignment(clientId) {
+  state.standards.clientId = clientId || null;
+  const holder = $('client-alignment');
+  holder.replaceChildren();
+  $('assessment-new').hidden = !clientId;
+  if (!clientId) return;
+
+  let alignment;
+  let heldTo;
+  let assessments;
+  try {
+    [alignment, heldTo, assessments] = await Promise.all([
+      api(`/api/assessments/clients/${clientId}/alignment`),
+      api(`/api/assessments/clients/${clientId}/standards`),
+      api(`/api/assessments?clientId=${clientId}`),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  state.standards.alignment = alignment;
+
+  // The headline: never a score without its coverage.
+  const card = document.createElement('div');
+  card.className = 'card';
+  const pair = document.createElement('div');
+  pair.className = 'score-pair';
+
+  if (alignment.assessed) {
+    pair.append(scoreBlock(alignment.score.score, 'aligned',
+      `of ${alignment.score.scored} standards assessed`));
+    pair.append(scoreBlock(alignment.score.coverage, 'assessed',
+      `${alignment.score.notAssessed} never looked at`));
+    const bars = document.createElement('div');
+    bars.append(bandBar(alignment.score.bands));
+    bars.append(text('div',
+      `${alignment.score.bands.satisfactory} satisfactory, ${alignment.score.bands.needs_attention} need attention, ${alignment.score.bands.at_risk} at risk`,
+      'score-label'));
+    pair.append(bars);
+  } else {
+    pair.append(scoreBlock(null, 'never assessed',
+      'Not a score of zero. Nobody has looked yet.'));
+  }
+  card.append(pair);
+
+  if (alignment.assessed) {
+    card.append(text('p',
+      `From ${alignment.assessment.title}, ${alignment.assessment.status === 'published' ? 'published' : 'still a draft'}, assessed ${alignment.assessment.assessedOn}.`,
+      'muted'));
+    for (const domain of alignment.score.domains) {
+      const row = document.createElement('div');
+      row.className = 'domain-row';
+      const left = document.createElement('div');
+      left.append(text('span', domain.domainName));
+      if (domain.notAssessed) {
+        left.append(text('span', ` ${domain.notAssessed} not assessed`, 'unassessed'));
+      }
+      row.append(left, bandBar(domain.bands));
+      row.append(text('span', domain.score === null ? 'no score' : `${domain.score}%`, 'n'));
+      card.append(row);
+    }
+  }
+  holder.append(card);
+
+  // What they are short on, worst first.
+  if (alignment.gaps.length) {
+    const gapsCard = document.createElement('div');
+    gapsCard.className = 'card';
+    gapsCard.append(text('h2', 'Out of alignment, worst first'));
+    gapsCard.append(text('p',
+      'The gap is the weight multiplied by how far short the rating fell, so a heavy standard at risk outranks a light one.',
+      'muted'));
+    for (const gap of alignment.gaps.slice(0, 15)) {
+      const row = document.createElement('div');
+      row.className = 'standard';
+      const head = document.createElement('div');
+      head.className = 'standard-head';
+      head.append(text('span', gap.titleAtTime, 'standard-title'));
+      head.append(text('span', RATING_LABEL[gap.rating], `chip ${RATING_KIND[gap.rating]}`));
+      head.append(text('span', `gap ${gap.gap}`, 'weight'));
+      row.append(head);
+      if (gap.comment) row.append(text('div', gap.comment, 'standard-why'));
+      const raise = text('button', gap.initiativeCount ? 'Initiative raised' : 'Raise an initiative');
+      raise.type = 'button';
+      raise.className = 'small';
+      raise.disabled = Boolean(gap.initiativeCount);
+      raise.addEventListener('click', () => raiseInitiative(gap, clientId));
+      row.append(raise);
+      gapsCard.append(row);
+    }
+    holder.append(gapsCard);
+  }
+
+  // Exceptions, visible with their reason. Hiding them is how a gap becomes
+  // paperwork nobody can explain later.
+  const exceptions = heldTo.standards.filter((s) => s.origin !== 'standard');
+  const excCard = document.createElement('div');
+  excCard.className = 'card';
+  excCard.append(text('h2', 'What this client does differently'));
+  if (!exceptions.length) {
+    excCard.append(text('p',
+      'Nothing. This client is held to the Lindentech standard exactly, and stores no exceptions at all.',
+      'muted'));
+  } else {
+    for (const entry of exceptions) {
+      excCard.append(standardCard(entry, {
+        origin: entry.origin,
+        exception: { action: entry.origin === 'excluded' ? 'exclude' : 'override', reason: entry.reason, remediation: entry.remediation },
+      }));
+    }
+  }
+  const add = text('button', 'Record an exception');
+  add.type = 'button';
+  add.className = 'small';
+  add.addEventListener('click', () => recordException(clientId, heldTo.standards));
+  excCard.append(add);
+  holder.append(excCard);
+
+  // Past assessments.
+  if (assessments.assessments.length) {
+    const listCard = document.createElement('div');
+    listCard.className = 'card flush';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Assessment', 'Date', 'Status', 'Assessed', 'Score']) hr.append(text('th', h));
+    thead.append(hr);
+    const tbody = document.createElement('tbody');
+    for (const a of assessments.assessments) {
+      const tr = document.createElement('tr');
+      const link = text('button', a.title);
+      link.type = 'button';
+      link.className = 'link';
+      link.addEventListener('click', () => openAssessment(a.id));
+      const td = document.createElement('td');
+      td.append(link);
+      tr.append(td);
+      tr.append(text('td', a.assessedOn));
+      const status = document.createElement('td');
+      status.append(text('span', a.status, `chip ${a.status === 'published' ? 'ok' : 'warn'}`));
+      tr.append(status);
+      tr.append(text('td', `${a.ratedCount} of ${a.itemCount}`));
+      tr.append(text('td', a.alignmentScore === null ? 'not published' : `${a.alignmentScore}%`));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    listCard.append(table);
+    holder.append(listCard);
+  }
+}
+
+async function recordException(clientId, standards) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const pick = document.createElement('label');
+  pick.append(text('span', 'Standard'));
+  const select = document.createElement('select');
+  for (const s of standards) {
+    const option = document.createElement('option');
+    option.value = s.standardId;
+    option.textContent = s.title;
+    select.append(option);
+  }
+  pick.append(select);
+
+  const actionWrap = document.createElement('label');
+  actionWrap.append(text('span', 'What applies here'));
+  const action = document.createElement('select');
+  for (const [value, label] of [
+    ['exclude', 'They are not held to this at all'],
+    ['override', 'They are held to it, differently'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    action.append(option);
+  }
+  actionWrap.append(action);
+
+  const reasonWrap = document.createElement('label');
+  reasonWrap.append(text('span', 'Why. Required, because an exception nobody can explain later is a gap with paperwork'));
+  const reason = document.createElement('textarea');
+  reason.rows = 3;
+  reasonWrap.append(reason);
+
+  const planWrap = document.createElement('label');
+  planWrap.append(text('span', 'Remediation plan, if there is one'));
+  const plan = document.createElement('textarea');
+  plan.rows = 2;
+  plan.placeholder = 'Leave blank if nobody has decided yet. Blank is a real answer.';
+  planWrap.append(plan);
+
+  body.append(pick, actionWrap, reasonWrap, planWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Record it');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!reason.value.trim()) return toast('An exception needs a reason', 'bad');
+    try {
+      await api(`/api/assessments/clients/${clientId}/standards/${select.value}`, {
+        method: 'PUT',
+        body: {
+          action: action.value,
+          reason: reason.value.trim(),
+          remediation: plan.value.trim() || null,
+        },
+      });
+      closeModal();
+      toast('Exception recorded', 'ok');
+      openClientAlignment(clientId);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('Record an exception', body);
+}
+
+async function startAssessment() {
+  const clientId = state.standards.clientId;
+  if (!clientId) return;
+  const title = `IT Maturity Assessment, ${new Date().toLocaleDateString('en-AU', { month: 'long', year: 'numeric' })}`;
+  try {
+    const result = await api('/api/assessments', {
+      method: 'POST',
+      body: { clientId, title },
+    });
+    toast(`${result.items} standards to assess${result.suggested ? `, ${result.suggested} suggested from their plan` : ''}`, 'ok');
+    openAssessment(result.assessment.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function openAssessment(id) {
+  let result;
+  try {
+    result = await api(`/api/assessments/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const { assessment, items, score } = result;
+  const body = document.createElement('div');
+
+  const pair = document.createElement('div');
+  pair.className = 'score-pair';
+  pair.append(scoreBlock(score.score, 'aligned', `${score.scored} of ${score.applicable} assessed`));
+  pair.append(scoreBlock(score.coverage, 'assessed',
+    score.notAssessed ? `${score.notAssessed} never looked at` : 'nothing left unexamined'));
+  if (score.notApplicable) {
+    pair.append(scoreBlock(score.notApplicable, 'not applicable',
+      'left out of the sum, not counted as a failure'));
+  }
+  body.append(pair);
+
+  if (score.meanOfDomains !== null && score.score !== null && score.meanOfDomains !== score.score) {
+    const note = document.createElement('div');
+    note.className = 'notice warn';
+    note.append(text('strong', `Averaging the domains would say ${score.meanOfDomains}%. `));
+    note.append(document.createTextNode(
+      `Weighted across the items it is ${score.score}%. The second is the one that does not let a domain assessed on two items swing the headline.`));
+    body.append(note);
+  }
+
+  let currentDomain = null;
+  for (const item of items) {
+    if (item.domainName !== currentDomain) {
+      currentDomain = item.domainName;
+      body.append(text('h3', currentDomain, 'sub'));
+    }
+    body.append(assessmentItemCard(item, id));
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  if (assessment.status !== 'published') {
+    const publish = text('button', 'Publish');
+    publish.type = 'button';
+    publish.className = 'primary';
+    publish.addEventListener('click', async () => {
+      try {
+        const published = await api(`/api/assessments/${id}/publish`, {
+          method: 'POST',
+          body: { version: assessment.version },
+        });
+        closeModal();
+        toast(`Published at ${published.score.score}% aligned on ${published.score.coverage}% assessed`, 'ok');
+        if (state.standards.clientId) openClientAlignment(state.standards.clientId);
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    actions.append(publish);
+  }
+  body.append(actions);
+
+  openModal(`${assessment.clientName}: ${assessment.title}`, body);
+}
+
+function assessmentItemCard(item, assessmentId) {
+  const card = document.createElement('div');
+  card.className = 'standard';
+  if (item.rating === 'at_risk') card.classList.add('is-excluded');
+  else if (item.rating === 'needs_attention') card.classList.add('is-overridden');
+
+  const head = document.createElement('div');
+  head.className = 'standard-head';
+  head.append(text('span', item.titleAtTime, 'standard-title'));
+  head.append(text('span', `weight ${item.weightAtTime}`, 'weight'));
+  if (item.rating) {
+    head.append(text('span', RATING_LABEL[item.rating], `chip ${RATING_KIND[item.rating]}`));
+  } else {
+    head.append(text('span', 'Not assessed', 'chip'));
+  }
+  card.append(head);
+
+  if (item.whyAtTime) card.append(text('div', item.whyAtTime, 'standard-why'));
+  if (item.howToAssessAtTime) {
+    card.append(text('div', `How to assess: ${item.howToAssessAtTime}`, 'standard-meta'));
+  }
+  if (item.evidenceSystem) {
+    card.append(text('div', `Evidence: ${item.evidenceSystem}`, 'standard-meta'));
+  }
+
+  // A suggestion from a plan or a connector is shown as a suggestion. It
+  // never sets the rating.
+  if (item.suggestedRating && !item.rating) {
+    const hint = document.createElement('div');
+    hint.className = 'notice';
+    hint.append(text('strong', `Suggested ${RATING_LABEL[item.suggestedRating]}. `));
+    hint.append(document.createTextNode(item.suggestedReason ?? ''));
+    card.append(hint);
+  }
+
+  const buttons = document.createElement('div');
+  buttons.className = 'head-actions';
+  for (const rating of ['satisfactory', 'needs_attention', 'at_risk', 'not_applicable']) {
+    const button = text('button', RATING_LABEL[rating]);
+    button.type = 'button';
+    button.className = item.rating === rating ? 'small primary' : 'small';
+    button.addEventListener('click', async () => {
+      const comment = window.prompt(
+        `${RATING_LABEL[rating]}. A note on why, which is what makes the report worth reading:`,
+        item.comment ?? '',
+      );
+      if (comment === null) return;
+      try {
+        await api(`/api/assessments/items/${item.id}`, {
+          method: 'PATCH',
+          body: {
+            version: item.version,
+            rating,
+            comment: comment.trim() || null,
+            confirmingSuggestion: Boolean(item.suggestedRating && item.suggestedRating === rating),
+          },
+        });
+        toast('Recorded', 'ok');
+        openAssessment(assessmentId);
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    buttons.append(button);
+  }
+  card.append(buttons);
+
+  if (item.comment) card.append(text('div', item.comment, 'exception'));
+  if (item.ratedByName) {
+    card.append(text('div', `${item.ratedByName}, ${when(item.ratedAt)}`, 'standard-meta'));
+  }
+  return card;
+}
+
+async function raiseInitiative(gap, clientId) {
+  const recommendation = window.prompt(
+    'What do we propose doing about it? This is what gets quoted.', '');
+  if (recommendation === null) return;
+  const hours = window.prompt('Rough hours, if you know. Leave blank if not.', '');
+  try {
+    await api(`/api/assessments/items/${gap.id}/initiative`, {
+      method: 'POST',
+      body: {
+        recommendation: recommendation.trim() || null,
+        estimatedHours: hours && hours.trim() ? Number(hours) : null,
+      },
+    });
+    toast('Initiative raised', 'ok');
+    openClientAlignment(clientId);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function loadInitiatives() {
+  let result;
+  try {
+    result = await api('/api/assessments/initiatives/all');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  const body = $('initiatives-rows');
+  body.replaceChildren();
+  if (!result.initiatives.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 6;
+    td.className = 'muted';
+    td.textContent = 'No initiatives yet. They are raised from a finding in an assessment, so they carry the finding with them.';
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+  for (const initiative of result.initiatives) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', initiative.clientName));
+    const title = document.createElement('td');
+    title.append(text('strong', initiative.title));
+    if (initiative.summary) title.append(text('div', initiative.summary, 'muted'));
+    if (initiative.recommendation) title.append(text('div', initiative.recommendation, 'muted'));
+    tr.append(title);
+    tr.append(text('td', initiative.domainName ?? ''));
+    tr.append(text('td', String(initiative.priority)));
+    const status = document.createElement('td');
+    status.append(text('span', initiative.status, 'chip'));
+    tr.append(status);
+    tr.append(text('td', initiative.estimatedHours ?? ''));
+    body.append(tr);
+  }
+}
+
+// --- plans ------------------------------------------------------------------
+
+async function loadPlans() {
+  if (!state.plans.wired) {
+    tabsFor('plans-tabs', (tab) => {
+      state.plans.tab = tab;
+      $('plans-matrix').hidden = tab !== 'matrix';
+      $('plans-client').hidden = tab !== 'client';
+      if (tab === 'client') fillClientPicker('plans-client-picker', openClientPlan);
+    });
+    $('plan-new').addEventListener('click', newPlan);
+    $('feature-new').addEventListener('click', newFeature);
+    state.plans.wired = true;
+  }
+
+  let matrix;
+  try {
+    matrix = await api('/api/plans/matrix');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+  state.plans.matrix = matrix;
+
+  $('plans-counts').replaceChildren(
+    stat(matrix.plans.length, 'plans'),
+    stat(matrix.featureCount, 'inclusions'),
+    stat(matrix.summary.yes, 'included', 'ok'),
+    stat(matrix.undecided, 'cells nobody has decided', matrix.undecided ? 'warn' : ''),
+  );
+
+  const holder = $('matrix-holder');
+  holder.replaceChildren();
+
+  if (!matrix.plans.length || !matrix.featureCount) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    emptyState(empty, 'The grid is empty',
+      'Add your plans, then add what each one includes. Link an inclusion to a standard and an assessment can suggest from it.');
+    holder.append(empty);
+    return;
+  }
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  table.className = 'matrix';
+
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  hr.append(text('th', 'Inclusion'));
+  for (const plan of matrix.plans) hr.append(text('th', plan.name));
+  thead.append(hr);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const group of matrix.groups) {
+    const band = document.createElement('tr');
+    band.className = 'band';
+    const bandCell = text('th', group.name);
+    bandCell.colSpan = matrix.plans.length + 1;
+    band.append(bandCell);
+    tbody.append(band);
+
+    for (const row of group.rows) {
+      const tr = document.createElement('tr');
+      const label = document.createElement('th');
+      label.append(text('strong', row.name));
+      if (row.description) label.append(text('div', row.description, 'muted'));
+      if (row.standardId) label.append(text('div', 'Assessed against a standard', 'muted'));
+      tr.append(label);
+
+      for (const cell of row.cells) {
+        const td = document.createElement('td');
+        td.className = 'cell';
+        if (!cell.decided) {
+          td.append(text('span', 'undecided', 'mark undecided'));
+        } else {
+          td.append(text('span', INCLUSION_MARK[cell.included], `mark ${cell.included}`));
+          if (cell.detail) td.append(text('span', cell.detail, 'detail'));
+        }
+        if (state.user?.role === 'admin') {
+          td.classList.add('clickable');
+          td.addEventListener('click', () => editCell(cell.planId, row, cell));
+        }
+        tr.append(td);
+      }
+      tbody.append(tr);
+    }
+  }
+  table.append(tbody);
+  card.append(table);
+  holder.append(card);
+}
+
+async function editCell(planId, row, cell) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Does this plan include it'));
+  const select = document.createElement('select');
+  for (const [value, label] of [
+    ['', 'Nobody has decided yet'],
+    ['yes', 'Yes, included'],
+    ['no', 'No, not included'],
+    ['optional', 'Optional'],
+    ['addon', 'Available as an add-on'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if (value === (cell.included ?? '')) option.selected = true;
+    select.append(option);
+  }
+  wrap.append(select);
+
+  const detailWrap = document.createElement('label');
+  detailWrap.append(text('span', 'Detail, where a tick is not specific enough'));
+  const detail = document.createElement('input');
+  detail.value = cell.detail ?? '';
+  detail.placeholder = 'Business Premium, up to 10 devices, quarterly';
+  detailWrap.append(detail);
+
+  body.append(wrap, detailWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/plans/${planId}/features/${row.featureId}`, {
+        method: 'PUT',
+        body: { included: select.value || null, detail: detail.value.trim() || null },
+      });
+      closeModal();
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(row.name, body);
+}
+
+async function newPlan() {
+  const body = document.createElement('div');
+  body.className = 'form';
+  const fields = {};
+  for (const [key, label, placeholder] of [
+    ['name', 'Plan name', 'Cyber First'],
+    ['summary', 'What it is', ''],
+    ['audience', 'Who it is for, in a sentence a technician can repeat', ''],
+  ]) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const input = document.createElement('input');
+    input.placeholder = placeholder;
+    wrap.append(input);
+    body.append(wrap);
+    fields[key] = input;
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add the plan');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!fields.name.value.trim()) return toast('A plan needs a name', 'bad');
+    try {
+      await api('/api/plans', {
+        method: 'POST',
+        body: {
+          key: fields.name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          name: fields.name.value.trim(),
+          summary: fields.summary.value.trim() || null,
+          audience: fields.audience.value.trim() || null,
+          position: (state.plans.matrix?.plans.length ?? 0) * 10 + 10,
+        },
+      });
+      closeModal();
+      toast('Plan added', 'ok');
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal('New plan', body);
+}
+
+async function newFeature() {
+  let groups;
+  try {
+    groups = await api('/api/plans/groups');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'What they get'));
+  const name = document.createElement('input');
+  name.placeholder = 'MFA enforced for every user';
+  nameWrap.append(name);
+
+  const descWrap = document.createElement('label');
+  descWrap.append(text('span', 'Detail'));
+  const description = document.createElement('input');
+  descWrap.append(description);
+
+  const groupWrap = document.createElement('label');
+  groupWrap.append(text('span', 'Band it sits in'));
+  const group = document.createElement('select');
+  const none = text('option', 'Ungrouped');
+  none.value = '';
+  group.append(none);
+  for (const g of groups.groups) {
+    const option = document.createElement('option');
+    option.value = g.id;
+    option.textContent = g.name;
+    group.append(option);
+  }
+  const newGroup = document.createElement('input');
+  newGroup.placeholder = 'Or type a new band name';
+  groupWrap.append(group, newGroup);
+
+  const standardWrap = document.createElement('label');
+  standardWrap.append(text('span',
+    'The standard this is evidence for. Links the plan to the assessment, so a client on this plan gets a suggestion rather than a blank'));
+  const standard = document.createElement('select');
+  const noStandard = text('option', 'Not evidence for a standard');
+  noStandard.value = '';
+  standard.append(noStandard);
+  for (const s of state.standards.list ?? []) {
+    const option = document.createElement('option');
+    option.value = s.id;
+    option.textContent = `${s.domainName}: ${s.title}`;
+    standard.append(option);
+  }
+  standardWrap.append(standard);
+
+  body.append(nameWrap, descWrap, groupWrap, standardWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add the inclusion');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!name.value.trim()) return toast('An inclusion needs a name', 'bad');
+    try {
+      let groupId = group.value || null;
+      if (newGroup.value.trim()) {
+        const created = await api('/api/plans/groups', {
+          method: 'POST',
+          body: { name: newGroup.value.trim(), position: (groups.groups.length + 1) * 10 },
+        });
+        groupId = created.group.id;
+      }
+      await api('/api/plans/features', {
+        method: 'POST',
+        body: {
+          key: `${name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`,
+          name: name.value.trim(),
+          description: description.value.trim() || null,
+          groupId,
+          standardId: standard.value || null,
+        },
+      });
+      closeModal();
+      toast('Inclusion added', 'ok');
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('New inclusion', body);
+}
+
+async function openClientPlan(clientId) {
+  state.plans.clientId = clientId || null;
+  const holder = $('client-plan');
+  holder.replaceChildren();
+  if (!clientId) return;
+
+  let result;
+  try {
+    result = await api(`/api/plans/clients/${clientId}/plan`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const head = document.createElement('div');
+  head.className = 'card';
+  if (!result.onPlan) {
+    head.append(text('h2', 'Not on a plan'));
+    head.append(text('p',
+      'Nobody has recorded a plan for this client, so nothing below is decided. That is not the same as them getting nothing.',
+      'muted'));
+  } else {
+    head.append(text('h2', 'On these plans'));
+    for (const plan of result.plans.filter((p) => !p.endedOn)) {
+      head.append(text('span', plan.planName, 'chip ok'));
+    }
+    const counts = document.createElement('div');
+    counts.className = 'stat-row';
+    counts.append(
+      stat(result.counts.included, 'included', 'ok'),
+      stat(result.counts.optional + result.counts.addon, 'optional or add-on', 'warn'),
+      stat(result.counts.excluded, 'not included'),
+      stat(result.counts.undecided, 'undecided', result.counts.undecided ? 'warn' : ''),
+    );
+    head.append(counts);
+  }
+
+  const add = text('button', 'Put them on a plan');
+  add.type = 'button';
+  add.className = 'small';
+  add.addEventListener('click', () => addClientPlan(clientId));
+  head.append(add);
+  holder.append(head);
+
+  if (result.onPlan) {
+    const card = document.createElement('div');
+    card.className = 'card flush';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['What they get', 'Included', 'Detail', 'From']) hr.append(text('th', h));
+    thead.append(hr);
+    const tbody = document.createElement('tbody');
+    for (const feature of result.features) {
+      const tr = document.createElement('tr');
+      tr.append(text('td', feature.name));
+      const mark = document.createElement('td');
+      if (!feature.decided) mark.append(text('span', 'undecided', 'mark undecided'));
+      else mark.append(text('span', INCLUSION_MARK[feature.included],
+        `chip ${feature.included === 'yes' ? 'ok' : (feature.included === 'no' ? 'bad' : 'warn')}`));
+      tr.append(mark);
+      tr.append(text('td', feature.detail ?? ''));
+      tr.append(text('td', feature.fromPlanName ?? ''));
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    card.append(table);
+    holder.append(card);
+  }
+}
+
+async function addClientPlan(clientId) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Plan'));
+  const select = document.createElement('select');
+  for (const plan of state.plans.matrix?.plans ?? []) {
+    const option = document.createElement('option');
+    option.value = plan.id;
+    option.textContent = plan.name;
+    select.append(option);
+  }
+  wrap.append(select);
+  body.append(wrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Put them on it');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/plans/clients/${clientId}/plan`, {
+        method: 'POST',
+        body: { planId: select.value },
+      });
+      closeModal();
+      toast('Plan recorded', 'ok');
+      openClientPlan(clientId);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal('Put a client on a plan', body);
+}
+
+// --- onboarding -------------------------------------------------------------
+
+async function loadOnboarding() {
+  if (!state.onboarding.wired) {
+    $('onboarding-new-template').addEventListener('click', newOnboardingTemplate);
+    $('onboarding-start').addEventListener('click', startOnboarding);
+    state.onboarding.wired = true;
+  }
+
+  let runs;
+  let templates;
+  try {
+    [runs, templates] = await Promise.all([
+      api('/api/onboarding/runs'),
+      api('/api/onboarding/templates'),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  state.onboarding.runs = runs.runs;
+  state.onboarding.templates = templates.templates;
+
+  const runHolder = $('onboarding-runs');
+  runHolder.replaceChildren();
+  if (!runs.runs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    emptyState(empty, 'Nobody is being onboarded',
+      'Start one from a template and every step is snapshotted, so a later template edit cannot change what somebody already signed off.');
+    runHolder.append(empty);
+  } else {
+    for (const run of runs.runs) {
+      const card = document.createElement('div');
+      card.className = 'run-card';
+      const head = document.createElement('div');
+      head.className = 'run-head';
+      head.append(text('b', run.clientName));
+      head.append(text('span', run.status.replace('_', ' '),
+        `chip ${run.status === 'complete' ? 'ok' : 'warn'}`));
+      card.append(head);
+      card.append(text('div', run.name, 'muted'));
+      card.append(text('div',
+        `${run.settledCount} of ${run.stepCount} settled${run.ownerName ? `, owned by ${run.ownerName}` : ', nobody owns it'}`,
+        'standard-meta'));
+      card.addEventListener('click', () => openOnboarding(run.id));
+      runHolder.append(card);
+    }
+  }
+
+  const templateHolder = $('onboarding-templates');
+  templateHolder.replaceChildren();
+  if (!templates.templates.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    emptyState(empty, 'No onboarding template yet',
+      'Write the standard onboarding once: the steps, the stages, and whose job each one is.');
+    templateHolder.append(empty);
+  } else {
+    for (const template of templates.templates) {
+      const card = document.createElement('div');
+      card.className = 'run-card';
+      const head = document.createElement('div');
+      head.className = 'run-head';
+      head.append(text('b', template.name));
+      head.append(text('span', `${template.stepCount} steps`, 'chip'));
+      if (!template.publishedAt) head.append(text('span', 'draft', 'chip warn'));
+      card.append(head);
+      if (template.summary) card.append(text('div', template.summary, 'muted'));
+      card.append(text('div', `${template.runCount} onboardings run from it`, 'standard-meta'));
+      card.addEventListener('click', () => openOnboardingTemplate(template.id));
+      templateHolder.append(card);
+    }
+  }
+}
+
+async function newOnboardingTemplate() {
+  const name = window.prompt('Name for the onboarding template', 'Standard client onboarding');
+  if (!name) return;
+  try {
+    const result = await api('/api/onboarding/templates', {
+      method: 'POST',
+      body: { key: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name },
+    });
+    toast('Template created', 'ok');
+    openOnboardingTemplate(result.template.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function openOnboardingTemplate(id) {
+  let result;
+  let roles;
+  try {
+    [result, roles] = await Promise.all([
+      api(`/api/onboarding/templates/${id}`),
+      api('/api/onboarding/roles'),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  if (!result.steps.length) {
+    body.append(text('p', 'No steps yet. A template with no steps cannot start an onboarding.', 'muted'));
+  }
+
+  let stage = null;
+  for (const step of result.steps) {
+    if (step.stage !== stage) {
+      stage = step.stage;
+      body.append(text('h3', stage, 'sub'));
+    }
+    const card = document.createElement('div');
+    card.className = 'step is-standard';
+    const head = document.createElement('div');
+    head.className = 'step-head';
+    head.append(text('span', step.title, 'step-title'));
+    if (!step.required) head.append(text('span', 'optional', 'chip'));
+    head.append(text('span', step.roleName ?? 'nobody assigned',
+      `chip ${step.roleName ? '' : 'warn'}`.trim()));
+    card.append(head);
+    if (step.detail) card.append(text('div', step.detail, 'standard-why'));
+    if (step.processName) card.append(text('div', `Process: ${step.processName}`, 'standard-meta'));
+    if (step.standardTitle) card.append(text('div', `Standard: ${step.standardTitle}`, 'standard-meta'));
+    body.append(card);
+  }
+
+  if (state.user?.role === 'admin') {
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const add = text('button', 'Add a step');
+    add.type = 'button';
+    add.className = 'primary';
+    add.addEventListener('click', () => addOnboardingStep(id, roles.roles));
+    actions.append(add);
+    body.append(actions);
+  }
+
+  openModal(result.template.name, body);
+}
+
+async function addOnboardingStep(templateId, roles) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const titleWrap = document.createElement('label');
+  titleWrap.append(text('span', 'What has to happen'));
+  const title = document.createElement('input');
+  titleWrap.append(title);
+
+  const detailWrap = document.createElement('label');
+  detailWrap.append(text('span', 'Detail'));
+  const detail = document.createElement('textarea');
+  detail.rows = 2;
+  detailWrap.append(detail);
+
+  const stageWrap = document.createElement('label');
+  stageWrap.append(text('span', 'Stage'));
+  const stageInput = document.createElement('input');
+  stageInput.value = 'Commercial';
+  stageInput.placeholder = 'Commercial, Technical, Handover';
+  stageWrap.append(stageInput);
+
+  const roleWrap = document.createElement('label');
+  roleWrap.append(text('span', 'Whose job. A step with no role is a step nobody does'));
+  const role = document.createElement('select');
+  for (const r of roles) {
+    const option = document.createElement('option');
+    option.value = r.id;
+    option.textContent = r.name;
+    role.append(option);
+  }
+  roleWrap.append(role);
+
+  const requiredWrap = document.createElement('label');
+  requiredWrap.className = 'checkbox';
+  const required = document.createElement('input');
+  required.type = 'checkbox';
+  required.checked = true;
+  requiredWrap.append(required, text('span', 'Required. The onboarding is not complete without it'));
+
+  body.append(titleWrap, detailWrap, stageWrap, roleWrap, requiredWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add it');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!title.value.trim()) return toast('A step needs a title', 'bad');
+    try {
+      await api(`/api/onboarding/templates/${templateId}/steps`, {
+        method: 'POST',
+        body: {
+          title: title.value.trim(),
+          detail: detail.value.trim() || null,
+          stage: stageInput.value.trim() || 'general',
+          roleId: role.value,
+          required: required.checked,
+        },
+      });
+      closeModal();
+      openOnboardingTemplate(templateId);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('Add an onboarding step', body);
+}
+
+async function startOnboarding() {
+  if (!state.onboarding.templates.length) {
+    return toast('Write an onboarding template first', 'bad');
+  }
+
+  const clients = await clientOptions();
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const clientWrap = document.createElement('label');
+  clientWrap.append(text('span', 'Client'));
+  const client = document.createElement('select');
+  for (const c of clients) {
+    const option = document.createElement('option');
+    option.value = c.id;
+    option.textContent = c.name;
+    client.append(option);
+  }
+  clientWrap.append(client);
+
+  const templateWrap = document.createElement('label');
+  templateWrap.append(text('span', 'Template'));
+  const template = document.createElement('select');
+  for (const t of state.onboarding.templates) {
+    const option = document.createElement('option');
+    option.value = t.id;
+    option.textContent = `${t.name} (${t.stepCount} steps)`;
+    template.append(option);
+  }
+  templateWrap.append(template);
+
+  body.append(clientWrap, templateWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Start the onboarding');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    const clientName = client.options[client.selectedIndex].textContent;
+    try {
+      const result = await api('/api/onboarding/runs', {
+        method: 'POST',
+        body: {
+          clientId: client.value,
+          templateId: template.value,
+          name: `${clientName} onboarding`,
+        },
+      });
+      closeModal();
+      toast(`${result.steps} steps snapshotted`, 'ok');
+      loadOnboarding();
+      openOnboarding(result.onboarding.id);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('Onboard a client', body);
+}
+
+async function openOnboarding(id) {
+  let result;
+  try {
+    result = await api(`/api/onboarding/runs/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const { onboarding, report } = result;
+  const body = document.createElement('div');
+
+  const pair = document.createElement('div');
+  pair.className = 'score-pair';
+  pair.append(scoreBlock(report.progress.percent, 'settled',
+    `${report.progress.done} done, ${report.progress.skipped} skipped`));
+  const outstanding = document.createElement('div');
+  outstanding.append(text('div',
+    report.progress.requiredOutstanding === 0 ? 'Nothing required outstanding' : `${report.progress.requiredOutstanding} required steps left`,
+    'score-big none'));
+  outstanding.append(text('div', 'required outstanding', 'score-label'));
+  pair.append(outstanding);
+  body.append(pair);
+
+  if (report.progress.unassigned) {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.textContent = `${report.progress.unassigned} steps have nobody against them. Those are the ones that do not happen.`;
+    body.append(warn);
+  }
+
+  if (report.blocked.length) {
+    const box = document.createElement('div');
+    box.className = 'notice warn';
+    box.append(text('strong', 'Blocked: '));
+    box.append(document.createTextNode(report.blocked.map((b) => `${b.title} (${b.note})`).join('; ')));
+    body.append(box);
+  }
+
+  for (const bucket of report.roles) {
+    const block = document.createElement('div');
+    block.className = 'role-block';
+    const head = document.createElement('div');
+    head.className = 'role-head';
+    head.append(text('b', bucket.name));
+    head.append(text('span', `${bucket.outstanding} of ${bucket.total} outstanding`,
+      `chip ${bucket.outstanding ? 'warn' : 'ok'}`));
+    block.append(head);
+
+    for (const step of bucket.steps) {
+      block.append(onboardingStepCard(step, id));
+    }
+    body.append(block);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  if (onboarding.status === 'in_progress') {
+    const finish = text('button', 'Mark the onboarding finished');
+    finish.type = 'button';
+    finish.className = 'primary';
+    finish.addEventListener('click', async () => {
+      try {
+        await api(`/api/onboarding/runs/${id}/finish`, {
+          method: 'POST',
+          body: { version: onboarding.version, status: 'complete' },
+        });
+        closeModal();
+        toast('Onboarding complete', 'ok');
+        loadOnboarding();
+      } catch (err) {
+        if (err.status === 409 && window.confirm(`${err.message}. Finish it anyway?`)) {
+          try {
+            await api(`/api/onboarding/runs/${id}/finish`, {
+              method: 'POST',
+              body: { version: onboarding.version, status: 'complete', anyway: true },
+            });
+            closeModal();
+            toast('Onboarding closed with exceptions', 'warn');
+            loadOnboarding();
+          } catch (inner) {
+            toast(inner.message, 'bad');
+          }
+          return;
+        }
+        toast(err.message, 'bad');
+      }
+    });
+    actions.append(finish);
+  }
+  body.append(actions);
+
+  openModal(`${onboarding.clientName}: ${onboarding.name}`, body);
+}
+
+function onboardingStepCard(step, runId) {
+  const card = document.createElement('div');
+  card.className = `step is-${step.state === 'pending' ? 'standard' : step.state}`;
+
+  const head = document.createElement('div');
+  head.className = 'step-head';
+  head.append(text('span', step.title, 'step-title'));
+  head.append(text('span', step.stage, 'chip'));
+  if (!step.required) head.append(text('span', 'optional', 'chip'));
+  card.append(head);
+
+  if (step.detail) card.append(text('div', step.detail, 'standard-why'));
+  if (step.processName) card.append(text('div', `Process: ${step.processName}`, 'standard-meta'));
+  if (step.standardTitle) card.append(text('div', `Standard: ${step.standardTitle}`, 'standard-meta'));
+  if (step.note) card.append(text('div', step.note, 'exception'));
+  if (step.settledByName) {
+    card.append(text('div', `${step.settledByName}, ${when(step.settledAt)}`, 'standard-meta'));
+  }
+
+  const buttons = document.createElement('div');
+  buttons.className = 'head-actions';
+  for (const [next, label] of [['done', 'Done'], ['skipped', 'Skip'], ['blocked', 'Blocked'], ['pending', 'Reopen']]) {
+    if (step.state === next) continue;
+    const button = text('button', label);
+    button.type = 'button';
+    button.className = 'small';
+    button.addEventListener('click', async () => {
+      let note = step.note ?? null;
+      if (next === 'skipped' || next === 'blocked') {
+        note = window.prompt(`Why is it ${next}? A reason is required.`, '');
+        if (note === null || !note.trim()) return;
+      }
+      try {
+        await api(`/api/onboarding/steps/${step.id}`, {
+          method: 'PATCH',
+          body: { version: step.version, state: next, note: note ? note.trim() : null },
+        });
+        openOnboarding(runId);
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    buttons.append(button);
+  }
+  card.append(buttons);
+  return card;
+}
+
 
 start();

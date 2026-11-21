@@ -49,20 +49,29 @@ Editable, because the right list is a business decision and because this may
 one day be another MSP's list. Seeded with these fourteen, owned per tenant,
 not hardcoded.
 
-### Three overlaps worth settling before any weighting
+### Three overlaps, settled 21/11/2026
 
-Weighted scoring makes an overlap worse than untidy. It double counts.
+Weighted scoring makes an overlap worse than untidy. It double counts. Each
+boundary is now written into the domain's own description in the database,
+because an overlap that only lives in somebody's head comes back.
 
-- **Endpoints vs Devices and Hardware Lifecycle.** "Device health and
-  lifecycle" is currently scored under Endpoints while a whole domain carries
-  the same name
-- **Identity and Access Management vs Security.** MFA and Conditional Access
-  could sit in either
-- **Business Collaboration Platform** is a domain, and is also the subject of
-  a standard inside Identity and Access Management
-
-Each needs to live in exactly one place, or a client is penalised twice for
-one gap.
+- **Identity and Access Management vs Security.** Glyn's call: **MFA and
+  Conditional Access are Security.** Identity keeps where identity comes
+  from and who can use it, so source of truth, joiners movers and leavers,
+  privileged access, SSO and access reviews. Security owns enforcement
+- **Endpoints vs Devices and Hardware Lifecycle.** **The domain that manages
+  a device owns its lifecycle standard.** The condition of a device in
+  service is Endpoints, Servers or Network, which is what the assessment
+  already does in practice: "Device health and lifecycle" under Endpoints,
+  "Hardware warranty and lifecycle" under Servers, "Lifecycle: network gear
+  supported" under Network. Devices and Hardware Lifecycle keeps what no
+  device domain owns, which is **before it arrives and after it leaves**:
+  procurement standards, warranty and lease arrangements, spares and stock,
+  asset register accuracy, and secure disposal with data destruction
+- **Business Collaboration Platform.** The domain is **the platform**: mail,
+  files, Teams, sharing, retention, tenant configuration. The standard filed
+  under it was really an identity question, so it is renamed **Identity
+  source of truth** and stays in Identity and Access Management
 
 ---
 
@@ -217,7 +226,24 @@ client_standards        exclude or override, with a reason and an author
 assessments             one per client per point in time, draft then published
 assessment_items        rating, comment, author, and a snapshot of the standard
 initiatives             raised from an item, carrying the finding with it
+
+plans                   Lindentech's plans
+plan_feature_groups     how the matrix is banded down the left
+plan_features           one row per thing you can get, optionally naming a standard
+plan_feature_values     the cell: yes, no, optional, add-on. No row means undecided
+feature_links           to a process, a standard, a KB article or a document
+client_plans            which plans a client holds, ended rather than deleted
+
+onboarding_roles        account manager, engineer, security, billing
+onboarding_templates    the standard onboarding
+onboarding_template_steps  what has to happen, in order, and whose job
+client_onboardings      one run, for one client
+client_onboarding_steps the snapshot, and what actually happened
 ```
+
+Migrations `010` to `013`. The seed comment in `011_standards_seed.sql` says
+thirty; it is **31**. Migrations are append only and that one is applied, so
+the correction lives here rather than in a file the runner would refuse.
 
 Everything carries `tenant_id`. The standards library is a tenant's own, not
 Lindentech's baked in, because the question of selling this has already been
@@ -225,14 +251,116 @@ asked and retrofitting that is a rewrite rather than a migration.
 
 ---
 
+## Plans, and the matrix
+
+Asked for by Glyn on 21/11/2026 and built the same day.
+
+A technician on a ticket needs one question answered quickly: **does this
+client get this.** Today that answer lives in a sales document, so it is
+either out of date or nobody can find it.
+
+- **The grid.** Inclusions down the side, plans across the top, banded into
+  groups. The licensing grid shape everybody already reads
+- **A blank cell is undecided, and undecided is never drawn as a cross.** "We
+  have not decided whether this plan includes backups" and "this plan does
+  not include backups" are opposite facts. The grid says how many cells are
+  undecided, because an unfinished matrix that looks finished is worse than
+  an obviously unfinished one
+- **Four values, not two.** Yes, no, optional and add-on, each with a detail
+  line for where a tick is not specific enough: "Business Premium", "up to
+  10 devices", "quarterly"
+- **Each inclusion links to a process, a standard, a KB article or a
+  document**, so the grid answers "what do they get" and "how do we do it"
+  in the same place
+- **A client on two plans gets the better of the two**, and the screen says
+  which plan gives it to them
+
+### The join that makes this worth building
+
+An inclusion can name **the standard it is evidence for**. A client on a plan
+that includes MFA gets a **suggestion** against that standard at the next
+assessment, with the plan named as the reason.
+
+**It is a suggestion. A person confirms it.** Same rule as asset type mapping
+and identity linking. A plan says what we sold, not what is switched on, and
+an alignment score that trusted the order form would be worthless.
+
+---
+
+## Onboarding a client
+
+Asked for by Glyn on 21/11/2026 and built the same day.
+
+The one process where forgetting a step is paid for months later, usually by
+somebody who was not there. It is also the moment every other thing in
+VersionFour gets created: the documentation, the exceptions, the plan.
+
+- **Roles, not names.** Account Manager, Onboarding Lead, Engineer, Security,
+  Service Desk, Billing. A step with no role is a step nobody does, and the
+  screen counts those separately rather than letting them hide
+- **Stages** so a sixty step onboarding is navigable
+- **A step links to the process or standard that says how**, because a step
+  reading "set up backups" with nothing behind it is a reminder, not an
+  instruction
+- **The run snapshots its steps when it starts.** Editing the template
+  halfway through cannot change what somebody has already signed off or add
+  a step they never saw and then report them as behind
+- **Four states.** Pending, done, skipped and blocked. Skipping and blocking
+  both need a reason, the same rule as an override
+- **Complete means every required step is settled**, not every box ticked. A
+  skipped step with a reason is settled. A blocked one is not
+- **Finishing is a statement somebody makes**, not a side effect of the last
+  tick. Finishing with required steps outstanding is possible and is recorded
+  as exactly that
+
+### The completion report
+
+The useful part is not the percentage. It is **what was deliberately not done
+and why**, because that is what somebody asks about in six months. The report
+carries the skipped steps with their reasons, the blocked ones, what is still
+outstanding, and the split by role.
+
+---
+
 ## Open questions
 
-- **The three domain overlaps above.** They have to be settled before weights
-  mean anything
-- **The weight scale.** 1 to 5, or points. A scale people argue about is a
-  scale people use
+- **The weight scale.** 1 to 5 is in. The seeded weights are a first pass and
+  will be argued about, which is the point
 - **Does a client see their own alignment score.** It changes the tone of
   every comment written against it
 - **Does an At Risk item cap the domain.** Six satisfactory and one at risk
   reads as 85%, and "no UPS on the only host running the domain controller"
   is not an 85% kind of problem
+- **The other 79 standards.** Thirty-one are in, every one that appears on
+  the Bourkes report. The rest are still in the assessment tool
+
+---
+
+## What is built, 21/11/2026
+
+Verified against three real clients rather than assumed, then every row of
+demo data deleted.
+
+- 14 technology domains, with the three boundaries written into their
+  descriptions
+- **31 standards seeded**, every one that appears on the Bourkes report, each
+  with a why, a how to assess, an evidence system and a weight. Nine of the
+  fourteen domains have no standards written down yet and the screen says so
+  rather than looking complete
+- A client with no exceptions stores **nothing**. Three real clients each
+  resolved to 31 standard, 0 overridden, 0 excluded, with zero rows in
+  `client_standards`
+- An exception is visible with its reason and its remediation plan, and an
+  excluded standard is **not asked again** at the next assessment: the second
+  client's assessment had 30 items, not 31
+- An override is snapshotted into the assessment as it read on the day, title
+  and weight both
+- Publishing freezes the number. Reweighting a standard afterwards left the
+  published score where it was
+- An initiative raised from a finding carried the finding's own words
+- The plan grid, with an undecided cell staying undecided
+- A plan inclusion produced a **suggestion** against the matching standard,
+  and the rating column stayed null until a person set it
+- An onboarding run snapshotted its steps, reported 80% settled with one
+  required step outstanding while a step was blocked, and listed the skipped
+  step with its reason

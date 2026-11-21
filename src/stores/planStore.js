@@ -1,0 +1,327 @@
+// Plans, the feature matrix, and which plans a client holds.
+// The only place with SQL for any of them.
+
+import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+
+const PLAN_COLUMNS = `
+  id, tenant_id, key, name, summary, audience, position, retired_at,
+  version, created_at, updated_at, deleted_at
+`;
+
+const GROUP_COLUMNS = `
+  id, tenant_id, name, domain_id, position,
+  version, created_at, updated_at, deleted_at
+`;
+
+const FEATURE_COLUMNS = `
+  id, tenant_id, group_id, domain_id, key, name, description, standard_id,
+  position, version, created_at, updated_at, deleted_at
+`;
+
+const VALUE_COLUMNS = `
+  id, tenant_id, plan_id, feature_id, included, detail,
+  version, created_at, updated_at, deleted_at
+`;
+
+const CLIENT_PLAN_COLUMNS = `
+  id, tenant_id, client_id, plan_id, started_on, ended_on, note,
+  version, created_at, updated_at, deleted_at
+`;
+
+function prefixed(columns, alias) {
+  return columns.trim().split(/\s*,\s*/).map((c) => `${alias}.${c}`).join(', ');
+}
+
+// --- plans ------------------------------------------------------------------
+
+export async function listPlans(tenantId, { includeRetired = true } = {}) {
+  const { rows } = await query(
+    `SELECT ${prefixed(PLAN_COLUMNS, 'p')},
+            (SELECT count(*)::integer FROM client_plans c
+              WHERE c.plan_id = p.id AND c.deleted_at IS NULL AND c.ended_on IS NULL) AS client_count
+       FROM plans p
+      WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
+        AND ($2::boolean OR p.retired_at IS NULL)
+      ORDER BY p.position, lower(p.name)`,
+    [tenantId, includeRetired],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function findPlan(tenantId, id) {
+  const { rows } = await query(
+    `SELECT ${PLAN_COLUMNS} FROM plans
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return rows[0] ? camelKeys(rows[0]) : null;
+}
+
+export async function createPlan(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO plans (tenant_id, key, name, summary, audience, position)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING ${PLAN_COLUMNS}`,
+    [tenantId, data.key, data.name, data.summary ?? null, data.audience ?? null, data.position ?? 0],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updatePlan(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE plans
+        SET name = COALESCE($4, name),
+            summary = COALESCE($5, summary),
+            audience = COALESCE($6, audience),
+            position = COALESCE($7, position),
+            retired_at = CASE WHEN $8::boolean IS NULL THEN retired_at
+                              WHEN $8::boolean THEN COALESCE(retired_at, now())
+                              ELSE NULL END,
+            version = version + 1,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${PLAN_COLUMNS}`,
+    [
+      tenantId, id, version, data.name ?? null, data.summary ?? null,
+      data.audience ?? null, data.position ?? null,
+      data.retired === undefined ? null : Boolean(data.retired),
+    ],
+  );
+  if (!rows[0]) throw new ConflictError('plan changed since you loaded it');
+  return camelKeys(rows[0]);
+}
+
+export async function deletePlan(tenantId, id) {
+  return tx(async (client) => {
+    const { rows: held } = await client.query(
+      `SELECT count(*)::integer AS n FROM client_plans
+        WHERE tenant_id = $1 AND plan_id = $2 AND deleted_at IS NULL AND ended_on IS NULL`,
+      [tenantId, id],
+    );
+    if (held[0].n > 0) {
+      const err = new Error(`${held[0].n} clients are on this plan. Retire it instead.`);
+      err.status = 409;
+      throw err;
+    }
+    const { rows } = await client.query(
+      `UPDATE plans SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('plan not found');
+    return { ok: true };
+  });
+}
+
+// --- the matrix -------------------------------------------------------------
+
+export async function listGroups(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(GROUP_COLUMNS, 'g')}, d.name AS domain_name
+       FROM plan_feature_groups g
+       LEFT JOIN technology_domains d ON d.id = g.domain_id
+      WHERE g.tenant_id = $1 AND g.deleted_at IS NULL
+      ORDER BY g.position, lower(g.name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createGroup(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO plan_feature_groups (tenant_id, name, domain_id, position)
+     VALUES ($1, $2, $3, $4) RETURNING ${GROUP_COLUMNS}`,
+    [tenantId, data.name, data.domainId ?? null, data.position ?? 0],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function listFeatures(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(FEATURE_COLUMNS, 'f')},
+            g.name AS group_name, d.name AS domain_name, s.title AS standard_title
+       FROM plan_features f
+       LEFT JOIN plan_feature_groups g ON g.id = f.group_id
+       LEFT JOIN technology_domains d ON d.id = f.domain_id
+       LEFT JOIN standards s ON s.id = f.standard_id
+      WHERE f.tenant_id = $1 AND f.deleted_at IS NULL
+      ORDER BY g.position NULLS LAST, f.position, lower(f.name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createFeature(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO plan_features
+       (tenant_id, group_id, domain_id, key, name, description, standard_id, position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING ${FEATURE_COLUMNS}`,
+    [
+      tenantId, data.groupId ?? null, data.domainId ?? null, data.key,
+      data.name, data.description ?? null, data.standardId ?? null, data.position ?? 0,
+    ],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updateFeature(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE plan_features
+        SET group_id = COALESCE($4, group_id),
+            domain_id = COALESCE($5, domain_id),
+            name = COALESCE($6, name),
+            description = COALESCE($7, description),
+            standard_id = COALESCE($8, standard_id),
+            position = COALESCE($9, position),
+            version = version + 1,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${FEATURE_COLUMNS}`,
+    [
+      tenantId, id, version, data.groupId ?? null, data.domainId ?? null,
+      data.name ?? null, data.description ?? null, data.standardId ?? null,
+      data.position ?? null,
+    ],
+  );
+  if (!rows[0]) throw new ConflictError('feature changed since you loaded it');
+  return camelKeys(rows[0]);
+}
+
+export async function deleteFeature(tenantId, id) {
+  return tx(async (client) => {
+    await client.query(
+      `UPDATE plan_feature_values SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND feature_id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    const { rows } = await client.query(
+      `UPDATE plan_features SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('feature not found');
+    return { ok: true };
+  });
+}
+
+export async function listValues(tenantId) {
+  const { rows } = await query(
+    `SELECT ${VALUE_COLUMNS} FROM plan_feature_values
+      WHERE tenant_id = $1 AND deleted_at IS NULL`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+// Set one cell. Clearing it back to undecided is a delete, not a cross,
+// because undecided and excluded are different answers.
+export async function setValue(tenantId, planId, featureId, data) {
+  if (data.included === null || data.included === undefined || data.included === '') {
+    await query(
+      `UPDATE plan_feature_values SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND plan_id = $2 AND feature_id = $3 AND deleted_at IS NULL`,
+      [tenantId, planId, featureId],
+    );
+    return null;
+  }
+
+  const { rows } = await query(
+    `INSERT INTO plan_feature_values (tenant_id, plan_id, feature_id, included, detail)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (plan_id, feature_id) WHERE deleted_at IS NULL
+     DO UPDATE SET included = EXCLUDED.included,
+                   detail = EXCLUDED.detail,
+                   version = plan_feature_values.version + 1,
+                   updated_at = now()
+     RETURNING ${VALUE_COLUMNS}`,
+    [tenantId, planId, featureId, data.included, data.detail ?? null],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function listFeatureLinks(tenantId) {
+  const { rows } = await query(
+    `SELECT l.id, l.tenant_id, l.feature_id, l.kind, l.label, l.url,
+            l.process_template_id, l.standard_id, l.position,
+            p.name AS process_name, s.title AS standard_title
+       FROM feature_links l
+       LEFT JOIN process_templates p ON p.id = l.process_template_id
+       LEFT JOIN standards s ON s.id = l.standard_id
+      WHERE l.tenant_id = $1 AND l.deleted_at IS NULL
+      ORDER BY l.position, l.label`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function addFeatureLink(tenantId, featureId, data) {
+  const { rows } = await query(
+    `INSERT INTO feature_links
+       (tenant_id, feature_id, kind, label, url, process_template_id, standard_id, position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id, feature_id, kind, label, url, process_template_id, standard_id, position`,
+    [
+      tenantId, featureId, data.kind, data.label, data.url ?? null,
+      data.processTemplateId ?? null, data.standardId ?? null, data.position ?? 0,
+    ],
+  );
+  return camelKeys(rows[0]);
+}
+
+// --- which plans a client holds ---------------------------------------------
+
+export async function listClientPlans(tenantId, clientId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(CLIENT_PLAN_COLUMNS, 'c')}, p.name AS plan_name, p.key AS plan_key
+       FROM client_plans c
+       JOIN plans p ON p.id = c.plan_id
+      WHERE c.tenant_id = $1 AND c.client_id = $2 AND c.deleted_at IS NULL
+      ORDER BY c.ended_on NULLS FIRST, p.position`,
+    [tenantId, clientId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function addClientPlan(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO client_plans (tenant_id, client_id, plan_id, started_on, note)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (client_id, plan_id) WHERE deleted_at IS NULL AND ended_on IS NULL
+     DO UPDATE SET started_on = EXCLUDED.started_on,
+                   note = EXCLUDED.note,
+                   version = client_plans.version + 1,
+                   updated_at = now()
+     RETURNING ${CLIENT_PLAN_COLUMNS}`,
+    [tenantId, data.clientId, data.planId, data.startedOn ?? null, data.note ?? null],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function endClientPlan(tenantId, id, endedOn) {
+  const { rows } = await query(
+    `UPDATE client_plans
+        SET ended_on = COALESCE($3::date, current_date),
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL AND ended_on IS NULL
+      RETURNING ${CLIENT_PLAN_COLUMNS}`,
+    [tenantId, id, endedOn ?? null],
+  );
+  if (!rows[0]) throw new NotFoundError('client plan not found');
+  return camelKeys(rows[0]);
+}
+
+// Every client on a plan, for the plan screen.
+export async function clientsOnPlan(tenantId, planId) {
+  const { rows } = await query(
+    `SELECT cl.id, cl.name, c.started_on
+       FROM client_plans c
+       JOIN clients cl ON cl.id = c.client_id
+      WHERE c.tenant_id = $1 AND c.plan_id = $2
+        AND c.deleted_at IS NULL AND c.ended_on IS NULL
+        AND cl.deleted_at IS NULL
+      ORDER BY lower(cl.name)`,
+    [tenantId, planId],
+  );
+  return rows.map(camelKeys);
+}

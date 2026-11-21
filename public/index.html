@@ -70,6 +70,9 @@
       <button class="link" type="button" data-view="clients">Clients</button>
       <button class="link" type="button" data-view="assets">Assets</button>
       <button class="link" type="button" data-view="processes">Processes</button>
+      <button class="link" type="button" data-view="standards">Standards</button>
+      <button class="link" type="button" data-view="plans">Plans</button>
+      <button class="link" type="button" data-view="onboarding">Onboarding</button>
       <button class="link" type="button" data-view="import" data-admin hidden>Import</button>
       <button class="link" type="button" data-view="connectors" data-admin hidden>Integrations</button>
       <button class="link" type="button" data-view="audit" data-admin hidden>Audit log</button>
@@ -186,6 +189,117 @@
     </section>
 
     <!-- Assets -->
+    <!-- Standards -->
+    <section id="view-standards" hidden>
+      <div class="page-head">
+        <h1>Standards</h1>
+        <div class="head-actions">
+          <button class="small" type="button" id="standard-new" data-admin hidden>New standard</button>
+        </div>
+      </div>
+      <p class="lede">
+        The Lindentech gold standard, by technology domain. Each one carries why we
+        hold it, how to assess it, where the evidence lives and what being out of
+        alignment costs.
+      </p>
+
+      <div class="tabs" id="standards-tabs">
+        <button class="tab" type="button" data-tab="library" aria-current="true">Library</button>
+        <button class="tab" type="button" data-tab="client">A client</button>
+        <button class="tab" type="button" data-tab="initiatives">Initiatives</button>
+      </div>
+
+      <div id="standards-library">
+        <div class="stat-row" id="standards-counts"></div>
+        <div class="filter-bar">
+          <label for="standards-domain">Domain</label>
+          <select id="standards-domain"><option value="">Every domain</option></select>
+        </div>
+        <div id="standards-list"></div>
+      </div>
+
+      <div id="standards-client" hidden>
+        <div class="filter-bar">
+          <label for="standards-client-picker">Client</label>
+          <select id="standards-client-picker"><option value="">Choose a client</option></select>
+          <button class="small" type="button" id="assessment-new" hidden>Start an assessment</button>
+        </div>
+        <div id="client-alignment"></div>
+      </div>
+
+      <div id="standards-initiatives" hidden>
+        <div class="card flush">
+          <table>
+            <thead>
+              <tr><th>Client</th><th>Initiative</th><th>Domain</th><th>Priority</th><th>Status</th><th>Hours</th></tr>
+            </thead>
+            <tbody id="initiatives-rows"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Plans -->
+    <section id="view-plans" hidden>
+      <div class="page-head">
+        <h1>Plans</h1>
+        <div class="head-actions">
+          <button class="small" type="button" id="plan-new" data-admin hidden>New plan</button>
+          <button class="small" type="button" id="feature-new" data-admin hidden>New inclusion</button>
+        </div>
+      </div>
+      <p class="lede">
+        What every plan includes, in one grid. A blank cell means nobody has decided
+        yet, which is not the same as a cross.
+      </p>
+
+      <div class="tabs" id="plans-tabs">
+        <button class="tab" type="button" data-tab="matrix" aria-current="true">The matrix</button>
+        <button class="tab" type="button" data-tab="client">A client</button>
+      </div>
+
+      <div id="plans-matrix">
+        <div class="stat-row" id="plans-counts"></div>
+        <div id="matrix-holder"></div>
+      </div>
+
+      <div id="plans-client" hidden>
+        <div class="filter-bar">
+          <label for="plans-client-picker">Client</label>
+          <select id="plans-client-picker"><option value="">Choose a client</option></select>
+        </div>
+        <div id="client-plan"></div>
+      </div>
+    </section>
+
+    <!-- Onboarding -->
+    <section id="view-onboarding" hidden>
+      <div class="page-head">
+        <h1>Onboarding</h1>
+        <div class="head-actions">
+          <button class="small" type="button" id="onboarding-new-template" data-admin hidden>New template</button>
+          <button class="small" type="button" id="onboarding-start">Onboard a client</button>
+        </div>
+      </div>
+      <p class="lede">
+        What has to happen when a client comes on, whose job each step is, and a
+        completion report that says what was deliberately not done.
+      </p>
+
+      <div class="split-cols">
+        <div>
+          <h2 class="sub">In progress</h2>
+          <div id="onboarding-runs"></div>
+        </div>
+        <div>
+          <h2 class="sub">Templates</h2>
+          <div id="onboarding-templates"></div>
+        </div>
+      </div>
+
+      <div id="onboarding-detail" hidden></div>
+    </section>
+
     <section id="view-assets" hidden>
       <div class="page-head">
         <h1>Assets</h1>

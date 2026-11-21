@@ -191,12 +191,19 @@ then. See `docs/STANDARDS.md` for the list.
 
 ---
 
-## Phase 5: Standards and the alignment score: NOT STARTED
+## Phase 5: Standards, plans and onboarding: BUILT 21/11/2026
 
-Asked for by Glyn on 21/11/2026, from the Bourkes Real Estate assessment.
-**Proposed, not agreed.** See `docs/STANDARDS.md` for the design, the maths
-and the open questions. It pushes identity and the documentation core down a
+Asked for by Glyn on 21/11/2026, from the Bourkes Real Estate assessment,
+and built the same day. See `docs/STANDARDS.md` for the design, the maths and
+the open questions. It pushes identity and the documentation core down a
 number; phase 8 keeps its number because it is already built.
+
+It grew two more parts on the same day, both asked for by Glyn and both the
+same shape as the standards: **plans with a licensing-style matrix**, and
+**client onboarding with roles and a completion report**. They are in this
+phase rather than their own because a plan inclusion is evidence for a
+standard and an onboarding step points at one, so building them apart would
+have meant building the join twice.
 
 Lindentech assesses a client against its gold standard today and the output
 is a PDF. The assessment is good. The format is the problem: it cannot be
@@ -232,6 +239,59 @@ so phase 9 improves this feature rather than being a prerequisite for it.
 **Done when:** Bourkes Real Estate is assessed in VersionFour instead of in
 the PDF tool, the score matches what a person would defend, and the server
 refresh is an initiative somebody can quote from.
+
+### Plans, and the matrix
+
+A technician on a ticket needs one question answered quickly: does this
+client get this. Inclusions down the side, plans across the top, yes, no,
+optional or add-on in each cell with a detail line.
+
+- **A blank cell is undecided, and undecided is never a cross.** The grid
+  counts the undecided cells, because an unfinished matrix that looks
+  finished is worse than an obviously unfinished one
+- **An inclusion can name the standard it is evidence for.** A client on a
+  plan that includes MFA gets a suggestion at their next assessment, with
+  the plan named as the reason. A suggestion, not a rating: a plan says what
+  was sold, not what is switched on
+
+### Onboarding
+
+- Roles rather than names, and a step with nobody against it is counted
+  separately rather than hiding
+- The run snapshots its steps, so a template edit cannot change what somebody
+  already signed off
+- Pending, done, skipped and blocked. Skipping and blocking need a reason
+- **Complete means every required step is settled, not every box ticked**, and
+  finishing is a statement somebody makes rather than a side effect
+- The completion report's useful part is what was deliberately not done and
+  why, because that is the question somebody asks in six months
+
+### What is built, 21/11/2026
+
+Migrations 010 to 013. 51 new pure domain tests, 349 in the suite, all
+passing. Verified against three real clients and then every row of demo data
+deleted.
+
+The scoring reproduces the Bourkes report exactly, which is the test that
+matters: satisfactory 3, needs attention 1, at risk 0, divided by three times
+the scored items. Network's 17 of 27 is the 62.96% printed on the PDF, and
+the other three domains verify the same way.
+
+**The overall figure on the report does not work that way.** 56.3% is the
+mean of the four scored domain percentages, not of the items, so Identity
+and Access Management carries a quarter of the headline on two items while
+Network carries the same quarter on nine. VersionFour weights across the
+items instead and keeps `meanOfDomains` beside it so the two can be compared
+rather than argued about.
+
+**Two numbers, never one.** Bourkes reads 56.3% aligned on 26% assessed.
+Not assessed lowers coverage and leaves the score alone; not applicable
+leaves the standard out of the sum entirely and does not lower coverage. An
+assessment nobody has started has no score rather than zero.
+
+**Still to build in this phase:** the other 79 standards, which are in the
+assessment tool rather than written down here, and the Quotory hook on an
+initiative.
 
 ---
 
@@ -347,7 +407,7 @@ reveal, a break-glass path, and a threat model written down before any code.
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
 | 3 Assets and the type map | Done, 7,939 assets, types being mapped |
 | 4 Documentation, processes, checklists | Processes and checklists done. Technology domains, documents and network information not started |
-| 5 Standards and the alignment score | Not started, designed 21/11/2026 |
+| 5 Standards, plans and onboarding | Built 21/11/2026, local only. 31 of 109 standards written down |
 | 6 Identity across systems | Not started |
 | 7 Documentation core, search, versions | Not started |
 | 8 Scheduled sync | Done, built early, off in production until switched on |
@@ -361,8 +421,9 @@ at first, and it is off in production until somebody turns it on. It keeps
 its number through the 21/11/2026 renumber because it is already built and
 moving a finished phase helps nobody.
 
-Production currently has phase 0 to 2 and the scheduler. **Assets, processes
-and checklists are local only.**
+Production currently has phase 0 to 2 and the scheduler. **Assets, processes,
+checklists, standards, plans and onboarding are all local only.** That gap is
+now three phases wide and is the next thing worth closing.
 
 ---
 
@@ -379,15 +440,18 @@ and checklists are local only.**
   as Runway.~~ Closed 19/11/2026: yes. Every Lindentech subscription sits in
   tenant `b431d9eb-f158-4a6a-a09d-dab4f79db809`, so there was never a second
   one to choose. See `docs/AZURE.md`
-- **The three technology domain overlaps.** Endpoints against Devices and
-  Hardware Lifecycle, Identity and Access Management against Security, and
-  Business Collaboration Platform being both a domain and a standard inside
-  another one. Raised 21/11/2026. Weighted scoring double counts an overlap,
-  so these have to be settled before any weight is set. See
-  `docs/STANDARDS.md`
-- **The weight scale, and whether an At Risk item caps its domain.** Six
-  satisfactory and one at risk currently reads as 85%, and a missing UPS on
-  the only host running the domain controller is not an 85% kind of problem
+- ~~The three technology domain overlaps.~~ Closed 21/11/2026. MFA and
+  Conditional Access go to Security, which was Glyn's call. Lifecycle stays
+  with the domain that manages the device. Business Collaboration Platform
+  is the platform, and the identity question filed under it is renamed
+  Identity source of truth and stays in Identity. Each boundary is written
+  into the domain's own description. See `docs/STANDARDS.md`
+- **Whether an At Risk item caps its domain.** Six satisfactory and one at
+  risk currently reads as 85%, and a missing UPS on the only host running
+  the domain controller is not an 85% kind of problem
+- **The other 79 standards.** Thirty-one are written down, every one that
+  appears on the Bourkes report. The rest are still only in the assessment
+  tool
 - **Whether a client sees their own alignment score.** It changes the tone of
   every comment written against it
 - Whether Meraki is phase 6 or later. It was named alongside Unifi, but
