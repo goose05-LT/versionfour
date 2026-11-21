@@ -4594,7 +4594,23 @@ async function loadAgreements() {
 
     const left = document.createElement('div');
     left.append(text('strong', `${option.agreementType} / subtype ${option.agreementSubtype ?? 'none'}`));
-    left.append(text('div', `${option.active} active of ${option.total}, across ${option.clients} clients`, 'muted'));
+    const sample = option.sample ?? [];
+    const managed = option.managed ?? 0;
+    left.append(text('div',
+      `${option.active} active of ${option.total}, across ${option.clients} Halo clients, ${managed} of them managed here`,
+      'muted'));
+    // Who is actually on it. Halo will not say what a subtype means, but
+    // three client names usually tell somebody who knows their own clients.
+    if (sample.length) {
+      const more = managed - sample.length;
+      left.append(text('div',
+        `${sample.join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
+        'intro'));
+    } else if (option.active) {
+      left.append(text('div',
+        'None of these are clients VersionFour manages.',
+        'unwritten'));
+    }
     row.append(left);
 
     const label = document.createElement('input');

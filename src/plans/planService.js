@@ -293,13 +293,23 @@ export async function agreementOptions(tenantId) {
         total: 0,
         active: 0,
         clients: new Set(),
+        managed: new Set(),
       });
     }
     const pair = pairs.get(key);
     pair.total += 1;
     if (contract.active) pair.active += 1;
     if (contract.clientHaloId) pair.clients.add(contract.clientHaloId);
+    if (contract.active && contract.clientHaloId) pair.managed.add(contract.clientHaloId);
   }
+
+  // Halo will not say what a subtype means, but it will say who is on it.
+  // Three names is usually enough for somebody who knows their own clients to
+  // recognise a subtype on sight, which is the difference between a mapping
+  // screen that can be used and one that cannot.
+  const everyHaloId = [...new Set(contracts.map((c) => c.clientHaloId).filter(Boolean))];
+  const known = await planStore.clientsByHaloId(tenantId, everyHaloId);
+  const nameByHalo = new Map(known.map((c) => [Number(c.haloId), c.name]));
 
   const mappings = await planStore.listAgreementMappings(tenantId);
   const byPair = new Map(mappings.map((m) => [
@@ -309,16 +319,27 @@ export async function agreementOptions(tenantId) {
   return {
     contracts: contracts.length,
     options: [...pairs.values()]
-      .map((pair) => ({
-        agreementType: pair.agreementType,
-        agreementSubtype: pair.agreementSubtype,
-        total: pair.total,
-        active: pair.active,
-        clients: pair.clients.size,
-        mapping: byPair.get(
-          `${String(pair.agreementType).toLowerCase()}::${pair.agreementSubtype ?? ''}`,
-        ) ?? null,
-      }))
+      .map((pair) => {
+        const names = [...pair.managed]
+          .map((haloId) => nameByHalo.get(Number(haloId)))
+          .filter(Boolean)
+          .sort((a, b) => a.localeCompare(b));
+        return {
+          agreementType: pair.agreementType,
+          agreementSubtype: pair.agreementSubtype,
+          total: pair.total,
+          active: pair.active,
+          clients: pair.clients.size,
+          // Only clients VersionFour actually manages. An agreement against
+          // a Halo client nobody imported is counted, never named, because
+          // this screen is not a back door into the other 1,436.
+          managed: names.length,
+          sample: names.slice(0, 3),
+          mapping: byPair.get(
+            `${String(pair.agreementType).toLowerCase()}::${pair.agreementSubtype ?? ''}`,
+          ) ?? null,
+        };
+      })
       .sort((a, b) => b.active - a.active || b.total - a.total),
     mappings,
   };
