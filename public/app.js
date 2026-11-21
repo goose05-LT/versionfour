@@ -1837,6 +1837,20 @@ state.standards = { tab: 'library', domains: [], list: [], clientId: null, align
 state.plans = { tab: 'matrix', matrix: null, clientId: null };
 state.onboarding = { runs: [], templates: [], current: null };
 
+// Standards for the pickers. Fetched rather than read off the Standards
+// screen's state: a dropdown that is empty unless somebody happened to open
+// another tab first is a dropdown nobody knows exists.
+async function standardOptions() {
+  if (state.standards.list?.length) return state.standards.list;
+  try {
+    const result = await api('/api/standards');
+    state.standards.list = result.standards;
+    return state.standards.list;
+  } catch {
+    return [];
+  }
+}
+
 // Clients for the pickers. Cached, because three screens want the same list.
 async function clientOptions() {
   if (state.clientCache) return state.clientCache;
@@ -2964,10 +2978,19 @@ async function newPlan() {
   openModal('New plan', body);
 }
 
+// Add an inclusion and decide every plan in one go. Adding the row and then
+// clicking eight cells is the same work spread over eight screens, and the
+// half-filled row in between reads as a row nobody has decided.
 async function newFeature() {
   let groups;
+  let planGroups;
+  let plans;
   try {
-    groups = await api('/api/plans/groups');
+    [groups, planGroups, plans] = await Promise.all([
+      api('/api/plans/groups'),
+      api('/api/plans/plan-groups'),
+      api('/api/plans?scope=all'),
+    ]);
   } catch (err) {
     toast(err.message, 'bad');
     return;
@@ -2983,42 +3006,145 @@ async function newFeature() {
   nameWrap.append(name);
 
   const descWrap = document.createElement('label');
-  descWrap.append(text('span', 'Detail'));
+  descWrap.append(text('span', 'One line, shown on the grid'));
   const description = document.createElement('input');
   descWrap.append(description);
 
-  const groupWrap = document.createElement('label');
-  groupWrap.append(text('span', 'Band it sits in'));
-  const group = document.createElement('select');
-  const none = text('option', 'Ungrouped');
-  none.value = '';
-  group.append(none);
+  const bandWrap = document.createElement('label');
+  bandWrap.append(text('span', 'Band it sits in'));
+  const band = document.createElement('select');
+  const noBand = text('option', 'Ungrouped');
+  noBand.value = '';
+  band.append(noBand);
   for (const g of groups.groups) {
     const option = document.createElement('option');
     option.value = g.id;
     option.textContent = g.name;
-    group.append(option);
+    band.append(option);
   }
-  const newGroup = document.createElement('input');
-  newGroup.placeholder = 'Or type a new band name';
-  groupWrap.append(group, newGroup);
+  const newBandName = document.createElement('input');
+  newBandName.placeholder = 'Or type a new band name';
+  bandWrap.append(band, newBandName);
+
+  body.append(nameWrap, descWrap, bandWrap);
+
+  // --- which plans ----------------------------------------------------------
+
+  const planGroupWrap = document.createElement('label');
+  planGroupWrap.append(text('span', 'Plan group'));
+  const planGroup = document.createElement('select');
+  const everyGroup = text('option', 'Every plan');
+  everyGroup.value = '';
+  planGroup.append(everyGroup);
+  for (const g of planGroups.planGroups) {
+    const option = document.createElement('option');
+    option.value = g.id;
+    option.textContent = `${g.name} (${g.planCount})`;
+    planGroup.append(option);
+  }
+  const ungroupedPlans = plans.plans.filter((p) => !p.planGroupId).length;
+  if (ungroupedPlans) {
+    const option = text('option', `Not in a group (${ungroupedPlans})`);
+    option.value = 'none';
+    planGroup.append(option);
+  }
+  // Start on whatever the grid is showing, since that is almost always the
+  // group somebody is working in.
+  planGroup.value = state.plans.groupId ?? '';
+  planGroupWrap.append(planGroup);
+  body.append(planGroupWrap);
+
+  const picks = document.createElement('div');
+  picks.className = 'pick-list';
+  body.append(picks);
+
+  const tools = document.createElement('div');
+  tools.className = 'head-actions';
+  body.append(tools);
+
+  const selects = new Map();
+
+  function plansInGroup() {
+    const chosen = planGroup.value;
+    return plans.plans
+      .filter((p) => !p.retiredAt)
+      .filter((p) => {
+        if (!chosen) return true;
+        if (chosen === 'none') return !p.planGroupId;
+        return String(p.planGroupId ?? '') === String(chosen);
+      });
+  }
+
+  function renderPicks() {
+    picks.replaceChildren();
+    selects.clear();
+    const inGroup = plansInGroup();
+
+    if (!inGroup.length) {
+      picks.append(text('p', 'No plans in that group yet.', 'muted'));
+      return;
+    }
+
+    for (const plan of inGroup) {
+      const row = document.createElement('label');
+      row.append(text('span', plan.name));
+      const select = document.createElement('select');
+      for (const [value, label] of [
+        ['', 'Undecided'],
+        ['yes', 'Included'],
+        ['no', 'Not included'],
+        ['optional', 'Optional'],
+        ['addon', 'Add-on'],
+        ['payg', 'PAYG'],
+        ['quoted', 'Quoted'],
+      ]) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        select.append(option);
+      }
+      row.append(select);
+      picks.append(row);
+      selects.set(plan.id, select);
+    }
+  }
+
+  function setAll(value) {
+    for (const select of selects.values()) select.value = value;
+  }
+
+  for (const [label, value] of [
+    ['Included everywhere', 'yes'],
+    ['Not included anywhere', 'no'],
+    ['Leave all undecided', ''],
+  ]) {
+    const button = text('button', label);
+    button.type = 'button';
+    button.className = 'small';
+    button.addEventListener('click', () => setAll(value));
+    tools.append(button);
+  }
+
+  planGroup.addEventListener('change', renderPicks);
+  renderPicks();
+
+  // --- the standard ---------------------------------------------------------
 
   const standardWrap = document.createElement('label');
   standardWrap.append(text('span',
-    'The standard this is evidence for. Links the plan to the assessment, so a client on this plan gets a suggestion rather than a blank'));
+    'The standard this is evidence for. A client on a plan that includes it then gets a suggestion at their next assessment'));
   const standard = document.createElement('select');
   const noStandard = text('option', 'Not evidence for a standard');
   noStandard.value = '';
   standard.append(noStandard);
-  for (const s of state.standards.list ?? []) {
+  for (const s of await standardOptions()) {
     const option = document.createElement('option');
     option.value = s.id;
     option.textContent = `${s.domainName}: ${s.title}`;
     standard.append(option);
   }
   standardWrap.append(standard);
-
-  body.append(nameWrap, descWrap, groupWrap, standardWrap);
+  body.append(standardWrap);
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -3027,16 +3153,23 @@ async function newFeature() {
   save.className = 'primary';
   save.addEventListener('click', async () => {
     if (!name.value.trim()) return toast('An inclusion needs a name', 'bad');
+
+    // Read the cells before anything is written, so a failure halfway leaves
+    // a plain row rather than a row decided for some plans and not others.
+    const decided = [...selects.entries()]
+      .filter(([, select]) => select.value)
+      .map(([planId, select]) => ({ planId, included: select.value }));
+
     try {
-      let groupId = group.value || null;
-      if (newGroup.value.trim()) {
+      let groupId = band.value || null;
+      if (newBandName.value.trim()) {
         const created = await api('/api/plans/groups', {
-          method: 'POST',
-          body: { name: newGroup.value.trim(), position: (groups.groups.length + 1) * 10 },
+          method: 'POST', body: { name: newBandName.value.trim() },
         });
         groupId = created.group.id;
       }
-      await api('/api/plans/features', {
+
+      const created = await api('/api/plans/features', {
         method: 'POST',
         body: {
           key: `${name.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36).slice(-4)}`,
@@ -3046,8 +3179,17 @@ async function newFeature() {
           standardId: standard.value || null,
         },
       });
+
+      for (const cell of decided) {
+        await api(`/api/plans/${cell.planId}/features/${created.feature.id}`, {
+          method: 'PUT', body: { included: cell.included },
+        });
+      }
+
       closeModal();
-      toast('Inclusion added', 'ok');
+      toast(decided.length
+        ? `Added, and decided for ${decided.length} plans`
+        : 'Added. Every plan is undecided until somebody says otherwise', 'ok');
       loadPlans();
     } catch (err) {
       toast(err.message, 'bad');
@@ -3913,7 +4055,7 @@ async function editInclusion(feature) {
   const noStandard = text('option', 'Not evidence for a standard');
   noStandard.value = '';
   standard.append(noStandard);
-  for (const s of state.standards.list ?? []) {
+  for (const s of await standardOptions()) {
     const option = document.createElement('option');
     option.value = s.id;
     option.textContent = `${s.domainName}: ${s.title}`;
@@ -4023,7 +4165,7 @@ async function addInclusionLink(feature) {
   const standardWrap = document.createElement('label');
   standardWrap.append(text('span', 'Standard'));
   const standard = document.createElement('select');
-  for (const s of state.standards.list ?? []) {
+  for (const s of await standardOptions()) {
     const option = document.createElement('option');
     option.value = s.id;
     option.textContent = `${s.domainName}: ${s.title}`;

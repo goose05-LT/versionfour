@@ -361,6 +361,22 @@ which is a different fact from a plan Lindentech no longer sells.
 order, and whether it is archived. Before this there was no way to correct a
 plan's name at all, which made the grid a row of words nobody could fix.
 
+### Adding an inclusion decides every plan at once
+
+Pick the plan group first, then set every plan in it on the same screen,
+with "included everywhere" and "not included anywhere" as one click. Adding
+the row and then clicking eight cells is the same work spread over eight
+screens, and the half-filled row in between reads as a row nobody has
+decided.
+
+The group defaults to whatever the grid is showing, since that is almost
+always the one somebody is working in, and "Every plan" is there for an
+inclusion that spans current and legacy.
+
+Nothing is written until Save, and the cells are read before the first write,
+so a failure halfway leaves a plain row rather than a row decided for some
+plans and not others.
+
 ### The staircase
 
 A matrix reads properly when the plan that includes least is on the left and

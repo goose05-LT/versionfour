@@ -982,3 +982,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-bottom: 0;
 }
 .filter-bar label { margin-bottom: 0; white-space: nowrap; }
+
+/* A plan and its value on one line, with the dropdowns aligned so a column
+   of decisions can be read down rather than hunted for. */
+.pick-list label > span:first-child {
+  flex: 1 1 auto;
+  min-width: 10rem;
+}
+.pick-list label select {
+  flex: 0 0 11rem;
+  width: 11rem;
+  margin-bottom: 0;
+}
