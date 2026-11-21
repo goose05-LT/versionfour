@@ -23,7 +23,7 @@ function bad(res, message) {
   return res.status(400).json({ error: message });
 }
 
-const INCLUSION = new Set(['yes', 'no', 'optional', 'addon', 'payg', 'quoted']);
+const INCLUSION = new Set(['yes', 'no', 'optional', 'addon', 'payg', 'quoted', 'project']);
 const SCOPES = new Set(['current', 'archived', 'all']);
 
 router.get('/', async (req, res, next) => {
@@ -482,7 +482,7 @@ router.put('/:planId/features/:featureId', requireAdmin, async (req, res, next) 
   try {
     const { included } = req.body ?? {};
     if (included && !INCLUSION.has(included)) {
-      return bad(res, 'included must be yes, no, optional or addon');
+      return bad(res, 'included must be yes, no, optional, addon, payg, quoted or project');
     }
     const value = await planStore.setValue(
       req.user.tenantId, req.params.planId, req.params.featureId, req.body ?? {},
@@ -592,7 +592,7 @@ router.put('/clients/:clientId/inclusions/:featureId', async (req, res, next) =>
   try {
     const { included, reason } = req.body ?? {};
     if (!INCLUSION.has(included)) {
-      return bad(res, 'included must be yes, no, optional, addon, payg or quoted');
+      return bad(res, 'included must be yes, no, optional, addon, payg, quoted or project');
     }
     if (!reason || !String(reason).trim()) {
       return bad(res, 'an override needs a reason');

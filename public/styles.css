@@ -797,12 +797,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: var(--ink-soft);
 }
 .matrix td.cell { text-align: center; width: 140px; }
-.matrix .mark { font-size: 15px; line-height: 1; }
-.matrix .mark.yes { color: var(--ok); }
-.matrix .mark.no { color: var(--bad); }
-.matrix .mark.optional, .matrix .mark.addon { color: var(--warn); }
+.mark { font-size: 15px; line-height: 1; }
+.mark.yes { color: var(--ok); }
+.mark.no { color: var(--bad); }
+.mark.optional, .mark.addon { color: var(--warn); }
 /* Undecided is its own answer and is never drawn as a cross. */
-.matrix .mark.undecided { color: var(--ink-faint); font-size: 12px; font-style: italic; }
+.mark.undecided { color: var(--ink-faint); font-size: 12px; font-style: italic; }
 .matrix .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
 
 /* Onboarding. */
@@ -951,10 +951,10 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 /* Ticks, not words. The guide's own legend is a tick, PAYG and No, so the
    grid reads the way the client-facing document does. */
-.matrix .mark.yes::before { content: "\2713"; font-size: 17px; }
-.matrix .mark.no::before { content: "\2717"; font-size: 15px; }
-.matrix .mark.yes, .matrix .mark.no { font-size: 0; }
-.matrix .mark.payg, .matrix .mark.quoted { color: var(--warn); font-weight: 600; font-size: 11px; }
+.mark.yes::before { content: "\2713"; font-size: 17px; }
+.mark.no::before { content: "\2717"; font-size: 15px; }
+.mark.yes, .mark.no { font-size: 0; }
+.mark.payg, .mark.quoted { color: var(--warn); font-weight: 600; font-size: 11px; }
 
 .legend {
   display: flex;
@@ -1085,3 +1085,23 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 @media (max-width: 1100px) {
   .app-header nav { order: 10; flex-basis: 100%; margin-left: 0; }
 }
+
+/* Project means out of scope and quoted separately, so it must not read like
+   one of the "you get this" answers. Bracketed and in the warning colour,
+   distinct from the plain word PAYG beside it. */
+.mark.project {
+  color: var(--warn);
+  font-weight: 600;
+  font-size: 11px;
+  border: 1px dashed var(--warn);
+  border-radius: var(--radius-sm);
+  padding: 1px 6px;
+}
+.legend .mark.project { padding: 0 4px; }
+
+/* The marks are the vocabulary, so they render anywhere: in a grid cell, in
+   the legend beside the word, and on a client's row. Only the cell sizing
+   belongs to the table. */
+.matrix td.cell .mark { display: inline-block; }
+.legend .mark { font-size: 14px; }
+.legend .mark.yes::before, .legend .mark.no::before { font-size: 15px; }

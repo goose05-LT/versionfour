@@ -8,16 +8,21 @@
 // "this plan does not include backups" are opposite facts, and a technician
 // reading the grid at 2am cannot tell them apart unless the grid says so.
 
-// The six a cell can hold. PAYG and Quoted come from Lindentech's own plan
-// guide, whose legend is tick, PAYG and No, with Quoted used in the grid for
-// service requests and larger changes.
-export const INCLUSION = ['yes', 'no', 'optional', 'addon', 'payg', 'quoted'];
+// The seven a cell can hold, all of them Lindentech's own words. The plan
+// guide's legend is tick, PAYG and No; its grid also uses Quoted for service
+// requests and larger changes; and its changes-and-projects section charges
+// a BAU or infrastructure project by formal quote.
+//
+// Quoted and Project are not the same thing. Quoted is work inside the
+// service priced per instance. Project is outside the plan, scoped and
+// quoted as a project, and a technician reading it knows not to just do it.
+export const INCLUSION = ['yes', 'no', 'optional', 'addon', 'payg', 'quoted', 'project'];
 
 // For a client holding more than one plan, which answer wins. Included beats
-// available beats chargeable, and a cross never beats anything, because "this
-// plan does not include it" says nothing about whether they have it another
-// way.
-const STRENGTH = { yes: 6, optional: 5, addon: 4, payg: 3, quoted: 2, no: 1 };
+// available beats chargeable beats out of scope, and a cross never beats
+// anything, because "this plan does not include it" says nothing about
+// whether they have it another way.
+const STRENGTH = { yes: 7, optional: 6, addon: 5, payg: 4, quoted: 3, project: 2, no: 1 };
 
 export function strongest(values = []) {
   let best = null;

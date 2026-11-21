@@ -28,6 +28,9 @@ const VALUES = {
   addon: ['addon', 'add-on', 'add on', 'extra'],
   payg: ['payg', 'pay as you go', 'pay-as-you-go', 'paygo', 'per use', 'chargeable'],
   quoted: ['quoted', 'quote', 'on quote', 'by quote'],
+  // Out of scope, scoped and quoted as a project. Lindentech's guide calls
+  // these BAU projects and infrastructure projects.
+  project: ['project', 'projects', 'project work', 'scoped project', 'sow', 'formal quote'],
 };
 
 const LOOKUP = new Map();

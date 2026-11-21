@@ -245,3 +245,22 @@ test('a refused preview has no steps', () => {
   assert.deepEqual(planImportSteps({ ok: false }), []);
   assert.deepEqual(planImportSteps(null), []);
 });
+
+test('a project column is read as out of scope and quoted', () => {
+  const preview = planImportPreview(
+    'Inclusion,Core,Complete\nMicrosoft 365 migration,Project,Project\nNew server,Formal quote,Project',
+    { plans: [], groups: [], features: [] },
+  );
+  assert.equal(preview.unrecognised.length, 0);
+  assert.deepEqual(preview.items[0].cells.map((c) => c.included), ['project', 'project']);
+  assert.deepEqual(preview.items[1].cells.map((c) => c.included), ['project', 'project']);
+});
+
+test('quoted and project stay different things', () => {
+  const preview = planImportPreview(
+    'Inclusion,Core\nService request,Quoted\nMigration,Project',
+    { plans: [], groups: [], features: [] },
+  );
+  assert.equal(preview.items[0].cells[0].included, 'quoted');
+  assert.equal(preview.items[1].cells[0].included, 'project');
+});

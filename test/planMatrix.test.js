@@ -40,10 +40,6 @@ const VALUES = [
   // f3 against p1 is deliberately missing: nobody has decided.
 ];
 
-test('the inclusion values are the six the grid draws', () => {
-  assert.deepEqual(INCLUSION, ['yes', 'no', 'optional', 'addon', 'payg', 'quoted']);
-});
-
 test('pay as you go and quoted beat a cross and lose to included', () => {
   assert.equal(strongest([{ included: 'no' }, { included: 'payg' }]).included, 'payg');
   assert.equal(strongest([{ included: 'payg' }, { included: 'yes' }]).included, 'yes');
@@ -691,4 +687,30 @@ test('when nothing is fully decided the columns keep the order somebody set', ()
     values: [{ planId: 'a', featureId: 'f', included: 'yes' }],
   });
   assert.deepEqual(matrix.plans.map((p) => p.name), ['Bravo', 'Alpha']);
+});
+
+// --- project: out of scope, and quoted --------------------------------------
+
+test('project is one of the values a cell can hold', () => {
+  assert.deepEqual(INCLUSION, ['yes', 'no', 'optional', 'addon', 'payg', 'quoted', 'project']);
+});
+
+test('project beats a cross and loses to everything that is obtainable sooner', () => {
+  assert.equal(strongest([{ included: 'no' }, { included: 'project' }]).included, 'project');
+  assert.equal(strongest([{ included: 'project' }, { included: 'quoted' }]).included, 'quoted');
+  assert.equal(strongest([{ included: 'project' }, { included: 'yes' }]).included, 'yes');
+});
+
+test('a client on two plans gets the better answer when one calls it a project', () => {
+  const gets = whatClientGets({
+    clientPlans: [{ planId: 'core' }, { planId: 'complete' }],
+    features: [{ id: 'f', name: 'Workstation refresh' }],
+    values: [
+      { planId: 'core', featureId: 'f', included: 'project' },
+      { planId: 'complete', featureId: 'f', included: 'addon' },
+    ],
+    plans: [{ id: 'core', name: 'Core' }, { id: 'complete', name: 'Complete' }],
+  });
+  assert.equal(gets[0].included, 'addon');
+  assert.equal(gets[0].fromPlanName, 'Complete');
 });

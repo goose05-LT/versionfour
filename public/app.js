@@ -2928,6 +2928,7 @@ async function editCell(planId, row, cell) {
     ['addon', 'Available as an add-on'],
     ['payg', 'Pay as you go'],
     ['quoted', 'Quoted'],
+    ['project', 'Project'],
   ]) {
     const option = document.createElement('option');
     option.value = value;
@@ -3143,6 +3144,7 @@ async function newFeature() {
         ['addon', 'Add-on'],
         ['payg', 'PAYG'],
         ['quoted', 'Quoted'],
+        ['project', 'Project'],
       ]) {
         const option = document.createElement('option');
         option.value = value;
@@ -3426,6 +3428,7 @@ async function overrideInclusion(clientId, feature) {
     ['addon', 'Add-on'],
     ['payg', 'PAYG'],
     ['quoted', 'Quoted'],
+    ['project', 'Project'],
   ]) {
     const option = document.createElement('option');
     option.value = value;
@@ -4059,6 +4062,7 @@ async function openInclusion(featureId) {
           ['addon', 'Add-on'],
           ['payg', 'PAYG'],
           ['quoted', 'Quoted'],
+          ['project', 'Project'],
         ]) {
           const option = document.createElement('option');
           option.value = value;
@@ -4739,6 +4743,19 @@ const MARK_WORD = {
   addon: 'Add-on',
   payg: 'PAYG',
   quoted: 'Quoted',
+  project: 'Project',
+};
+
+// What each one means, for the legend and for the title on a cell. A word in
+// a grid square is only as good as the sentence behind it.
+const MARK_MEANING = {
+  yes: 'included in the plan',
+  no: 'not included',
+  optional: 'available if they choose it',
+  addon: 'available as a paid add-on',
+  payg: 'available, charged at our standard rates',
+  quoted: 'we will do it, quoted per instance',
+  project: 'out of scope. Scoped and quoted as a project',
 };
 
 function markCell(included, decided) {
@@ -4746,7 +4763,9 @@ function markCell(included, decided) {
   const span = text('span', MARK_WORD[included] ?? included, `mark ${included}`);
   // The tick and the cross are drawn by CSS, so the text is there for a
   // screen reader and for anybody copying the grid out.
-  span.title = MARK_WORD[included] ?? included;
+  span.title = MARK_MEANING[included]
+    ? `${MARK_WORD[included]}: ${MARK_MEANING[included]}`
+    : (MARK_WORD[included] ?? included);
   return span;
 }
 
@@ -4755,7 +4774,14 @@ function matrixLegend() {
   holder.replaceChildren();
   for (const [value, word] of Object.entries(MARK_WORD)) {
     const item = document.createElement('span');
-    item.append(text('span', '', `mark ${value}`), text('span', word));
+    // Only the tick and the cross are drawn as symbols. The rest are words
+    // already, and an empty swatch beside them reads as a stray mark.
+    if (value === 'yes' || value === 'no') {
+      item.append(text('span', '', `mark ${value}`), text('span', word));
+    } else {
+      item.append(text('span', word, `mark ${value}`));
+    }
+    item.title = MARK_MEANING[value] ?? '';
     holder.append(item);
   }
   const undecided = document.createElement('span');
