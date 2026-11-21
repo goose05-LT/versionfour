@@ -1,6 +1,8 @@
 /* The only file in VersionFour that contains a hex value. Everything else
    reads these variables. */
 
+/* The dark palette is written once here and applied by the two selectors
+   below, so there is one place a colour is ever typed. */
 :root {
   --brand: #9FCF67;
   --brand-dark: #5B9B25;
@@ -29,29 +31,63 @@
 
   --font: "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "Cascadia Mono", Consolas, "SF Mono", monospace;
+
+  /* Dark, named but not applied. */
+  --d-ink: #e8ece4;
+  --d-ink-soft: #a8b2a0;
+  --d-ink-faint: #76806e;
+  --d-surface: #1b1f19;
+  --d-surface-sunk: #141812;
+  --d-page: #0f120e;
+  --d-border: #2b3127;
+  --d-border-strong: #3c4436;
+  --d-ok: #7fc08c;
+  --d-warn: #d8ab5a;
+  --d-bad: #e0897b;
+  --d-ok-bg: #19271b;
+  --d-warn-bg: #2a2416;
+  --d-bad-bg: #2a1a17;
+  --d-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
+/* Dark because the machine is set that way, unless somebody chose light. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --ink: #e8ece4;
-    --ink-soft: #a8b2a0;
-    --ink-faint: #76806e;
-
-    --surface: #1b1f19;
-    --surface-sunk: #141812;
-    --page: #0f120e;
-    --border: #2b3127;
-    --border-strong: #3c4436;
-
-    --ok: #7fc08c;
-    --warn: #d8ab5a;
-    --bad: #e0897b;
-    --ok-bg: #19271b;
-    --warn-bg: #2a2416;
-    --bad-bg: #2a1a17;
-
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --ink: var(--d-ink);
+    --ink-soft: var(--d-ink-soft);
+    --ink-faint: var(--d-ink-faint);
+    --surface: var(--d-surface);
+    --surface-sunk: var(--d-surface-sunk);
+    --page: var(--d-page);
+    --border: var(--d-border);
+    --border-strong: var(--d-border-strong);
+    --ok: var(--d-ok);
+    --warn: var(--d-warn);
+    --bad: var(--d-bad);
+    --ok-bg: var(--d-ok-bg);
+    --warn-bg: var(--d-warn-bg);
+    --bad-bg: var(--d-bad-bg);
+    --shadow: var(--d-shadow);
   }
+}
+
+/* Dark because somebody chose it, whatever the machine says. */
+:root[data-theme="dark"] {
+  --ink: var(--d-ink);
+  --ink-soft: var(--d-ink-soft);
+  --ink-faint: var(--d-ink-faint);
+  --surface: var(--d-surface);
+  --surface-sunk: var(--d-surface-sunk);
+  --page: var(--d-page);
+  --border: var(--d-border);
+  --border-strong: var(--d-border-strong);
+  --ok: var(--d-ok);
+  --warn: var(--d-warn);
+  --bad: var(--d-bad);
+  --ok-bg: var(--d-ok-bg);
+  --warn-bg: var(--d-warn-bg);
+  --bad-bg: var(--d-bad-bg);
+  --shadow: var(--d-shadow);
 }
 
 * { box-sizing: border-box; }
@@ -1003,4 +1039,49 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 600;
   color: var(--ink-soft);
   margin-bottom: 4px;
+}
+
+/* The theme picker in the header. A segmented control rather than a single
+   toggle, because System is a real choice and not the absence of one. */
+.theme-picker {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.theme-picker button {
+  background: none;
+  border: none;
+  border-right: 1px solid var(--border);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.theme-picker button:last-child { border-right: none; }
+.theme-picker button:hover { color: var(--ink); background: var(--surface-sunk); }
+.theme-picker button[aria-pressed="true"] {
+  background: var(--brand-dark);
+  color: var(--surface);
+  font-weight: 600;
+}
+
+/* The header grew a theme picker and ran off the right-hand edge on a
+   narrower window. It wraps now, and the nav is allowed to take the second
+   line rather than squeezing everything else out of the first. */
+.app-header { flex-wrap: wrap; }
+.app-header nav { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
+.app-header .identity { min-width: 0; }
+.app-header .identity .how {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  max-width: 22ch;
+}
+.app-header .spacer { flex: 0 1 auto; }
+
+@media (max-width: 1100px) {
+  .app-header nav { order: 10; flex-basis: 100%; margin-left: 0; }
 }

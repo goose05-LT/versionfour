@@ -207,6 +207,26 @@ for (const button of document.querySelectorAll('nav button')) {
   button.addEventListener('click', () => showView(button.dataset.view));
 }
 
+// --- light and dark ---------------------------------------------------------
+//
+// theme.js has already applied the saved choice before this ran. All this
+// does is draw which one is on and let somebody change it.
+
+function markTheme(choice) {
+  for (const button of document.querySelectorAll('#theme-picker button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.themeChoice === choice));
+  }
+}
+
+if (window.v4Theme) {
+  markTheme(window.v4Theme.get());
+  for (const button of document.querySelectorAll('#theme-picker button')) {
+    button.addEventListener('click', () => {
+      markTheme(window.v4Theme.set(button.dataset.themeChoice));
+    });
+  }
+}
+
 function renderAccount(payload) {
   const user = payload.user;
   const rows = [

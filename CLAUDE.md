@@ -208,6 +208,14 @@ Lindentech green `#9FCF67`, dark green `#5B9B25`. Defined as CSS variables on
 `:root` in `public/styles.css`, redefined for dark mode. **Never write a hex
 value anywhere but that file.**
 
+Light, dark or follow the machine, picked in the header and remembered per
+browser. The dark palette is written once as `--d-*` variables and applied by
+two selectors, `@media (prefers-color-scheme: dark)` guarded with
+`:root:not([data-theme="light"])` and `:root[data-theme="dark"]`, so a colour
+is still only ever typed once. `public/theme.js` applies the saved choice
+synchronously in the head, because a module would be deferred and the page
+would paint in the wrong theme first.
+
 Vocabulary: cards with a subtle border, chips for status, one generic
 `openModal()`, accordions for long forms, toasts for feedback.
 
