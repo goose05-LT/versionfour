@@ -60,6 +60,19 @@ export function inclusiveness(planId, rows = []) {
   return { included, available };
 }
 
+// Rows every plan has an answer for. A row one plan has not been decided on
+// says nothing about how the plans compare, and counting it ranks a plan
+// lower for a gap in the data rather than for what it actually includes.
+// That is the absent-is-not-empty rule again: an undecided cell is not a
+// cross and must not weigh like one.
+export function comparableRows(plans = [], rows = []) {
+  if (plans.length < 2) return rows;
+  return rows.filter((row) => plans.every((plan) => {
+    const cell = row.cells?.find((c) => String(c.planId) === String(plan.id));
+    return Boolean(cell?.decided);
+  }));
+}
+
 // Plan groups never interleave. Current plans stand together and legacy
 // plans stand together, in group order, whichever way the columns inside a
 // group are sorted. A grid with MSP Core, Legacy Premium, MSP Complete side
@@ -78,10 +91,19 @@ function groupRank(plan) {
 // answers staircase around them.
 export function orderPlansByInclusiveness(plans = [], rows = []) {
   const entered = orderPlansAsEntered(plans);
+  // Ranked only on the rows every plan has been decided on, so one half
+  // filled row cannot shuffle the columns.
+  const basis = comparableRows(entered, rows);
 
   const scored = entered.map((plan, index) => {
-    const counts = inclusiveness(plan.id, rows);
-    return { plan, index, ...counts, known: counts.included + counts.available > 0 };
+    const counts = inclusiveness(plan.id, basis);
+    const anywhere = inclusiveness(plan.id, rows);
+    return {
+      plan,
+      index,
+      ...counts,
+      known: anywhere.included + anywhere.available > 0,
+    };
   });
 
   const known = scored

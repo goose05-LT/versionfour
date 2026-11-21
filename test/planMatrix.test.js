@@ -11,6 +11,7 @@ import {
   inclusiveness,
   orderPlansByInclusiveness,
   orderPlansAsEntered,
+  comparableRows,
   staircaseRows,
 } from '../src/domain/planMatrix.js';
 
@@ -608,4 +609,86 @@ test('the out of hours add-on reads as an add-on until somebody buys it', () => 
   assert.equal(after.included, 'yes');
   assert.equal(after.note, 'From 1 March 2026.');
   assert.equal(after.plan.included, 'addon');
+});
+
+// --- one undecided cell must not reorder the columns ------------------------
+
+test('a plan is not ranked lower for a row nobody has decided on it', () => {
+  // Glyn's real case: Governance is the most inclusive plan, but the monthly
+  // report had not been decided for it, so counting that row put it first.
+  const plans = [
+    { id: 'core', name: 'MSP Core', position: 10, planGroupId: 'cu', planGroupPosition: 10 },
+    { id: 'complete', name: 'MSP Complete', position: 20, planGroupId: 'cu', planGroupPosition: 10 },
+    { id: 'gov', name: 'MSP Complete + Governance', position: 30, planGroupId: 'cu', planGroupPosition: 10 },
+  ];
+  const features = [
+    { id: 'a', name: 'IT Maintenance', groupId: 'b', position: 10 },
+    { id: 'b', name: 'Patch Management', groupId: 'b', position: 20 },
+    { id: 'c', name: 'Monthly report', groupId: 'b', position: 30 },
+  ];
+  const values = [
+    { planId: 'core', featureId: 'a', included: 'yes' },
+    { planId: 'complete', featureId: 'a', included: 'yes' },
+    { planId: 'gov', featureId: 'a', included: 'yes' },
+    { planId: 'core', featureId: 'b', included: 'yes' },
+    { planId: 'complete', featureId: 'b', included: 'yes' },
+    { planId: 'gov', featureId: 'b', included: 'yes' },
+    // Governance has no answer here.
+    { planId: 'core', featureId: 'c', included: 'yes' },
+    { planId: 'complete', featureId: 'c', included: 'yes' },
+  ];
+
+  const matrix = buildMatrix({ plans, groups: [{ id: 'b', name: 'Managed', position: 10 }], features, values });
+  assert.deepEqual(matrix.plans.map((p) => p.name), [
+    'MSP Core', 'MSP Complete', 'MSP Complete + Governance',
+  ]);
+});
+
+test('once it is decided, a genuinely more inclusive plan still sorts right', () => {
+  const plans = [
+    { id: 'gov', name: 'Governance', position: 10, planGroupId: 'cu', planGroupPosition: 10 },
+    { id: 'core', name: 'Core', position: 20, planGroupId: 'cu', planGroupPosition: 10 },
+  ];
+  const features = [
+    { id: 'a', name: 'Shared', groupId: 'b', position: 10 },
+    { id: 'b', name: 'Governance only', groupId: 'b', position: 20 },
+  ];
+  const values = [
+    { planId: 'core', featureId: 'a', included: 'yes' },
+    { planId: 'gov', featureId: 'a', included: 'yes' },
+    { planId: 'core', featureId: 'b', included: 'no' },
+    { planId: 'gov', featureId: 'b', included: 'yes' },
+  ];
+
+  const matrix = buildMatrix({ plans, groups: [{ id: 'b', name: 'B', position: 10 }], features, values });
+  assert.deepEqual(matrix.plans.map((p) => p.name), ['Core', 'Governance']);
+});
+
+test('comparable rows are the ones every plan has an answer for', () => {
+  const plans = [{ id: 'a' }, { id: 'b' }];
+  const rows = [
+    { name: 'both', cells: [{ planId: 'a', decided: true }, { planId: 'b', decided: true }] },
+    { name: 'one', cells: [{ planId: 'a', decided: true }, { planId: 'b', decided: false }] },
+    { name: 'neither', cells: [{ planId: 'a', decided: false }, { planId: 'b', decided: false }] },
+  ];
+  assert.deepEqual(comparableRows(plans, rows).map((r) => r.name), ['both']);
+});
+
+test('with one plan every row is comparable, because there is nothing to compare', () => {
+  const rows = [{ name: 'x', cells: [{ planId: 'a', decided: false }] }];
+  assert.deepEqual(comparableRows([{ id: 'a' }], rows).map((r) => r.name), ['x']);
+});
+
+test('when nothing is fully decided the columns keep the order somebody set', () => {
+  const plans = [
+    { id: 'b', name: 'Bravo', position: 10, planGroupId: 'g', planGroupPosition: 10 },
+    { id: 'a', name: 'Alpha', position: 20, planGroupId: 'g', planGroupPosition: 10 },
+  ];
+  const matrix = buildMatrix({
+    plans,
+    groups: [{ id: 'x', name: 'X', position: 10 }],
+    features: [{ id: 'f', name: 'F', groupId: 'x', position: 10 }],
+    values: [{ planId: 'a', featureId: 'f', included: 'yes' }],
+  });
+  assert.deepEqual(matrix.plans.map((p) => p.name), ['Bravo', 'Alpha']);
 });

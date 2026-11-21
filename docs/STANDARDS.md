@@ -424,7 +424,13 @@ SECURITY
 ```
 
 Columns are ordered by how much each plan includes, ticks first and softer
-answers as the tiebreak. Rows are ordered by **which column first says yes**,
+answers as the tiebreak, **counted only over the rows every plan has an
+answer for.** A row one plan has not been decided on says nothing about how
+the plans compare, and counting it ranks a plan lower for a gap in the data
+rather than for what it actually includes. That is absent-is-not-empty again:
+an undecided cell is not a cross and must not weigh like one. It showed up
+immediately in the real matrix, where one undecided cell put MSP Complete +
+Governance, the most inclusive plan there is, on the far left. Rows are ordered by **which column first says yes**,
 so every row included everywhere comes first, then the rows the second plan
 adds, and the rows nobody includes fall to the bottom. Two rows on the same
 step are ordered by strength, so a PAYG beats a flat no.

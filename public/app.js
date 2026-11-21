@@ -2926,6 +2926,8 @@ async function editCell(planId, row, cell) {
     ['no', 'No, not included'],
     ['optional', 'Optional'],
     ['addon', 'Available as an add-on'],
+    ['payg', 'Pay as you go'],
+    ['quoted', 'Quoted'],
   ]) {
     const option = document.createElement('option');
     option.value = value;
@@ -4031,17 +4033,90 @@ async function openInclusion(featureId) {
   }
   body.append(where);
 
-  // Which plans include it, and at what. Undecided stays undecided.
-  const chips = document.createElement('div');
-  chips.className = 'head-actions';
-  for (const plan of plans) {
-    const label = plan.decided
-      ? `${plan.planName}: ${INCLUSION_MARK[plan.included]}${plan.detail ? ` (${plan.detail})` : ''}`
-      : `${plan.planName}: undecided`;
-    const kind = !plan.decided ? '' : (plan.included === 'yes' ? 'ok' : (plan.included === 'no' ? 'bad' : 'warn'));
-    chips.append(text('span', label, `chip ${kind}`.trim()));
+  // Which plans give it, set here rather than only by knowing that the cells
+  // on the grid are clickable. Finding a control by guessing is not finding
+  // a control.
+  if (plans.length) {
+    body.append(text('h3', 'Which plans give it', 'sub'));
+    const list = document.createElement('div');
+    list.className = 'pick-list';
+    const planSelects = new Map();
+
+    for (const plan of plans) {
+      const row = document.createElement('label');
+      const name = document.createElement('span');
+      name.append(text('span', plan.planName));
+      if (plan.planGroupName) name.append(text('div', plan.planGroupName, 'muted'));
+      row.append(name);
+
+      if (admin) {
+        const select = document.createElement('select');
+        for (const [value, label] of [
+          ['', 'Undecided'],
+          ['yes', 'Included'],
+          ['no', 'Not included'],
+          ['optional', 'Optional'],
+          ['addon', 'Add-on'],
+          ['payg', 'PAYG'],
+          ['quoted', 'Quoted'],
+        ]) {
+          const option = document.createElement('option');
+          option.value = value;
+          option.textContent = label;
+          if ((plan.included ?? '') === value) option.selected = true;
+          select.append(option);
+        }
+        row.append(select);
+        planSelects.set(plan.planId, { select, was: plan.included ?? '' });
+      } else {
+        row.append(text('span', plan.decided ? INCLUSION_MARK[plan.included] : 'undecided'));
+      }
+      list.append(row);
+    }
+    body.append(list);
+
+    if (admin) {
+      const tools = document.createElement('div');
+      tools.className = 'head-actions';
+      for (const [label, value] of [
+        ['Included everywhere', 'yes'],
+        ['Not included anywhere', 'no'],
+      ]) {
+        const button = text('button', label);
+        button.type = 'button';
+        button.className = 'small';
+        button.addEventListener('click', () => {
+          for (const entry of planSelects.values()) entry.select.value = value;
+        });
+        tools.append(button);
+      }
+
+      const save = text('button', 'Save the plans');
+      save.type = 'button';
+      save.className = 'small primary';
+      save.addEventListener('click', async () => {
+        // Only the cells somebody actually changed are written, so saving
+        // this does not stamp a decision on every other plan.
+        const changed = [...planSelects.entries()]
+          .filter(([, entry]) => entry.select.value !== entry.was);
+        if (!changed.length) return toast('Nothing changed', '');
+        try {
+          for (const [planId, entry] of changed) {
+            await api(`/api/plans/${planId}/features/${featureId}`, {
+              method: 'PUT', body: { included: entry.select.value || null },
+            });
+          }
+          toast(`${changed.length} plans updated`, 'ok');
+          openInclusion(featureId);
+          loadPlans();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      tools.append(save);
+      body.append(tools);
+    }
   }
-  if (plans.length) body.append(chips);
 
   // Who already does something different here, said before anybody changes
   // the matrix rather than discovered afterwards.
