@@ -153,7 +153,7 @@ Reaching the production database needs a firewall rule, which stays a human
 action: opened by hand and closed by hand.
 
 ```bash
-az postgres flexible-server firewall-rule create --resource-group versionfour-rg --server-name versionfour-db --rule-name temp-plan-copy --start-ip-address <your ip> --end-ip-address <your ip>
+az postgres flexible-server firewall-rule create --resource-group versionfour-rg --server-name versionfour-db --name temp-plan-copy --start-ip-address <your ip> --end-ip-address <your ip>
 ```
 
 ```bash
@@ -165,7 +165,7 @@ node --env-file=.env scripts/copy-plans-to-production.mjs
 ```
 
 ```bash
-az postgres flexible-server firewall-rule delete --resource-group versionfour-rg --server-name versionfour-db --rule-name temp-plan-copy --yes
+az postgres flexible-server firewall-rule delete --resource-group versionfour-rg --server-name versionfour-db --name temp-plan-copy --yes
 ```
 
 **Close the rule straight away.** It is the production database, and the rule
@@ -173,6 +173,15 @@ is open to whatever sits behind that address until it goes.
 
 `--check` reads this machine only and reports what would be copied, without
 touching production or needing the firewall open at all.
+
+Two things that cost time on 21/11/2026 and are both one-liners:
+
+- **The flag is `--name`, not `--rule-name`.** `az` rejects the whole command
+  with `unrecognized arguments` and does not suggest the right one
+- **On Windows `az` is `az.cmd`,** which Node will not spawn directly. A
+  script calling it gets `spawnSync az ENOENT`, which says nothing about why.
+  Going through the shell as one fixed string fixes it, and avoids the
+  deprecation Node raises for an args array plus `shell: true`
 
 ---
 

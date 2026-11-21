@@ -21,7 +21,7 @@
 // Reaching the production database needs a firewall rule, which is yours to
 // open and yours to close. See docs/AZURE.md.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import pg from 'pg';
 
 pg.types.setTypeParser(1082, (v) => v);
@@ -50,13 +50,37 @@ function hide(message) {
 function productionUrl() {
   // Read straight from App Service. Nobody has to paste a secret anywhere,
   // and it is never written to a file.
-  const raw = execFileSync('az', [
-    'webapp', 'config', 'appsettings', 'list',
-    '-g', 'versionfour-rg', '-n', 'versionfour-lindentech',
-    '--query', "[?name=='DATABASE_URL'].value", '-o', 'tsv',
-  ], { encoding: 'utf8', maxBuffer: 1024 * 1024 }).trim();
+  //
+  // On Windows `az` is az.cmd, which Node will not spawn directly: it fails
+  // with ENOENT and nothing explains why. There it goes through the shell as
+  // one fixed string, rather than an args array plus shell, which Node has
+  // deprecated because those arguments are concatenated and not escaped.
+  // Nothing here is interpolated either way.
+  const windows = process.platform === 'win32';
+  const options = { encoding: 'utf8', maxBuffer: 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] };
+  let raw;
+  try {
+    raw = windows
+      ? execSync(
+        'az webapp config appsettings list -g versionfour-rg -n versionfour-lindentech'
+        + ' --query "[?name==\'DATABASE_URL\'].value" -o tsv',
+        options,
+      ).trim()
+      : execFileSync('az', [
+        'webapp', 'config', 'appsettings', 'list',
+        '-g', 'versionfour-rg', '-n', 'versionfour-lindentech',
+        '--query', "[?name=='DATABASE_URL'].value", '-o', 'tsv',
+      ], options).trim();
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      throw new Error('az is not on the PATH of this shell. Open a terminal where `az account show` works and run this there.');
+    }
+    throw new Error(`az could not read the app settings: ${hide(err.stderr || err.message)}`);
+  }
 
-  if (!raw) throw new Error('App Service has no DATABASE_URL setting, or az is not signed in');
+  if (!raw) {
+    throw new Error('App Service returned no DATABASE_URL. Check `az account show` is the Version Four subscription.');
+  }
   return raw;
 }
 
