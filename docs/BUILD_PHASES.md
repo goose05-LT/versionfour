@@ -421,6 +421,19 @@ at first, and it is off in production until somebody turns it on. It keeps
 its number through the 21/11/2026 renumber because it is already built and
 moving a finished phase helps nobody.
 
+
+### Deployed again 21/11/2026, afternoon
+
+Migrations 014 to 020 applied on boot. Everything the Plans screen grew
+through the day is live: inclusion detail, plan groups, the staircase,
+client overrides, the CSV import, the Halo agreement mapping, the Quoted
+project value and the light and dark picker.
+
+**The matrix Glyn entered is not up there.** 7 plans, 42 inclusions and
+150 cells were entered against the local database, and a deploy carries
+files and not rows. The same gap as the assets: the code arrives, the
+content does not. Either it gets copied across or it gets entered again.
+
 ### Deployed 21/11/2026
 
 Phases 3, 4 and 5 went to Azure from commit `841a821`. Seven migrations
