@@ -238,9 +238,17 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
   };
 }
 
-// What this client actually gets, across every plan they hold. One list a
-// technician can read on a ticket without opening a sales document.
-export function whatClientGets({ clientPlans = [], features = [], values = [], plans = [] } = {}) {
+// What this client actually gets, across every plan they hold, with
+// anything bought or agreed on top.
+//
+// Overrides are the same shape as a standard's exception one level across. A
+// client whose plans all say no to workstation setups but who bought the
+// add-on reads as yes **and still shows the plan's answer beside it**, with
+// the reason. Flattening those into one value would lose the only
+// interesting thing on the row: that this client is different, and why.
+export function whatClientGets({
+  clientPlans = [], features = [], values = [], plans = [], overrides = [],
+} = {}) {
   const held = new Set(clientPlans
     .filter((cp) => cp && !cp.endedOn)
     .map((cp) => String(cp.planId)));
@@ -258,36 +266,68 @@ export function whatClientGets({ clientPlans = [], features = [], values = [], p
   const ordered = [...features].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)
     || String(a.name ?? '').localeCompare(String(b.name ?? '')));
 
+  const overrideBy = new Map();
+  for (const override of overrides) {
+    if (!override?.featureId || !override.included) continue;
+    overrideBy.set(String(override.featureId), override);
+  }
+
   return ordered.map((feature) => {
     const candidates = byFeature.get(String(feature.id)) ?? [];
     const best = strongest(candidates);
+    const override = overrideBy.get(String(feature.id));
 
-    if (!best) {
-      return {
-        featureId: feature.id,
-        name: feature.name,
-        domainId: feature.domainId ?? null,
-        standardId: feature.standardId ?? null,
-        // Not a cross. Nobody has said either way for the plans this client
-        // is on.
-        included: null,
-        decided: false,
-        detail: null,
-        fromPlan: null,
-        fromPlanName: null,
-      };
-    }
-
-    return {
+    const base = {
       featureId: feature.id,
       name: feature.name,
       domainId: feature.domainId ?? null,
       standardId: feature.standardId ?? null,
-      included: best.included,
-      decided: true,
-      detail: best.detail ?? null,
-      fromPlan: best.planId,
-      fromPlanName: planNames.get(String(best.planId)) ?? null,
+      // What the plans they hold say, kept whether or not it is overridden.
+      plan: best
+        ? {
+          included: best.included,
+          decided: true,
+          detail: best.detail ?? null,
+          fromPlan: best.planId,
+          fromPlanName: planNames.get(String(best.planId)) ?? null,
+        }
+        : { included: null, decided: false, detail: null, fromPlan: null, fromPlanName: null },
+    };
+
+    if (override) {
+      return {
+        ...base,
+        included: override.included,
+        decided: true,
+        detail: override.note ?? null,
+        fromPlan: null,
+        fromPlanName: null,
+        origin: 'override',
+        overrideId: override.id ?? null,
+        reason: override.reason ?? null,
+        note: override.note ?? null,
+        decidedBy: override.decidedBy ?? null,
+        decidedByName: override.decidedByName ?? null,
+        decidedAt: override.decidedAt ?? null,
+      };
+    }
+
+    return {
+      ...base,
+      // Not a cross where nobody has said either way for the plans this
+      // client is on.
+      included: base.plan.included,
+      decided: base.plan.decided,
+      detail: base.plan.detail,
+      fromPlan: base.plan.fromPlan,
+      fromPlanName: base.plan.fromPlanName,
+      origin: base.plan.decided ? 'plan' : 'none',
+      overrideId: null,
+      reason: null,
+      note: null,
+      decidedBy: null,
+      decidedByName: null,
+      decidedAt: null,
     };
   });
 }

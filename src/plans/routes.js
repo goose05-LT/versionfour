@@ -566,6 +566,55 @@ router.post('/clients/:clientId/plan', async (req, res, next) => {
   }
 });
 
+// What a client gets on top of their plan. Never accepted without a reason:
+// an add-on nobody can explain later is a billing argument waiting to happen,
+// and an inclusion somebody quietly removed is worse.
+router.put('/clients/:clientId/inclusions/:featureId', async (req, res, next) => {
+  try {
+    const { included, reason } = req.body ?? {};
+    if (!INCLUSION.has(included)) {
+      return bad(res, 'included must be yes, no, optional, addon, payg or quoted');
+    }
+    if (!reason || !String(reason).trim()) {
+      return bad(res, 'an override needs a reason');
+    }
+
+    const override = await planStore.setClientInclusion(req.user.tenantId, {
+      clientId: req.params.clientId,
+      featureId: req.params.featureId,
+      included,
+      reason: String(reason).trim(),
+      note: req.body.note ?? null,
+      decidedBy: req.user.id,
+    });
+
+    await req.audit({
+      action: Actions.CLIENT_INCLUSION_CHANGED, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { featureId: req.params.featureId, included },
+    });
+    return res.json({ override });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/clients/:clientId/inclusions/:featureId', async (req, res, next) => {
+  try {
+    await planStore.clearClientInclusion(
+      req.user.tenantId, req.params.clientId, req.params.featureId,
+    );
+    await req.audit({
+      action: Actions.CLIENT_INCLUSION_CHANGED, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { featureId: req.params.featureId, change: 'back to the plan' },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.post('/client-plans/:id/end', async (req, res, next) => {
   try {
     const clientPlan = await planStore.endClientPlan(

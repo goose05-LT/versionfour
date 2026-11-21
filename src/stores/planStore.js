@@ -577,6 +577,75 @@ export async function removeAgreementMapping(tenantId, id) {
   return { ok: true };
 }
 
+// --- what a client gets on top of their plan --------------------------------
+
+const CLIENT_INCLUSION_COLUMNS = `
+  id, tenant_id, client_id, feature_id, included, reason, note,
+  decided_by, decided_at, version, created_at, updated_at, deleted_at
+`;
+
+export async function listClientInclusions(tenantId, clientId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(CLIENT_INCLUSION_COLUMNS, 'c')}, u.name AS decided_by_name,
+            f.name AS feature_name
+       FROM client_inclusions c
+       JOIN plan_features f ON f.id = c.feature_id
+       LEFT JOIN users u ON u.id = c.decided_by
+      WHERE c.tenant_id = $1 AND c.client_id = $2 AND c.deleted_at IS NULL
+        AND f.deleted_at IS NULL`,
+    [tenantId, clientId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function setClientInclusion(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO client_inclusions
+       (tenant_id, client_id, feature_id, included, reason, note, decided_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (client_id, feature_id) WHERE deleted_at IS NULL
+     DO UPDATE SET included = EXCLUDED.included,
+                   reason = EXCLUDED.reason,
+                   note = EXCLUDED.note,
+                   decided_by = EXCLUDED.decided_by,
+                   decided_at = now(),
+                   version = client_inclusions.version + 1,
+                   updated_at = now()
+     RETURNING ${CLIENT_INCLUSION_COLUMNS}`,
+    [
+      tenantId, data.clientId, data.featureId, data.included,
+      data.reason, data.note ?? null, data.decidedBy ?? null,
+    ],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function clearClientInclusion(tenantId, clientId, featureId) {
+  const { rows } = await query(
+    `UPDATE client_inclusions SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND client_id = $2 AND feature_id = $3 AND deleted_at IS NULL
+      RETURNING id`,
+    [tenantId, clientId, featureId],
+  );
+  if (!rows[0]) throw new NotFoundError('override not found');
+  return { ok: true };
+}
+
+// Every client who differs on this inclusion, so a change to the matrix can
+// say who it will not reach.
+export async function clientsOverriding(tenantId, featureId) {
+  const { rows } = await query(
+    `SELECT c.client_id, c.included, c.reason, cl.name AS client_name
+       FROM client_inclusions c
+       JOIN clients cl ON cl.id = c.client_id
+      WHERE c.tenant_id = $1 AND c.feature_id = $2 AND c.deleted_at IS NULL
+        AND cl.deleted_at IS NULL
+      ORDER BY lower(cl.name)`,
+    [tenantId, featureId],
+  );
+  return rows.map(camelKeys);
+}
+
 // Which of these clients already hold this plan. Read only, so a preview can
 // say what it would do without doing any of it.
 export async function clientsAlreadyOnPlan(tenantId, planId, clientIds) {

@@ -526,6 +526,36 @@ The mapping is stored against the **ids**, not the names, so a subtype
 renamed in Halo keeps its mapping. Auto-apply is off per mapping by default
 and the apply previews first.
 
+### What a client gets on top of their plan
+
+Added 21/11/2026. Every current plan says no to workstation setups. One
+client bought the add-on. The matrix is right and the client is different,
+and both facts have to survive.
+
+**Same shape as a standard's exception, one level across.** The plan matrix
+is the standard; a client stores a row only where they differ. A client on
+the plain plan stores nothing, so changing what a plan includes reaches
+everybody who has not decided otherwise and nobody who has. Proved against
+two real clients: the matrix moved from `no` to `addon`, one client followed
+it and the one with an override did not.
+
+- **The plan's answer never disappears.** An overridden row reads "yes, this
+  client" with "their plan says no" beside it. Flattening those into one
+  value loses the only interesting thing on the row
+- **An override needs a reason.** An add-on nobody can explain later is a
+  billing argument waiting to happen, and an inclusion somebody quietly
+  removed is worse. There is a note field as well, for the start date, the
+  quote reference, whatever else
+- **It works both ways.** Adding the Out of Hours add-on, and taking
+  monitoring away from a client who runs their own and asked us not to
+- **An inclusion says who will not follow a change to it** before the change
+  is made, the same as a standard does
+- **Back to the plan** drops the override rather than setting the value back
+  by hand, so the client resumes inheriting
+
+A client's own screen leads with **Different for this client**, because that
+is the part somebody opened it to find.
+
 ### The join that makes this worth building
 
 An inclusion can name **the standard it is evidence for**. A client on a plan

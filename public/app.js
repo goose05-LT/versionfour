@@ -3232,8 +3232,11 @@ async function openClientPlan(clientId) {
     counts.append(
       stat(result.counts.included, 'included', 'ok'),
       stat(result.counts.optional + result.counts.addon, 'optional or add-on', 'warn'),
+      stat(result.counts.payg + result.counts.quoted, 'PAYG or quoted'),
       stat(result.counts.excluded, 'not included'),
       stat(result.counts.undecided, 'undecided', result.counts.undecided ? 'warn' : ''),
+      stat(result.counts.overridden, 'different for this client',
+        result.counts.overridden ? 'warn' : ''),
     );
     head.append(counts);
   }
@@ -3245,32 +3248,194 @@ async function openClientPlan(clientId) {
   head.append(add);
   holder.append(head);
 
-  if (result.onPlan) {
+  // What this client does differently, together and at the top, because it
+  // is the part somebody opened this screen to find.
+  const different = result.features.filter((f) => f.origin === 'override');
+  if (different.length) {
     const card = document.createElement('div');
-    card.className = 'card flush';
-    const table = document.createElement('table');
-    const thead = document.createElement('thead');
-    const hr = document.createElement('tr');
-    for (const h of ['What they get', 'Included', 'Detail', 'From']) hr.append(text('th', h));
-    thead.append(hr);
-    const tbody = document.createElement('tbody');
-    for (const feature of result.features) {
-      const tr = document.createElement('tr');
-      tr.append(text('td', feature.name));
-      const mark = document.createElement('td');
-      if (!feature.decided) mark.append(text('span', 'undecided', 'mark undecided'));
-      else mark.append(text('span', INCLUSION_MARK[feature.included],
-        `chip ${feature.included === 'yes' ? 'ok' : (feature.included === 'no' ? 'bad' : 'warn')}`));
-      tr.append(mark);
-      tr.append(text('td', feature.detail ?? ''));
-      tr.append(text('td', feature.fromPlanName ?? ''));
-      tbody.append(tr);
+    card.className = 'card';
+    card.append(text('h2', 'Different for this client'));
+    for (const feature of different) {
+      card.append(overrideBlock(feature, clientId));
     }
-    table.append(thead, tbody);
-    card.append(table);
     holder.append(card);
   }
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['What they get', 'They have', 'Detail', 'From', '']) hr.append(text('th', h));
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+
+  for (const feature of result.features) {
+    const tr = document.createElement('tr');
+
+    const nameCell = document.createElement('td');
+    const open = text('button', feature.name);
+    open.type = 'button';
+    open.className = 'row-open';
+    open.addEventListener('click', () => openInclusion(feature.featureId));
+    nameCell.append(open);
+    tr.append(nameCell);
+
+    const mark = document.createElement('td');
+    mark.append(markCell(feature.included, feature.decided));
+    if (feature.origin === 'override') {
+      mark.append(text('span', 'overridden', 'flag'));
+    }
+    tr.append(mark);
+
+    tr.append(text('td', feature.note ?? feature.detail ?? ''));
+
+    const from = document.createElement('td');
+    if (feature.origin === 'override') {
+      from.append(text('span', 'This client', 'chip warn'));
+      // The plan's answer never disappears. That this client is different is
+      // the whole point of the row.
+      from.append(text('div',
+        feature.plan.decided
+          ? `Their plan says ${INCLUSION_MARK[feature.plan.included]}`
+          : 'Their plan says nothing',
+        'muted'));
+    } else {
+      from.append(text('span', feature.fromPlanName ?? ''));
+    }
+    tr.append(from);
+
+    const actions = document.createElement('td');
+    const button = text('button', feature.origin === 'override' ? 'Change' : 'Override');
+    button.type = 'button';
+    button.className = 'small';
+    button.addEventListener('click', () => overrideInclusion(clientId, feature));
+    actions.append(button);
+    if (feature.origin === 'override') {
+      const back = text('button', 'Back to the plan');
+      back.type = 'button';
+      back.className = 'small';
+      back.addEventListener('click', async () => {
+        if (!window.confirm(`Drop the override on "${feature.name}" and go back to what their plan says?`)) return;
+        try {
+          await api(`/api/plans/clients/${clientId}/inclusions/${feature.featureId}`, { method: 'DELETE' });
+          toast('Back to the plan', 'ok');
+          openClientPlan(clientId);
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      actions.append(back);
+    }
+    tr.append(actions);
+
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  card.append(table);
+  holder.append(card);
 }
+
+function overrideBlock(feature, clientId) {
+  const block = document.createElement('div');
+  block.className = 'section-block is-out-of-scope';
+
+  const head = document.createElement('div');
+  head.className = 'section-head';
+  head.append(text('b', feature.name));
+  head.append(text('span', INCLUSION_MARK[feature.included], `chip ${feature.included === 'yes' ? 'ok' : (feature.included === 'no' ? 'bad' : 'warn')}`));
+  head.append(text('span',
+    feature.plan.decided
+      ? `their plan says ${INCLUSION_MARK[feature.plan.included]}`
+      : 'their plan says nothing',
+    'chip'));
+  block.append(head);
+
+  block.append(text('div', feature.reason ?? 'No reason recorded', 'intro'));
+  if (feature.note) block.append(text('div', feature.note, 'muted'));
+  if (feature.decidedByName) {
+    block.append(text('div', `${feature.decidedByName}, ${when(feature.decidedAt)}`, 'standard-meta'));
+  }
+  return block;
+}
+
+async function overrideInclusion(clientId, feature) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  body.append(text('p',
+    feature.plan.decided
+      ? `Their plan says ${INCLUSION_MARK[feature.plan.included]}${feature.plan.fromPlanName ? `, from ${feature.plan.fromPlanName}` : ''}.`
+      : 'Their plan says nothing about this.',
+    'muted'));
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'What this client actually gets'));
+  const select = document.createElement('select');
+  for (const [value, label] of [
+    ['yes', 'Included'],
+    ['no', 'Not included'],
+    ['optional', 'Optional'],
+    ['addon', 'Add-on'],
+    ['payg', 'PAYG'],
+    ['quoted', 'Quoted'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if (feature.origin === 'override' && feature.included === value) option.selected = true;
+    else if (feature.origin !== 'override' && value === 'yes') option.selected = true;
+    select.append(option);
+  }
+  wrap.append(select);
+
+  const reasonWrap = document.createElement('label');
+  reasonWrap.append(text('span',
+    'Why. Required, because an add-on nobody can explain later is a billing argument waiting to happen'));
+  const reason = document.createElement('textarea');
+  reason.rows = 3;
+  reason.value = feature.reason ?? '';
+  reason.placeholder = 'Bought the Add-New add-on in January.';
+  reasonWrap.append(reason);
+
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'Anything else worth knowing. Shown on the row'));
+  const note = document.createElement('input');
+  note.value = feature.note ?? '';
+  note.placeholder = 'From 1 March 2026, quote Q-1043';
+  noteWrap.append(note);
+
+  body.append(wrap, reasonWrap, noteWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!reason.value.trim()) return toast('An override needs a reason', 'bad');
+    try {
+      await api(`/api/plans/clients/${clientId}/inclusions/${feature.featureId}`, {
+        method: 'PUT',
+        body: {
+          included: select.value,
+          reason: reason.value.trim(),
+          note: note.value.trim() || null,
+        },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      openClientPlan(clientId);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(feature.name, body);
+}
+
 
 async function addClientPlan(clientId) {
   const body = document.createElement('div');
@@ -3819,6 +3984,19 @@ async function openInclusion(featureId) {
     chips.append(text('span', label, `chip ${kind}`.trim()));
   }
   if (plans.length) body.append(chips);
+
+  // Who already does something different here, said before anybody changes
+  // the matrix rather than discovered afterwards.
+  if (result.overriding?.length) {
+    const note = document.createElement('div');
+    note.className = 'notice warn';
+    note.append(text('strong',
+      `${result.overriding.length} clients have this set differently and will not change: `));
+    note.append(document.createTextNode(
+      result.overriding.map((o) => `${o.clientName} (${INCLUSION_MARK[o.included] ?? o.included})`).join(', '),
+    ));
+    body.append(note);
+  }
 
   if (!described.hasOutOfScope) {
     const warn = document.createElement('div');

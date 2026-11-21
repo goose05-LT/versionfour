@@ -73,6 +73,7 @@ export const Actions = {
   PLAN_AGREEMENT_PREVIEW: 'plan.agreement.preview',
   PLAN_AGREEMENT_APPLIED: 'plan.agreement.applied',
   CLIENT_PLAN_CHANGED: 'client.plan.changed',
+  CLIENT_INCLUSION_CHANGED: 'client.inclusion.changed',
   ONBOARDING_READ: 'onboarding.read',
   ONBOARDING_TEMPLATE_CHANGED: 'onboarding.template.changed',
   ONBOARDING_STARTED: 'onboarding.started',

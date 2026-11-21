@@ -102,12 +102,13 @@ export async function matrix(tenantId, { scope = 'current', groupId = null, sort
 // What one client actually gets, which is the question a technician asks on
 // a ticket. Undecided stays undecided: it is not drawn as a cross.
 export async function forClient(tenantId, clientId) {
-  const [clientPlans, features, values, plans, links] = await Promise.all([
+  const [clientPlans, features, values, plans, links, overrides] = await Promise.all([
     planStore.listClientPlans(tenantId, clientId),
     planStore.listFeatures(tenantId),
     planStore.listValues(tenantId),
-    planStore.listPlans(tenantId),
+    planStore.listPlans(tenantId, { scope: 'all' }),
     planStore.listFeatureLinks(tenantId),
+    planStore.listClientInclusions(tenantId, clientId),
   ]);
 
   const linksByFeature = new Map();
@@ -117,7 +118,7 @@ export async function forClient(tenantId, clientId) {
     linksByFeature.get(key).push(link);
   }
 
-  const gets = whatClientGets({ clientPlans, features, values, plans })
+  const gets = whatClientGets({ clientPlans, features, values, plans, overrides })
     .map((entry) => ({ ...entry, links: linksByFeature.get(String(entry.featureId)) ?? [] }));
 
   const current = clientPlans.filter((cp) => !cp.endedOn);
@@ -130,8 +131,12 @@ export async function forClient(tenantId, clientId) {
       included: gets.filter((g) => g.included === 'yes').length,
       optional: gets.filter((g) => g.included === 'optional').length,
       addon: gets.filter((g) => g.included === 'addon').length,
+      payg: gets.filter((g) => g.included === 'payg').length,
+      quoted: gets.filter((g) => g.included === 'quoted').length,
       excluded: gets.filter((g) => g.included === 'no').length,
       undecided: gets.filter((g) => !g.decided).length,
+      // What this client does differently, which is the number worth seeing.
+      overridden: gets.filter((g) => g.origin === 'override').length,
     },
   };
 }
@@ -142,10 +147,11 @@ export async function inclusionDetail(tenantId, id) {
   const feature = await planStore.findFeature(tenantId, id);
   if (!feature) return null;
 
-  const [links, plans, values] = await Promise.all([
+  const [links, plans, values, overriding] = await Promise.all([
     planStore.listLinksForFeature(tenantId, id),
-    planStore.listPlans(tenantId),
+    planStore.listPlans(tenantId, { scope: 'all' }),
     planStore.listValues(tenantId),
+    planStore.clientsOverriding(tenantId, id),
   ]);
 
   const byPlan = new Map(values
@@ -170,6 +176,9 @@ export async function inclusionDetail(tenantId, id) {
     described: describedness(feature.body),
     links,
     plans: inPlans,
+    // Who already does something different here, so a change to the matrix
+    // says who it will not reach before it is made.
+    overriding,
   };
 }
 

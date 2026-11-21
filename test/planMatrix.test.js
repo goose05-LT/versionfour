@@ -464,3 +464,148 @@ test('two unfilled plans keep their order relative to each other', () => {
     'MSP Core', 'MSP Complete', 'MSP Complete + Governance', 'Legacy Premium',
   ]);
 });
+
+// --- what a client gets on top of their plan --------------------------------
+//
+// Glyn's example: every current plan says no to workstation setups, and one
+// client bought it as an add-on.
+
+const SETUP_PLANS = [
+  { id: 'core', name: 'MSP Core', position: 10 },
+  { id: 'complete', name: 'MSP Complete', position: 20 },
+  { id: 'gov', name: 'MSP Complete + Governance', position: 30 },
+];
+
+const SETUP_FEATURES = [
+  { id: 'setup', name: 'Workstation setup', position: 10 },
+  { id: 'ooh', name: 'Out of hours support', position: 20 },
+  { id: 'mon', name: 'Monitoring', position: 30 },
+];
+
+const SETUP_VALUES = [
+  { planId: 'core', featureId: 'setup', included: 'no' },
+  { planId: 'complete', featureId: 'setup', included: 'no' },
+  { planId: 'gov', featureId: 'setup', included: 'no' },
+  { planId: 'core', featureId: 'ooh', included: 'no' },
+  { planId: 'complete', featureId: 'ooh', included: 'addon' },
+  { planId: 'gov', featureId: 'ooh', included: 'addon' },
+  { planId: 'core', featureId: 'mon', included: 'yes' },
+  { planId: 'complete', featureId: 'mon', included: 'yes' },
+  { planId: 'gov', featureId: 'mon', included: 'yes' },
+];
+
+function gets(overrides = [], planIds = ['complete']) {
+  return whatClientGets({
+    clientPlans: planIds.map((planId) => ({ planId })),
+    features: SETUP_FEATURES,
+    values: SETUP_VALUES,
+    plans: SETUP_PLANS,
+    overrides,
+  });
+}
+
+test('with no override the client gets exactly what the plan says', () => {
+  const setup = gets().find((g) => g.featureId === 'setup');
+  assert.equal(setup.included, 'no');
+  assert.equal(setup.origin, 'plan');
+  assert.equal(setup.fromPlanName, 'MSP Complete');
+});
+
+test('an override turns a cross into a tick for this client only', () => {
+  const setup = gets([{
+    id: 'o1', featureId: 'setup', included: 'yes',
+    reason: 'Bought the Add-New add-on in January.',
+  }]).find((g) => g.featureId === 'setup');
+
+  assert.equal(setup.included, 'yes');
+  assert.equal(setup.origin, 'override');
+  assert.equal(setup.reason, 'Bought the Add-New add-on in January.');
+});
+
+test('the plan answer stays visible beside the override', () => {
+  const setup = gets([{ id: 'o1', featureId: 'setup', included: 'yes', reason: 'Add-on.' }])
+    .find((g) => g.featureId === 'setup');
+
+  assert.equal(setup.plan.included, 'no',
+    'the row still says what the plan says, because that is the interesting part');
+  assert.equal(setup.plan.fromPlanName, 'MSP Complete');
+});
+
+test('an override can take something away as well as add it', () => {
+  const mon = gets([{
+    id: 'o2', featureId: 'mon', included: 'no',
+    reason: 'They run their own monitoring and asked us not to.',
+  }]).find((g) => g.featureId === 'mon');
+
+  assert.equal(mon.included, 'no');
+  assert.equal(mon.plan.included, 'yes');
+  assert.equal(mon.origin, 'override');
+});
+
+test('an override only touches the row it names', () => {
+  const all = gets([{ id: 'o1', featureId: 'setup', included: 'yes', reason: 'Add-on.' }]);
+  assert.equal(all.find((g) => g.featureId === 'ooh').origin, 'plan');
+  assert.equal(all.find((g) => g.featureId === 'mon').origin, 'plan');
+});
+
+test('an override on a row no plan decided still reads as a decision', () => {
+  const only = whatClientGets({
+    clientPlans: [{ planId: 'core' }],
+    features: [{ id: 'new', name: 'Something new', position: 10 }],
+    values: [],
+    plans: SETUP_PLANS,
+    overrides: [{ id: 'o3', featureId: 'new', included: 'yes', reason: 'Agreed separately.' }],
+  })[0];
+
+  assert.equal(only.included, 'yes');
+  assert.equal(only.origin, 'override');
+  assert.equal(only.plan.decided, false, 'and the plan still says nobody decided');
+});
+
+test('a row nobody decided and nobody overrode is undecided, not a cross', () => {
+  const none = whatClientGets({
+    clientPlans: [{ planId: 'core' }],
+    features: [{ id: 'new', name: 'Something new', position: 10 }],
+    values: [],
+    plans: SETUP_PLANS,
+  })[0];
+
+  assert.equal(none.included, null);
+  assert.equal(none.decided, false);
+  assert.equal(none.origin, 'none');
+});
+
+test('an override with no value is ignored rather than blanking the row', () => {
+  const setup = gets([{ id: 'o1', featureId: 'setup', included: null, reason: 'x' }])
+    .find((g) => g.featureId === 'setup');
+  assert.equal(setup.origin, 'plan');
+  assert.equal(setup.included, 'no');
+});
+
+test('an overridden inclusion is evidence for its standard like any other', () => {
+  const result = whatClientGets({
+    clientPlans: [{ planId: 'core' }],
+    features: [{ id: 'mfa', name: 'MFA', position: 10, standardId: 's-mfa' }],
+    values: [{ planId: 'core', featureId: 'mfa', included: 'no' }],
+    plans: SETUP_PLANS,
+    overrides: [{ id: 'o4', featureId: 'mfa', included: 'yes', reason: 'Bought separately.' }],
+  });
+  const evidence = evidenceForStandards(result, [{ id: 'mfa', name: 'MFA' }]);
+  assert.equal(evidence.length, 1);
+  assert.equal(evidence[0].included, 'yes');
+});
+
+test('the out of hours add-on reads as an add-on until somebody buys it', () => {
+  const before = gets().find((g) => g.featureId === 'ooh');
+  assert.equal(before.included, 'addon');
+  assert.equal(before.origin, 'plan');
+
+  const after = gets([{
+    id: 'o5', featureId: 'ooh', included: 'yes',
+    reason: 'Out of Hours add-on purchased.', note: 'From 1 March 2026.',
+  }]).find((g) => g.featureId === 'ooh');
+
+  assert.equal(after.included, 'yes');
+  assert.equal(after.note, 'From 1 March 2026.');
+  assert.equal(after.plan.included, 'addon');
+});
