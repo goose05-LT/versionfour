@@ -405,9 +405,9 @@ reveal, a break-glass path, and a threat model written down before any code.
 | 0 Foundation | Done, deployed |
 | 1 Sign in and audit log | Done, real Entra sign in and a real refusal, both audited |
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
-| 3 Assets and the type map | Done, 7,939 assets, types being mapped |
-| 4 Documentation, processes, checklists | Processes and checklists done. Technology domains, documents and network information not started |
-| 5 Standards, plans and onboarding | Built 21/11/2026, local only. 31 of 109 standards written down |
+| 3 Assets and the type map | Done. Deployed 21/11/2026. 7,939 assets locally, none in production yet |
+| 4 Documentation, processes, checklists | Processes and checklists done and deployed. Technology domains, documents and network information not started |
+| 5 Standards, plans and onboarding | Built and deployed 21/11/2026. 31 of 109 standards written down |
 | 6 Identity across systems | Not started |
 | 7 Documentation core, search, versions | Not started |
 | 8 Scheduled sync | Done, built early, off in production until switched on |
@@ -421,9 +421,35 @@ at first, and it is off in production until somebody turns it on. It keeps
 its number through the 21/11/2026 renumber because it is already built and
 moving a finished phase helps nobody.
 
-Production currently has phase 0 to 2 and the scheduler. **Assets, processes,
-checklists, standards, plans and onboarding are all local only.** That gap is
-now three phases wide and is the next thing worth closing.
+### Deployed 21/11/2026
+
+Phases 3, 4 and 5 went to Azure from commit `841a821`. Seven migrations
+applied on boot, 007 through 013, and the log is the witness:
+
+```
+[migrate] applied 007_assets.sql in 187ms
+[migrate] applied 008_excluded_types.sql in 76ms
+[migrate] applied 009_processes.sql in 193ms
+[migrate] applied 010_standards.sql in 210ms
+[migrate] applied 011_standards_seed.sql in 62ms
+[migrate] applied 012_plans.sql in 192ms
+[migrate] applied 013_onboarding.sql in 160ms
+[boot] seeded 35 asset types
+```
+
+**The code is deployed. Most of the data is not, and the two are different.**
+Production has the schema, the 35 asset types, the 14 technology domains and
+the 31 standards, because those are seeded by a migration. It has **no
+assets**, because the 7,939 sitting locally were imported into a local
+database and a deploy does not carry rows. Production's asset import has to
+be run against production, from the Import screen, the same preview-then-
+apply way it was run locally.
+
+The sign in also hit the gotcha this file already records: `AADSTS70043` at
+the six hour conditional access cap, with `az account show` reading happily
+from the cache while every real call failed. `az logout` then a fresh login
+fixed it, and a real API call rather than `az account show` is what proved
+it.
 
 ---
 
