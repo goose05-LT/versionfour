@@ -407,7 +407,7 @@ reveal, a break-glass path, and a threat model written down before any code.
 | 2 Client list and sites | Done, 65 clients and 193 sites live |
 | 3 Assets and the type map | Done. Deployed 21/11/2026. 7,939 assets locally, none in production yet |
 | 4 Documentation, processes, checklists | Processes and checklists done and deployed. Technology domains, documents and network information not started |
-| 5 Standards, plans and onboarding | Built and deployed 21/11/2026. 31 of 109 standards written down |
+| 5 Standards, plans and onboarding | Built and deployed 21/11/2026. The Cyber-First matrix is live: 7 plans, 42 inclusions, 150 cells. 31 of 109 standards written down |
 | 6 Identity across systems | Not started |
 | 7 Documentation core, search, versions | Not started |
 | 8 Scheduled sync | Done, built early, off in production until switched on |
@@ -421,6 +421,14 @@ at first, and it is off in production until somebody turns it on. It keeps
 its number through the 21/11/2026 renumber because it is already built and
 moving a finished phase helps nobody.
 
+**Production has every phase that is built.** The content is a different
+question, and the honest list as at 21/11/2026 is: clients, sites, asset
+types, technology domains, standards and the Cyber-First plan matrix are up
+there; **7,939 assets are not**, because they were imported into a local
+database and the import has to be run against production the same
+preview-then-apply way; and nobody has written a process, an onboarding
+template or an assessment yet.
+
 
 ### Deployed again 21/11/2026, afternoon
 
@@ -429,10 +437,20 @@ through the day is live: inclusion detail, plan groups, the staircase,
 client overrides, the CSV import, the Halo agreement mapping, the Quoted
 project value and the light and dark picker.
 
-**The matrix Glyn entered is not up there.** 7 plans, 42 inclusions and
-150 cells were entered against the local database, and a deploy carries
-files and not rows. The same gap as the assets: the code arrives, the
-content does not. Either it gets copied across or it gets entered again.
+**The matrix went up separately, and that is the lesson.** 7 plans, 42
+inclusions, 150 cells, 4 bands, 49 group links and 2 Halo agreement mappings
+were entered against the local database in a day, and a deploy carries files
+and not rows. The same gap as the assets: the code arrives, the content does
+not.
+
+So it was copied with `scripts/copy-plans-to-production.mjs`, behind a
+firewall rule opened and closed by hand, and Glyn confirmed the matrix on the
+live site. See `docs/AZURE.md` for the procedure and for the two one-line
+traps that cost an hour: the flag is `--name` and not `--rule-name`, and on
+Windows Node cannot spawn `az.cmd` directly.
+
+**Plans is now the first screen somebody can use for real work.** It is also
+the first content that exists in production and not only on a laptop.
 
 ### Deployed 21/11/2026
 
