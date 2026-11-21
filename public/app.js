@@ -1793,7 +1793,10 @@ async function start() {
   $('how').textContent = payload.user.email;
 
   const isAdmin = payload.user.role === 'admin';
-  for (const button of document.querySelectorAll('nav button[data-admin]')) {
+  // Every admin-only control, not just the nav ones. Scoping this to the nav
+  // meant the New standard process button was never drawn for anybody, so
+  // the screen looked finished while the only way in was missing.
+  for (const button of document.querySelectorAll('[data-admin]')) {
     button.hidden = !isAdmin;
   }
 
