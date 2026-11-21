@@ -1105,3 +1105,11 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .matrix td.cell .mark { display: inline-block; }
 .legend .mark { font-size: 14px; }
 .legend .mark.yes::before, .legend .mark.no::before { font-size: 15px; }
+
+/* "Quoted project" is two words in a 140px cell, so it wraps rather than
+   pushing the column wider than the plan names above it. */
+.matrix td.cell .mark.project {
+  white-space: normal;
+  line-height: 1.25;
+  max-width: 100%;
+}

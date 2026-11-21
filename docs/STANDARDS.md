@@ -335,20 +335,24 @@ the last two, importing the guide would quietly lose information.
 | `addon` | Add-on |
 | `payg` | PAYG |
 | `quoted` | Quoted |
-| `project` | Project |
+| `project` | Quoted project |
 | no row at all | undecided, and never a cross |
 
-**Quoted and Project are not the same thing**, and the matrix needs both.
-Quoted is work inside the service, priced per instance, which is how the
-guide prices service requests on MSP Complete. Project is **outside the
-plan**: not business as usual, scoped and quoted as a project, with a
-statement of work for an infrastructure one. The guide's own
-changes-and-projects table already separates them, charging a BAU project and
-an infrastructure project by formal quote. A technician reading Project in a
-cell knows not to just do it.
+**Quoted and Quoted project are not the same thing**, and the matrix needs
+both. **Quoted** is work inside the service priced per instance, which is how
+the guide prices service requests on MSP Complete. **Quoted project** is
+outside the plan: not business as usual, scoped and quoted, with a statement
+of work for an infrastructure one.
+
+The guide's own changes-and-projects table already separates them, charging a
+BAU project and an infrastructure project by formal quote, and its
+what-is-not-included section says projects, office moves and migrations are
+quoted separately. A technician reading **Quoted project** in a cell knows
+not to just go and do it, which is the whole reason for a second word.
 
 It is drawn in a dashed outline rather than as a plain word, so it does not
-read as one of the "you get this" answers.
+read as one of the "you get this" answers sitting beside PAYG. The stored
+value stays `project`; only the label is the longer phrase.
 
 For a client on more than one plan the strongest answer wins: included beats
 available beats chargeable, and a cross never beats anything, because "this

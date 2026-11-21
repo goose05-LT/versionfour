@@ -264,3 +264,22 @@ test('quoted and project stay different things', () => {
   assert.equal(preview.items[0].cells[0].included, 'quoted');
   assert.equal(preview.items[1].cells[0].included, 'project');
 });
+
+test('the words somebody would actually type for a quoted project are read', () => {
+  for (const word of ['Quoted project', 'Project', 'Project work', 'Formal quote', 'SOW']) {
+    const preview = planImportPreview(
+      `Inclusion,Core\nThing,${word}`,
+      { plans: [], groups: [], features: [] },
+    );
+    assert.equal(preview.items[0].cells[0].included, 'project', `failed for "${word}"`);
+  }
+});
+
+test('a quoted project is still told apart from a quote', () => {
+  const preview = planImportPreview(
+    'Inclusion,Core\nA,Quoted\nB,Quoted project',
+    { plans: [], groups: [], features: [] },
+  );
+  assert.equal(preview.items[0].cells[0].included, 'quoted');
+  assert.equal(preview.items[1].cells[0].included, 'project');
+});

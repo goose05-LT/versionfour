@@ -2928,7 +2928,7 @@ async function editCell(planId, row, cell) {
     ['addon', 'Available as an add-on'],
     ['payg', 'Pay as you go'],
     ['quoted', 'Quoted'],
-    ['project', 'Project'],
+    ['project', 'Quoted project'],
   ]) {
     const option = document.createElement('option');
     option.value = value;
@@ -3144,7 +3144,7 @@ async function newFeature() {
         ['addon', 'Add-on'],
         ['payg', 'PAYG'],
         ['quoted', 'Quoted'],
-        ['project', 'Project'],
+        ['project', 'Quoted project'],
       ]) {
         const option = document.createElement('option');
         option.value = value;
@@ -3428,7 +3428,7 @@ async function overrideInclusion(clientId, feature) {
     ['addon', 'Add-on'],
     ['payg', 'PAYG'],
     ['quoted', 'Quoted'],
-    ['project', 'Project'],
+    ['project', 'Quoted project'],
   ]) {
     const option = document.createElement('option');
     option.value = value;
@@ -4062,7 +4062,7 @@ async function openInclusion(featureId) {
           ['addon', 'Add-on'],
           ['payg', 'PAYG'],
           ['quoted', 'Quoted'],
-          ['project', 'Project'],
+          ['project', 'Quoted project'],
         ]) {
           const option = document.createElement('option');
           option.value = value;
@@ -4743,7 +4743,7 @@ const MARK_WORD = {
   addon: 'Add-on',
   payg: 'PAYG',
   quoted: 'Quoted',
-  project: 'Project',
+  project: 'Quoted project',
 };
 
 // What each one means, for the legend and for the title on a cell. A word in
@@ -4755,7 +4755,7 @@ const MARK_MEANING = {
   addon: 'available as a paid add-on',
   payg: 'available, charged at our standard rates',
   quoted: 'we will do it, quoted per instance',
-  project: 'out of scope. Scoped and quoted as a project',
+  project: 'out of scope of the plan. Scoped and quoted as a project',
 };
 
 function markCell(included, decided) {
