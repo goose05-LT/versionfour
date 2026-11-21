@@ -392,24 +392,47 @@ rather than counted as a change, because a bulk apply that reports work it
 did not do is worse than one that does nothing.
 
 **Halo's agreements can drive it.** `/ClientContract` is read-only through
-the normal seam. What it actually gives, measured against the live tenant on
-21/11/2026 across 494 contracts:
+the normal seam. The field names do not say what Halo's own contract screen
+says, and the first version of this got it wrong by trusting them. Checked
+against the screen for BOU0001 on 21/11/2026:
 
-| Field | What is really there |
-|---|---|
-| `contracttype_name` | 2 values: Fixed (490) and Pre-Pay (4). **Billing type, not service plan** |
-| `subtype` | a bare integer. 1 (335), none (46), 0 (36), 9 (28), 5 (16), then a tail |
-| `client_id` | on every one of the 494 |
+| Halo's screen | The API field | Reads as |
+|---|---|---|
+| **Contract Type** | `billingdescription` | Managed Services Agreement |
+| **Agreement Subtype** | `subtype` | MSP - Legacy Premium |
+| Labour Type | `contracttype_name` | Fixed |
 
-**Halo will not tell us what a subtype means.** `/ClientContract/{id}`
-returns 401 for the API application we hold, and no reachable lookup resolves
-a subtype id to a name. So the mapping screen shows the pair with its live
-counts and **a person writes the name and picks the plan**, the same rule as
-the asset type map: the system shows what it found, a person decides.
+`contracttype_name` is the **labour type**. Mapping on it gave two useless
+buckets, Fixed and Pre-Pay.
 
-Auto-apply is off per mapping by default, and the apply previews first. On
-the live tenant, Fixed / subtype 1 alone covers 146 Halo clients, 54 of them
-managed clients in VersionFour.
+Both real fields come back as bare integers, and no endpoint we can reach
+names them: `/ClientContract/{id}` returns 401 for the API application we
+hold. The names are in Halo's lookups, found by asking `/Lookup` for every
+lookup at once, since `/Lookup?contract_id=<any>` returns all 2,450 entries
+each carrying its `lookupid`:
+
+- **lookup 28**, the contract type: Managed Services Agreement, IT Support
+  Complete, IT Support Core, Microsoft 365 License Agreement, Data Service
+  Agreement, Hosting Service Agreement and the rest
+- **lookup 76**, the agreement subtype: MSP - Core, MSP - Complete,
+  MSP - Legacy Premium, MSP - Legacy Standard, MSP - Legacy Essentials,
+  MSP - Legacy Ultimate, ISP, M365 - CSP, Unmanaged
+
+Those two lookup ids are per-instance Halo configuration, so the connector
+reads them live rather than holding a copy. A pair Halo will not name shows
+its bare id and says so, which is the honest failure.
+
+**The pair is the key, and both halves matter.** On the live tenant the
+single biggest pair is *Microsoft 365 License Agreement / MSP - Legacy
+Premium*, 74 active across 43 managed clients. That is a licence agreement,
+not a service plan. The same subtype under *Managed Services Agreement* is
+50 active across 34 managed clients, and that one is the plan. Mapping on
+subtype alone would have put every M365 licence agreement onto a managed
+services plan.
+
+The mapping is stored against the **ids**, not the names, so a subtype
+renamed in Halo keeps its mapping. Auto-apply is off per mapping by default
+and the apply previews first.
 
 ### The join that makes this worth building
 

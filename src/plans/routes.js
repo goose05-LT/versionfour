@@ -115,8 +115,11 @@ router.get('/agreements', requireAdmin, async (req, res, next) => {
 
 router.put('/agreements', requireAdmin, async (req, res, next) => {
   try {
-    const { planId, agreementType } = req.body ?? {};
-    if (!planId || !agreementType) return bad(res, 'planId and agreementType are required');
+    const { planId } = req.body ?? {};
+    if (!planId) return bad(res, 'planId is required');
+    if (req.body.agreementTypeId == null && req.body.agreementSubtype == null) {
+      return bad(res, 'a mapping needs a contract type or an agreement subtype');
+    }
     const mapping = await planStore.setAgreementMapping(req.user.tenantId, {
       ...req.body, createdBy: req.user.id,
     });
@@ -124,7 +127,8 @@ router.put('/agreements', requireAdmin, async (req, res, next) => {
       action: Actions.PLAN_AGREEMENT_MAPPED, outcome: 'ok',
       objectType: 'plan', objectId: planId,
       detail: {
-        agreementType, agreementSubtype: req.body.agreementSubtype ?? null,
+        agreementTypeId: req.body.agreementTypeId ?? null,
+        agreementSubtype: req.body.agreementSubtype ?? null,
         autoApply: mapping.autoApply,
       },
     });

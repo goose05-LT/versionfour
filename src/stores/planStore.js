@@ -443,7 +443,8 @@ export async function bulkAddClientPlans(tenantId, planId, clientIds, { source =
 // --- Halo agreement mappings ------------------------------------------------
 
 const MAPPING_COLUMNS = `
-  id, tenant_id, plan_id, agreement_type, agreement_subtype, label,
+  id, tenant_id, plan_id, agreement_type_id, agreement_type,
+  agreement_subtype, subtype_label, label,
   auto_apply, created_by, version, created_at, updated_at, deleted_at
 `;
 
@@ -453,7 +454,7 @@ export async function listAgreementMappings(tenantId) {
        FROM plan_agreement_mappings m
        JOIN plans p ON p.id = m.plan_id
       WHERE m.tenant_id = $1 AND m.deleted_at IS NULL
-      ORDER BY lower(m.agreement_type), m.agreement_subtype NULLS FIRST`,
+      ORDER BY m.agreement_type_id NULLS FIRST, m.agreement_subtype NULLS FIRST`,
     [tenantId],
   );
   return rows.map(camelKeys);
@@ -462,20 +463,24 @@ export async function listAgreementMappings(tenantId) {
 export async function setAgreementMapping(tenantId, data) {
   const { rows } = await query(
     `INSERT INTO plan_agreement_mappings
-       (tenant_id, plan_id, agreement_type, agreement_subtype, label, auto_apply, created_by)
-     VALUES ($1, $2, $3, $4, $5, COALESCE($6, false), $7)
-     ON CONFLICT (tenant_id, lower(agreement_type), COALESCE(agreement_subtype, -1))
+       (tenant_id, plan_id, agreement_type_id, agreement_type,
+        agreement_subtype, subtype_label, label, auto_apply, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, false), $9)
+     ON CONFLICT (tenant_id, COALESCE(agreement_type_id, -1), COALESCE(agreement_subtype, -1))
        WHERE deleted_at IS NULL
      DO UPDATE SET plan_id = EXCLUDED.plan_id,
+                   agreement_type = EXCLUDED.agreement_type,
+                   subtype_label = EXCLUDED.subtype_label,
                    label = EXCLUDED.label,
                    auto_apply = EXCLUDED.auto_apply,
                    version = plan_agreement_mappings.version + 1,
                    updated_at = now()
      RETURNING ${MAPPING_COLUMNS}`,
     [
-      tenantId, data.planId, data.agreementType,
-      data.agreementSubtype ?? null, data.label ?? null,
-      data.autoApply ?? null, data.createdBy ?? null,
+      tenantId, data.planId,
+      data.agreementTypeId ?? null, data.agreementType ?? null,
+      data.agreementSubtype ?? null, data.subtypeLabel ?? null,
+      data.label ?? null, data.autoApply ?? null, data.createdBy ?? null,
     ],
   );
   return camelKeys(rows[0]);

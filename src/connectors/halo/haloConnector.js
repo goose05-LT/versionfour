@@ -237,40 +237,86 @@ export function createHaloConnector(config) {
     };
   }
 
-  // Client agreements, which Halo calls contracts. Read-only, and used only
-  // to read the agreement type and subtype against a client id.
+  // The two Halo lookups that name a contract. Found by asking /Lookup for
+  // every lookup at once and searching the result, because no endpoint we can
+  // reach names them directly. Per-instance configuration, so they are read
+  // live rather than copied into this file.
+  const CONTRACT_TYPE_LOOKUP = 28;
+  const AGREEMENT_SUBTYPE_LOOKUP = 76;
+
+  async function readLookup(lookupId) {
+    try {
+      const page = await client.get('/Lookup', { lookupid: lookupId });
+      const rows = readRows(page);
+      const byId = new Map();
+      for (const row of rows) {
+        if (row?.id === undefined || row?.id === null) continue;
+        byId.set(Number(row.id), String(row.name ?? '').trim() || null);
+      }
+      return byId;
+    } catch {
+      // A lookup we cannot read means the ids moved or the scope changed.
+      // The caller shows the bare number and says the name could not be
+      // read, which beats inventing one.
+      return new Map();
+    }
+  }
+
+  async function listAgreementLookups() {
+    const [types, subtypes] = await Promise.all([
+      readLookup(CONTRACT_TYPE_LOOKUP),
+      readLookup(AGREEMENT_SUBTYPE_LOOKUP),
+    ]);
+    return { types, subtypes };
+  }
+
+  // Client agreements, which Halo calls contracts. Read-only.
   //
-  // What this endpoint actually gives us, measured on 21/11/2026:
-  // contracttype_name is the billing type (Fixed or Pre-Pay), subtype is a
-  // bare integer with no name attached, and /ClientContract/{id} returns 401
-  // for the API application we hold. So the type and subtype come back as
-  // Halo has them and a person names the subtype here. See
-  // migrations/015_plan_values_and_agreements.sql.
+  // Checked against Halo's own contract screen on 21/11/2026, because the
+  // field names do not say what the screen says:
+  //
+  //   Contract Type      billingdescription, through lookup 28
+  //   Agreement Subtype  subtype, through lookup 76
+  //   Labour Type        contracttype_name, which reads Fixed or Pre-Pay
+  //
+  // The first version of this mapped on contracttype_name and was wrong.
   async function listContracts({ includeInactive = false } = {}) {
-    const page = await client.get('/ClientContract', {
-      count: 2000,
-      includeinactive: includeInactive,
-    });
+    const [page, lookups] = await Promise.all([
+      client.get('/ClientContract', { count: 2000, includeinactive: includeInactive }),
+      listAgreementLookups(),
+    ]);
     const rows = readRows(page);
 
-    // Shaped down to the four fields this feature uses. The rest of a
-    // contract is billing detail VersionFour has no business holding.
-    return rows.map((row) => ({
-      haloId: row.id,
-      clientHaloId: row.client_id ?? null,
-      agreementType: row.contracttype_name ?? String(row.contracttype ?? ''),
-      agreementSubtype: row.subtype === null || row.subtype === undefined
-        ? null
-        : Number(row.subtype),
-      active: row.active === true,
-      status: row.contract_status ?? null,
-    }));
+    const numberOrNull = (value) => (
+      value === null || value === undefined || value === '' ? null : Number(value)
+    );
+
+    // Shaped down to what this feature uses. The rest of a contract is
+    // billing detail VersionFour has no business holding.
+    return rows.map((row) => {
+      const typeId = numberOrNull(row.billingdescription);
+      const subtypeId = numberOrNull(row.subtype);
+      return {
+        haloId: row.id,
+        clientHaloId: row.client_id ?? null,
+        agreementTypeId: typeId,
+        agreementType: typeId === null ? null : (lookups.types.get(typeId) ?? null),
+        agreementSubtype: subtypeId,
+        agreementSubtypeName: subtypeId === null ? null : (lookups.subtypes.get(subtypeId) ?? null),
+        // Kept because it is genuinely useful and is what the old code
+        // mistook for the contract type.
+        labourType: row.contracttype_name ?? null,
+        active: row.active === true,
+        status: row.contract_status ?? null,
+      };
+    });
   }
 
   return {
     testConnection,
     listClients,
     listContracts,
+    listAgreementLookups,
     listSites,
     getSiteDetails,
     listAssets,

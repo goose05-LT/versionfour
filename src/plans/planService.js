@@ -270,6 +270,13 @@ function keyFrom(name) {
 
 // --- Halo agreements --------------------------------------------------------
 
+// The key is the pair of Halo ids, never the names. A subtype renamed in Halo
+// keeps its mapping; a subtype that is genuinely a different one does not
+// inherit somebody else's plan.
+function pairKey(typeId, subtypeId) {
+  return `${typeId ?? ''}::${subtypeId ?? ''}`;
+}
+
 // What Halo actually has, with counts, so the mapping screen offers real
 // type and subtype pairs rather than a free text box. Same shape as the asset
 // type map: show what was found, let a person decide what it means.
@@ -285,11 +292,13 @@ export async function agreementOptions(tenantId) {
   const pairs = new Map();
 
   for (const contract of contracts) {
-    const key = `${contract.agreementType}::${contract.agreementSubtype ?? ''}`;
+    const key = pairKey(contract.agreementTypeId, contract.agreementSubtype);
     if (!pairs.has(key)) {
       pairs.set(key, {
+        agreementTypeId: contract.agreementTypeId,
         agreementType: contract.agreementType,
         agreementSubtype: contract.agreementSubtype,
+        agreementSubtypeName: contract.agreementSubtypeName,
         total: 0,
         active: 0,
         clients: new Set(),
@@ -313,7 +322,7 @@ export async function agreementOptions(tenantId) {
 
   const mappings = await planStore.listAgreementMappings(tenantId);
   const byPair = new Map(mappings.map((m) => [
-    `${String(m.agreementType).toLowerCase()}::${m.agreementSubtype ?? ''}`, m,
+    pairKey(m.agreementTypeId, m.agreementSubtype), m,
   ]));
 
   return {
@@ -325,8 +334,13 @@ export async function agreementOptions(tenantId) {
           .filter(Boolean)
           .sort((a, b) => a.localeCompare(b));
         return {
+          agreementTypeId: pair.agreementTypeId,
           agreementType: pair.agreementType,
           agreementSubtype: pair.agreementSubtype,
+          agreementSubtypeName: pair.agreementSubtypeName,
+          // Said plainly rather than left as a blank. A name Halo would not
+          // give us is a different fact from a subtype that has no name.
+          namesRead: Boolean(pair.agreementType || pair.agreementSubtypeName),
           total: pair.total,
           active: pair.active,
           clients: pair.clients.size,
@@ -335,9 +349,7 @@ export async function agreementOptions(tenantId) {
           // this screen is not a back door into the other 1,436.
           managed: names.length,
           sample: names.slice(0, 3),
-          mapping: byPair.get(
-            `${String(pair.agreementType).toLowerCase()}::${pair.agreementSubtype ?? ''}`,
-          ) ?? null,
+          mapping: byPair.get(pairKey(pair.agreementTypeId, pair.agreementSubtype)) ?? null,
         };
       })
       .sort((a, b) => b.active - a.active || b.total - a.total),
@@ -367,7 +379,7 @@ export async function applyFromAgreements(tenantId, { apply = false } = {}) {
   }
 
   const byPair = new Map(on.map((m) => [
-    `${String(m.agreementType).toLowerCase()}::${m.agreementSubtype ?? ''}`, m,
+    pairKey(m.agreementTypeId, m.agreementSubtype), m,
   ]));
 
   const live = contracts.filter((c) => c.active && c.clientHaloId);
@@ -380,11 +392,9 @@ export async function applyFromAgreements(tenantId, { apply = false } = {}) {
   let noClient = 0;
 
   for (const contract of live) {
-    const mapping = byPair.get(
-      `${String(contract.agreementType).toLowerCase()}::${contract.agreementSubtype ?? ''}`,
-    );
+    const mapping = byPair.get(pairKey(contract.agreementTypeId, contract.agreementSubtype));
     if (!mapping) {
-      const key = `${contract.agreementType} / ${contract.agreementSubtype ?? 'none'}`;
+      const key = `${contract.agreementType ?? `type ${contract.agreementTypeId ?? 'none'}`} / ${contract.agreementSubtypeName ?? `subtype ${contract.agreementSubtype ?? 'none'}`}`;
       unmapped.set(key, (unmapped.get(key) ?? 0) + 1);
       continue;
     }
