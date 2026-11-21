@@ -32,9 +32,86 @@ function cellKey(planId, featureId) {
   return `${planId}::${featureId}`;
 }
 
+// --- the staircase ----------------------------------------------------------
+//
+// A plan matrix reads properly when the plan that includes least is on the
+// left and the ticks stack down from the top. Every row included everywhere
+// comes first, then the rows the second plan adds, then the third, and the
+// rows nobody includes fall to the bottom. The ticks end up in a block
+// instead of scattered, and what each plan adds over the one before it is
+// the shape of the staircase rather than something to work out cell by cell.
+//
+// Both halves are pure and both are sorted within a band, never across one.
+// The bands are how Lindentech files the thing; reordering rows between them
+// would be tidying away the structure to make the ticks line up.
+
+// How much a plan includes. Ticks first, then the weaker answers, so a plan
+// that includes nothing but offers everything pay-as-you-go still sorts
+// below one that includes two things.
+export function inclusiveness(planId, rows = []) {
+  let included = 0;
+  let available = 0;
+  for (const row of rows) {
+    const cell = row.cells?.find((c) => String(c.planId) === String(planId));
+    if (!cell || !cell.decided) continue;
+    if (cell.included === 'yes') included += 1;
+    else if (cell.included !== 'no') available += 1;
+  }
+  return { included, available };
+}
+
+export function orderPlansByInclusiveness(plans = [], rows = []) {
+  const scored = plans.map((plan, index) => ({
+    plan,
+    index,
+    ...inclusiveness(plan.id, rows),
+  }));
+
+  return scored
+    .sort((a, b) => a.included - b.included
+      || a.available - b.available
+      // Ties keep the order somebody set by hand.
+      || a.index - b.index)
+    .map((entry) => entry.plan);
+}
+
+// Which column first says yes. That number is the step of the staircase a
+// row sits on.
+function firstIncludedAt(row, planOrder) {
+  for (const [index, plan] of planOrder.entries()) {
+    const cell = row.cells?.find((c) => String(c.planId) === String(plan.id));
+    if (cell?.decided && cell.included === 'yes') return index;
+  }
+  return planOrder.length;
+}
+
+function rowStrength(row, planOrder) {
+  let total = 0;
+  for (const plan of planOrder) {
+    const cell = row.cells?.find((c) => String(c.planId) === String(plan.id));
+    if (cell?.decided) total += STRENGTH[cell.included] ?? 0;
+  }
+  return total;
+}
+
+export function staircaseRows(rows = [], planOrder = []) {
+  return rows
+    .map((row, index) => ({ row, index }))
+    .sort((a, b) => firstIncludedAt(a.row, planOrder) - firstIncludedAt(b.row, planOrder)
+      || rowStrength(b.row, planOrder) - rowStrength(a.row, planOrder)
+      // Stable, so two rows that stack the same way keep the order they were
+      // entered in rather than shuffling on every load.
+      || a.index - b.index)
+    .map((entry) => entry.row);
+}
+
 // The whole grid. Groups band it down the left, features are the rows, plans
 // are the columns.
-export function buildMatrix({ plans = [], groups = [], features = [], values = [] } = {}) {
+//
+// sort: 'staircase' orders the columns least inclusive first and stacks the
+// ticks down from the top within each band. 'entered' leaves both exactly as
+// somebody arranged them.
+export function buildMatrix({ plans = [], groups = [], features = [], values = [], sort = 'staircase' } = {}) {
   const byCell = new Map();
   for (const value of values) {
     if (!value) continue;
@@ -99,8 +176,28 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
   const rows = [...banded.values()].sort((a, b) => a.position - b.position
     || String(a.name).localeCompare(String(b.name)));
 
+  // The columns are reordered after the cells are built, so every cell keeps
+  // the plan it belongs to and nothing has to be rebuilt.
+  let orderedPlans = columns;
+  if (sort === 'staircase') {
+    const everyRow = rows.flatMap((band) => band.rows);
+    orderedPlans = orderPlansByInclusiveness(columns, everyRow);
+    const byPlan = new Map(orderedPlans.map((plan, index) => [String(plan.id), index]));
+    for (const band of rows) {
+      for (const row of band.rows) {
+        row.cells.sort((a, b) => (byPlan.get(String(a.planId)) ?? 0) - (byPlan.get(String(b.planId)) ?? 0));
+      }
+      band.rows = staircaseRows(band.rows, orderedPlans);
+    }
+  }
+
   return {
-    plans: columns.map((p) => ({ id: p.id, name: p.name, key: p.key ?? null, retiredAt: p.retiredAt ?? null })),
+    sort,
+    plans: orderedPlans.map((p) => ({
+      id: p.id, name: p.name, key: p.key ?? null,
+      retiredAt: p.retiredAt ?? null, planGroupId: p.planGroupId ?? null,
+      planGroupName: p.planGroupName ?? null,
+    })),
     groups: rows,
     featureCount: ordered.length,
     cellCount: ordered.length * columns.length,

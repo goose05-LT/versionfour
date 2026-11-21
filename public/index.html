@@ -266,14 +266,22 @@
 
       <div id="plans-matrix">
         <div class="filter-bar">
+          <label for="plans-group">Plan group</label>
+          <select id="plans-group"><option value="">Every group together</option></select>
           <label for="plans-scope">Showing</label>
           <select id="plans-scope">
-            <option value="current">Current plans</option>
-            <option value="archived">Archived plans</option>
-            <option value="all">Every plan</option>
+            <option value="current">In use</option>
+            <option value="archived">Archived</option>
+            <option value="all">Both</option>
           </select>
-          <span id="plans-scope-note" class="muted"></span>
+          <label for="plans-sort">Order</label>
+          <select id="plans-sort">
+            <option value="staircase">Least to most included</option>
+            <option value="entered">As entered</option>
+          </select>
+          <button class="small" type="button" id="plan-groups-manage" data-admin hidden>Plan groups</button>
         </div>
+        <p id="plans-scope-note" class="muted"></p>
         <div class="stat-row" id="plans-counts"></div>
         <div id="matrix-holder"></div>
         <div class="legend" id="matrix-legend"></div>

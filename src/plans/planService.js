@@ -13,18 +13,22 @@ import { getHaloConnector } from '../connectors/index.js';
 // smaller version of the current one: an archived plan has its own
 // inclusions, and showing them next to the plans Lindentech sells today is
 // how a grid becomes unreadable. So the rows follow the columns.
-export async function matrix(tenantId, { scope = 'current' } = {}) {
-  const [allPlans, groups, features, values, links] = await Promise.all([
+export async function matrix(tenantId, { scope = 'current', groupId = null, sort = 'staircase' } = {}) {
+  const [allPlans, planGroups, groups, features, values, links] = await Promise.all([
     planStore.listPlans(tenantId, { scope: 'all' }),
+    planStore.listPlanGroups(tenantId),
     planStore.listGroups(tenantId),
     planStore.listFeatures(tenantId),
     planStore.listValues(tenantId),
     planStore.listFeatureLinks(tenantId),
   ]);
 
-  const plans = allPlans.filter((p) => (
-    scope === 'all' || (scope === 'archived' ? p.retiredAt : !p.retiredAt)
-  ));
+  const plans = allPlans.filter((p) => {
+    if (scope === 'archived' ? !p.retiredAt : (scope !== 'all' && p.retiredAt)) return false;
+    if (!groupId) return true;
+    if (groupId === 'none') return p.planGroupId == null;
+    return String(p.planGroupId ?? '') === String(groupId);
+  });
   const shown = new Set(plans.map((p) => String(p.id)));
 
   // An inclusion belongs on this grid if one of the plans shown has decided
@@ -64,7 +68,7 @@ export async function matrix(tenantId, { scope = 'current' } = {}) {
     // otherwise.
     described: describedness(f.body),
   }));
-  const grid = buildMatrix({ plans, groups, features: withLinks, values });
+  const grid = buildMatrix({ plans, groups, features: withLinks, values, sort });
 
   let unexplained = 0;
   let noOutOfScope = 0;
@@ -81,6 +85,12 @@ export async function matrix(tenantId, { scope = 'current' } = {}) {
     unexplained,
     noOutOfScope,
     scope,
+    groupId,
+    planGroups: planGroups.map((g) => ({
+      id: g.id, key: g.key, name: g.name, description: g.description,
+      planCount: g.planCount,
+    })),
+    ungroupedCount: allPlans.filter((p) => !p.planGroupId && !p.retiredAt).length,
     // Said out loud rather than left to be noticed. A grid that quietly
     // dropped rows is a grid nobody can trust.
     hiddenCount,

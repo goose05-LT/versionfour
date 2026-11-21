@@ -2697,10 +2697,15 @@ async function loadPlans() {
     $('band-new').addEventListener('click', newBand);
     $('band-manage').addEventListener('click', manageBands);
     $('plan-manage').addEventListener('click', managePlans);
-    $('plans-scope').addEventListener('change', () => {
-      state.plans.scope = $('plans-scope').value;
-      loadPlans();
-    });
+    for (const id of ['plans-scope', 'plans-group', 'plans-sort']) {
+      $(id).addEventListener('change', () => {
+        state.plans.scope = $('plans-scope').value;
+        state.plans.groupId = $('plans-group').value;
+        state.plans.sort = $('plans-sort').value;
+        loadPlans();
+      });
+    }
+    $('plan-groups-manage').addEventListener('click', managePlanGroups);
     $('import-preview').addEventListener('click', runImportPreview);
     $('import-apply').addEventListener('click', runImportApply);
     $('import-file').addEventListener('change', async () => {
@@ -2715,11 +2720,14 @@ async function loadPlans() {
   }
 
   const scope = state.plans.scope ?? 'current';
+  const groupId = state.plans.groupId ?? '';
+  const sort = state.plans.sort ?? 'staircase';
   $('plans-scope').value = scope;
+  $('plans-sort').value = sort;
 
   let matrix;
   try {
-    matrix = await api(`/api/plans/matrix?scope=${scope}`);
+    matrix = await api(`/api/plans/matrix?scope=${scope}&sort=${sort}${groupId ? `&groupId=${groupId}` : ''}`);
   } catch (err) {
     toast(err.message, 'bad');
     return;
@@ -2727,11 +2735,34 @@ async function loadPlans() {
   state.plans.matrix = matrix;
   matrixLegend();
 
+  // The group picker is driven by the groups that exist, not a hardcoded two.
+  const groupSelect = $('plans-group');
+  const chosen = groupSelect.value;
+  groupSelect.replaceChildren();
+  const every = text('option', 'Every group together');
+  every.value = '';
+  groupSelect.append(every);
+  for (const group of matrix.planGroups) {
+    const option = document.createElement('option');
+    option.value = group.id;
+    option.textContent = `${group.name} (${group.planCount})`;
+    groupSelect.append(option);
+  }
+  if (matrix.ungroupedCount) {
+    const none = text('option', `Not in a group (${matrix.ungroupedCount})`);
+    none.value = 'none';
+    groupSelect.append(none);
+  }
+  groupSelect.value = chosen;
+
   // A grid that quietly dropped rows is a grid nobody can trust, so it says.
   $('plans-scope-note').textContent = [
-    `${matrix.currentCount} current, ${matrix.archivedCount} archived`,
+    `${matrix.currentCount} in use, ${matrix.archivedCount} archived`,
     matrix.hiddenCount
       ? `${matrix.hiddenCount} inclusions belong only to the plans not shown`
+      : '',
+    sort === 'staircase'
+      ? 'Columns run from the plan that includes least to the one that includes most, and the ticks stack down from the top of each band'
       : '',
   ].filter(Boolean).join('. ');
 
@@ -2764,7 +2795,18 @@ async function loadPlans() {
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
   hr.append(text('th', 'Inclusion'));
-  for (const plan of matrix.plans) hr.append(text('th', plan.name));
+  for (const plan of matrix.plans) {
+    const th = document.createElement('th');
+    // The column heading is the way in to the plan itself.
+    const open = text('button', plan.name);
+    open.type = 'button';
+    open.className = 'row-open';
+    open.addEventListener('click', () => openPlanForEdit(plan.id));
+    th.append(open);
+    if (plan.retiredAt) th.append(text('span', 'archived', 'flag'));
+    if (plan.planGroupName) th.append(text('div', plan.planGroupName, 'muted'));
+    hr.append(th);
+  }
   thead.append(hr);
   table.append(thead);
 
@@ -4292,7 +4334,12 @@ async function managePlans() {
     bulk.className = 'small';
     bulk.addEventListener('click', () => bulkApplyPlan(plan));
 
-    head.append(toggle, bulk);
+    const edit = text('button', 'Edit');
+    edit.type = 'button';
+    edit.className = 'small';
+    edit.addEventListener('click', () => editPlan(plan));
+
+    head.append(edit, toggle, bulk);
     row.append(head);
     if (plan.summary) row.append(text('div', plan.summary, 'intro'));
     if (plan.audience) row.append(text('div', plan.audience, 'muted'));
@@ -4764,6 +4811,232 @@ async function previewAgreementApply(apply = false) {
   body.append(actions);
 
   openModal(apply ? 'Applied from Halo agreements' : 'What applying would do', body);
+}
+
+// --- plan groups, and editing a plan ----------------------------------------
+
+async function planGroupOptions() {
+  const result = await api('/api/plans/plan-groups');
+  return result.planGroups;
+}
+
+function fillPlanGroupSelect(select, planGroups, selectedId, { includeNone = true } = {}) {
+  select.replaceChildren();
+  if (includeNone) {
+    const none = text('option', 'Not in a group');
+    none.value = '';
+    select.append(none);
+  }
+  for (const group of planGroups) {
+    const option = document.createElement('option');
+    option.value = group.id;
+    option.textContent = group.name;
+    if (selectedId && String(selectedId) === String(group.id)) option.selected = true;
+    select.append(option);
+  }
+}
+
+// Everything about a plan, in one place. There was nowhere to change a name
+// or write down what a plan is, which made the grid a list of words nobody
+// could correct.
+async function editPlan(plan) {
+  let planGroups;
+  try {
+    planGroups = await planGroupOptions();
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const fields = {};
+  for (const [key, label, value, placeholder] of [
+    ['name', 'Plan name', plan.name, ''],
+    ['summary', 'What it is', plan.summary ?? '', 'One line a technician can repeat'],
+    ['audience', 'Who it is for', plan.audience ?? '', ''],
+  ]) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const input = document.createElement('input');
+    input.value = value;
+    input.placeholder = placeholder;
+    wrap.append(input);
+    body.append(wrap);
+    fields[key] = input;
+  }
+
+  const groupWrap = document.createElement('label');
+  groupWrap.append(text('span', 'Plan group'));
+  const group = document.createElement('select');
+  fillPlanGroupSelect(group, planGroups, plan.planGroupId);
+  groupWrap.append(group);
+  body.append(groupWrap);
+
+  const posWrap = document.createElement('label');
+  posWrap.append(text('span', 'Order within the group. Lower is further left when the grid is left as entered'));
+  const position = document.createElement('input');
+  position.type = 'number';
+  position.value = String(plan.position ?? 0);
+  posWrap.append(position);
+  body.append(posWrap);
+
+  const archivedWrap = document.createElement('label');
+  archivedWrap.className = 'checkbox';
+  const archived = document.createElement('input');
+  archived.type = 'checkbox';
+  archived.checked = Boolean(plan.retiredAt);
+  archivedWrap.append(archived, text('span',
+    'Archived. For a plan nobody is on any more, which is not the same as a legacy plan still in use'));
+  body.append(archivedWrap);
+
+  body.append(text('p', `${plan.clientCount ?? 0} clients are on this plan.`, 'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!fields.name.value.trim()) return toast('A plan needs a name', 'bad');
+    try {
+      await api(`/api/plans/${plan.id}`, {
+        method: 'PATCH',
+        body: {
+          version: plan.version,
+          name: fields.name.value.trim(),
+          summary: fields.summary.value.trim() || null,
+          audience: fields.audience.value.trim() || null,
+          planGroupId: group.value || null,
+          position: Number(position.value),
+          retired: archived.checked,
+        },
+      });
+      closeModal();
+      toast('Plan saved', 'ok');
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(`Edit ${plan.name}`, body);
+}
+
+// The grid carries only enough of a plan to draw a column, so the full row
+// is fetched before editing it rather than saving a half-known version over
+// the top of somebody else's change.
+async function openPlanForEdit(planId) {
+  try {
+    const result = await api(`/api/plans/${planId}`);
+    await editPlan({ ...result.plan, clientCount: result.clients.length });
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function managePlanGroups() {
+  let planGroups;
+  let plans;
+  try {
+    [planGroups, plans] = await Promise.all([planGroupOptions(), api('/api/plans?scope=all')]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.append(text('p',
+    'A group holds a set of plans with their own matrix. Current plans and legacy plans are separate matrices, and both can be shown together to see what moving a client would change.',
+    'muted'));
+
+  for (const group of planGroups) {
+    const row = document.createElement('div');
+    row.className = 'section-block';
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    head.append(text('b', group.name));
+    head.append(text('span', `${group.planCount} plans`, 'chip'));
+
+    const rename = text('button', 'Rename');
+    rename.type = 'button';
+    rename.className = 'small';
+    rename.addEventListener('click', async () => {
+      const name = window.prompt('Group name', group.name);
+      if (!name || !name.trim()) return;
+      try {
+        await api(`/api/plans/plan-groups/${group.id}`, {
+          method: 'PATCH',
+          body: { version: group.version, name: name.trim() },
+        });
+        managePlanGroups();
+        loadPlans();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+
+    const remove = text('button', 'Delete');
+    remove.type = 'button';
+    remove.className = 'small';
+    remove.addEventListener('click', async () => {
+      const warning = group.planCount
+        ? `Delete "${group.name}"? Its ${group.planCount} plans are not deleted, they become ungrouped.`
+        : `Delete "${group.name}"?`;
+      if (!window.confirm(warning)) return;
+      try {
+        await api(`/api/plans/plan-groups/${group.id}`, { method: 'DELETE' });
+        toast('Group deleted', 'ok');
+        managePlanGroups();
+        loadPlans();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+
+    head.append(rename, remove);
+    row.append(head);
+    if (group.description) row.append(text('div', group.description, 'intro'));
+
+    const inGroup = plans.plans.filter((p) => String(p.planGroupId ?? '') === String(group.id));
+    if (inGroup.length) {
+      row.append(text('div', inGroup.map((p) => p.name).join(', '), 'muted'));
+    }
+    body.append(row);
+  }
+
+  const ungrouped = plans.plans.filter((p) => !p.planGroupId);
+  if (ungrouped.length) {
+    const row = document.createElement('div');
+    row.className = 'section-block is-empty';
+    row.append(text('b', 'Not in a group'));
+    row.append(text('div', ungrouped.map((p) => p.name).join(', '), 'muted'));
+    body.append(row);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const add = text('button', 'New group');
+  add.type = 'button';
+  add.className = 'primary';
+  add.addEventListener('click', async () => {
+    const name = window.prompt('Name for the plan group', '');
+    if (!name || !name.trim()) return;
+    try {
+      await api('/api/plans/plan-groups', { method: 'POST', body: { name: name.trim() } });
+      managePlanGroups();
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(add);
+  body.append(actions);
+
+  openModal('Plan groups', body);
 }
 
 start();

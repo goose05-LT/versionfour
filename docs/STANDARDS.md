@@ -343,7 +343,59 @@ plan does not include it" says nothing about whether they have it some other
 way. Incident response is PAYG on Core and included on Complete, so a client
 on both gets Complete's answer.
 
-### Archiving, and legacy matrices
+### Plan groups, and the staircase, added 21/11/2026
+
+**Archiving was the wrong tool for legacy plans.** Lindentech's legacy MSP
+plans are still in use, with clients being moved off them one at a time, so
+they are not retired and hiding them is exactly wrong. MSP Premium is the
+example: it carries a lot and carries no security, and being able to stand it
+next to MSP Complete and see what moving a client would add is the whole
+point of having a matrix.
+
+So a plan belongs to a **plan group**. Current plans and legacy plans are
+separate matrices, and both can be shown together. Groups are editable and
+there can be more than two. Archiving stays for a plan nobody is on any more,
+which is a different fact from a plan Lindentech no longer sells.
+
+**A plan can now be edited**: name, what it is, who it is for, its group, its
+order, and whether it is archived. Before this there was no way to correct a
+plan's name at all, which made the grid a row of words nobody could fix.
+
+### The staircase
+
+A matrix reads properly when the plan that includes least is on the left and
+the ticks stack down from the top:
+
+```
+                          Core      Premium   Complete
+MANAGED
+  Monitoring and patching  tick      tick      tick
+  vCIO reviews              x        tick      tick
+HELPDESK
+  Incident response        PAYG      tick      tick
+SECURITY
+  MFA on every account     tick       x        tick
+  Managed EDR with SOC      x         x        tick
+  Application whitelisting  x         x         x
+```
+
+Columns are ordered by how much each plan includes, ticks first and softer
+answers as the tiebreak. Rows are ordered by **which column first says yes**,
+so every row included everywhere comes first, then the rows the second plan
+adds, and the rows nobody includes fall to the bottom. Two rows on the same
+step are ordered by strength, so a PAYG beats a flat no.
+
+**Rows are sorted inside a band, never across one.** The bands are how
+Lindentech files the thing, and reordering rows between them would be tidying
+away the structure to make the ticks line up.
+
+**The staircase is not always clean, and that is the useful part.** Look at
+the SECURITY band above: Core includes MFA and Premium does not. A legacy
+plan is not a subset of a current one, and a broken step is precisely where
+moving a client would cost them something. "As entered" is there for when
+somebody wants their own order back.
+
+### Archiving
 
 A plan is **archived**, not deleted, which is the `retired_at` column
 migration 012 already had. An archived plan keeps its own inclusions and its

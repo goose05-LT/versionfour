@@ -8,6 +8,9 @@ import {
   whatClientGets,
   matrixSummary,
   evidenceForStandards,
+  inclusiveness,
+  orderPlansByInclusiveness,
+  staircaseRows,
 } from '../src/domain/planMatrix.js';
 
 const PLANS = [
@@ -182,4 +185,161 @@ test('a feature that maps to no standard is not evidence for anything', () => {
   });
   const evidence = evidenceForStandards(gets, FEATURES);
   assert.ok(!evidence.some((e) => e.featureName === 'Business Premium licensing'));
+});
+
+// --- the staircase ----------------------------------------------------------
+//
+// A matrix reads properly when the plan that includes least is on the left
+// and the ticks stack down from the top.
+
+const STAIR_PLANS = [
+  // Deliberately entered in the wrong order, biggest first.
+  { id: 'ultimate', name: 'Ultimate', position: 10 },
+  { id: 'core', name: 'Core', position: 20 },
+  { id: 'complete', name: 'Complete', position: 30 },
+];
+
+const STAIR_FEATURES = [
+  { id: 'f1', name: 'Monitoring', groupId: 'g', position: 10 },
+  { id: 'f2', name: 'Application whitelisting', groupId: 'g', position: 20 },
+  { id: 'f3', name: 'Managed EDR', groupId: 'g', position: 30 },
+  { id: 'f4', name: 'Helpdesk', groupId: 'g', position: 40 },
+];
+
+const STAIR_VALUES = [
+  // Monitoring: everywhere.
+  { planId: 'core', featureId: 'f1', included: 'yes' },
+  { planId: 'complete', featureId: 'f1', included: 'yes' },
+  { planId: 'ultimate', featureId: 'f1', included: 'yes' },
+  // Whitelisting: Ultimate only.
+  { planId: 'core', featureId: 'f2', included: 'no' },
+  { planId: 'complete', featureId: 'f2', included: 'no' },
+  { planId: 'ultimate', featureId: 'f2', included: 'yes' },
+  // EDR: Complete and Ultimate.
+  { planId: 'core', featureId: 'f3', included: 'no' },
+  { planId: 'complete', featureId: 'f3', included: 'yes' },
+  { planId: 'ultimate', featureId: 'f3', included: 'yes' },
+  // Helpdesk: PAYG on Core, included above.
+  { planId: 'core', featureId: 'f4', included: 'payg' },
+  { planId: 'complete', featureId: 'f4', included: 'yes' },
+  { planId: 'ultimate', featureId: 'f4', included: 'yes' },
+];
+
+const STAIR = {
+  plans: STAIR_PLANS,
+  groups: [{ id: 'g', name: 'Everything', position: 10 }],
+  features: STAIR_FEATURES,
+  values: STAIR_VALUES,
+};
+
+test('the plan that includes least goes on the left', () => {
+  const matrix = buildMatrix(STAIR);
+  assert.deepEqual(matrix.plans.map((p) => p.name), ['Core', 'Complete', 'Ultimate']);
+});
+
+test('the ticks stack down from the top', () => {
+  const matrix = buildMatrix(STAIR);
+  const rows = matrix.groups[0].rows;
+
+  assert.deepEqual(rows.map((r) => r.name), [
+    'Monitoring',               // every plan
+    'Helpdesk',                 // first tick at Complete, and PAYG on Core
+    'Managed EDR',              // first tick at Complete
+    'Application whitelisting', // Ultimate only
+  ]);
+});
+
+test('each row reads as a run of ticks with nothing after it', () => {
+  const matrix = buildMatrix(STAIR);
+  const shape = matrix.groups[0].rows
+    .map((row) => row.cells.map((c) => (c.included === 'yes' ? 1 : 0)).join(''));
+
+  assert.deepEqual(shape, ['111', '011', '011', '001']);
+  // Once a row starts ticking it never stops, and each row starts no earlier
+  // than the one above. That is the staircase.
+  for (const li of shape) assert.match(li, /^0*1*$/);
+  const starts = shape.map((li) => li.indexOf('1'));
+  assert.deepEqual(starts, [...starts].sort((a, b) => a - b));
+});
+
+test('the cells follow the columns, so nothing lands under the wrong plan', () => {
+  const matrix = buildMatrix(STAIR);
+  const planIds = matrix.plans.map((p) => p.id);
+  for (const row of matrix.groups[0].rows) {
+    assert.deepEqual(row.cells.map((c) => c.planId), planIds);
+  }
+});
+
+test('a row included nowhere falls to the bottom', () => {
+  const matrix = buildMatrix({
+    ...STAIR,
+    features: [...STAIR_FEATURES, { id: 'f5', name: 'Nothing has this', groupId: 'g', position: 5 }],
+    values: [...STAIR_VALUES, { planId: 'core', featureId: 'f5', included: 'no' }],
+  });
+  assert.equal(matrix.groups[0].rows.at(-1).name, 'Nothing has this');
+});
+
+test('between two rows on the same step, the stronger one is higher', () => {
+  const matrix = buildMatrix(STAIR);
+  const rows = matrix.groups[0].rows.map((r) => r.name);
+  // Helpdesk and EDR both start ticking at Complete, but Helpdesk is PAYG on
+  // Core rather than a flat no.
+  assert.ok(rows.indexOf('Helpdesk') < rows.indexOf('Managed EDR'));
+});
+
+test('rows are only sorted inside their band, never across one', () => {
+  const matrix = buildMatrix({
+    ...STAIR,
+    groups: [
+      { id: 'g', name: 'Everything', position: 20 },
+      { id: 'sec', name: 'Security', position: 10 },
+    ],
+    features: [...STAIR_FEATURES, { id: 'f6', name: 'MFA', groupId: 'sec', position: 10 }],
+    values: [...STAIR_VALUES, { planId: 'core', featureId: 'f6', included: 'no' }],
+  });
+
+  assert.deepEqual(matrix.groups.map((g) => g.name), ['Security', 'Everything']);
+  assert.deepEqual(matrix.groups[0].rows.map((r) => r.name), ['MFA']);
+  assert.equal(matrix.groups[1].rows[0].name, 'Monitoring',
+    'a row included everywhere does not jump out of its band to the top');
+});
+
+test('as entered leaves both the columns and the rows alone', () => {
+  const matrix = buildMatrix({ ...STAIR, sort: 'entered' });
+  assert.deepEqual(matrix.plans.map((p) => p.name), ['Ultimate', 'Core', 'Complete']);
+  assert.deepEqual(matrix.groups[0].rows.map((r) => r.name), [
+    'Monitoring', 'Application whitelisting', 'Managed EDR', 'Helpdesk',
+  ]);
+});
+
+test('inclusiveness counts ticks first and softer answers second', () => {
+  const matrix = buildMatrix({ ...STAIR, sort: 'entered' });
+  const rows = matrix.groups[0].rows;
+  assert.deepEqual(inclusiveness('core', rows), { included: 1, available: 1 });
+  assert.deepEqual(inclusiveness('complete', rows), { included: 3, available: 0 });
+  assert.deepEqual(inclusiveness('ultimate', rows), { included: 4, available: 0 });
+});
+
+test('two plans that include the same number keep the order somebody set', () => {
+  const plans = [
+    { id: 'b', name: 'Bravo', position: 10 },
+    { id: 'a', name: 'Alpha', position: 20 },
+  ];
+  const ordered = orderPlansByInclusiveness(plans, [
+    {
+      cells: [
+        { planId: 'a', included: 'yes', decided: true },
+        { planId: 'b', included: 'yes', decided: true },
+      ],
+    },
+  ]);
+  assert.deepEqual(ordered.map((p) => p.name), ['Bravo', 'Alpha']);
+});
+
+test('an empty matrix sorts without falling over', () => {
+  const matrix = buildMatrix({ plans: [], groups: [], features: [], values: [] });
+  assert.equal(matrix.plans.length, 0);
+  assert.equal(matrix.groups.length, 0);
+  assert.deepEqual(staircaseRows([], []), []);
+  assert.deepEqual(orderPlansByInclusiveness([], []), []);
 });

@@ -5,6 +5,11 @@ import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
 
 const PLAN_COLUMNS = `
   id, tenant_id, key, name, summary, audience, position, retired_at,
+  plan_group_id, version, created_at, updated_at, deleted_at
+`;
+
+const PLAN_GROUP_COLUMNS = `
+  id, tenant_id, key, name, description, position,
   version, created_at, updated_at, deleted_at
 `;
 
@@ -38,20 +43,85 @@ function prefixed(columns, alias) {
 // An archived plan keeps its own inclusions and its own cells, so a legacy
 // matrix stays readable forever. It just stops standing beside the plans
 // Lindentech actually sells today.
-export async function listPlans(tenantId, { scope = 'all' } = {}) {
+export async function listPlans(tenantId, { scope = 'all', groupId = null } = {}) {
   const { rows } = await query(
-    `SELECT ${prefixed(PLAN_COLUMNS, 'p')},
+    `SELECT ${prefixed(PLAN_COLUMNS, 'p')}, g.name AS plan_group_name, g.position AS plan_group_position,
             (SELECT count(*)::integer FROM client_plans c
               WHERE c.plan_id = p.id AND c.deleted_at IS NULL AND c.ended_on IS NULL) AS client_count
        FROM plans p
+       LEFT JOIN plan_groups g ON g.id = p.plan_group_id AND g.deleted_at IS NULL
       WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
         AND ($2 = 'all'
              OR ($2 = 'current' AND p.retired_at IS NULL)
              OR ($2 = 'archived' AND p.retired_at IS NOT NULL))
-      ORDER BY p.position, lower(p.name)`,
-    [tenantId, scope],
+        AND ($3::text IS NULL
+             OR ($3 = 'none' AND p.plan_group_id IS NULL)
+             OR p.plan_group_id::text = $3)
+      ORDER BY g.position NULLS LAST, p.position, lower(p.name)`,
+    [tenantId, scope, groupId],
   );
   return rows.map(camelKeys);
+}
+
+// --- plan groups ------------------------------------------------------------
+
+export async function listPlanGroups(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(PLAN_GROUP_COLUMNS, 'g')},
+            (SELECT count(*)::integer FROM plans p
+              WHERE p.plan_group_id = g.id AND p.deleted_at IS NULL) AS plan_count
+       FROM plan_groups g
+      WHERE g.tenant_id = $1 AND g.deleted_at IS NULL
+      ORDER BY g.position, lower(g.name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createPlanGroup(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO plan_groups (tenant_id, key, name, description, position)
+     VALUES ($1, $2, $3, $4,
+             COALESCE($5, (SELECT COALESCE(max(position), 0) + 10
+                             FROM plan_groups WHERE tenant_id = $1 AND deleted_at IS NULL)))
+     RETURNING ${PLAN_GROUP_COLUMNS}`,
+    [tenantId, data.key, data.name, data.description ?? null, data.position ?? null],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updatePlanGroup(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE plan_groups
+        SET name = COALESCE($4, name),
+            description = COALESCE($5, description),
+            position = COALESCE($6, position),
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${PLAN_GROUP_COLUMNS}`,
+    [tenantId, id, version, data.name ?? null, data.description ?? null, data.position ?? null],
+  );
+  if (!rows[0]) throw new ConflictError('plan group changed since you loaded it');
+  return camelKeys(rows[0]);
+}
+
+// Deleting a group does not delete the plans in it. They come back as
+// ungrouped, where they are visible and can be refiled.
+export async function deletePlanGroup(tenantId, id) {
+  return tx(async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE plans SET plan_group_id = NULL, updated_at = now()
+        WHERE tenant_id = $1 AND plan_group_id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    const { rows } = await client.query(
+      `UPDATE plan_groups SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('plan group not found');
+    return { ok: true, ungrouped: rowCount };
+  });
 }
 
 export async function findPlan(tenantId, id) {
@@ -65,10 +135,15 @@ export async function findPlan(tenantId, id) {
 
 export async function createPlan(tenantId, data) {
   const { rows } = await query(
-    `INSERT INTO plans (tenant_id, key, name, summary, audience, position)
-     VALUES ($1, $2, $3, $4, $5, $6)
+    `INSERT INTO plans (tenant_id, key, name, summary, audience, plan_group_id, position)
+     VALUES ($1, $2, $3, $4, $5, $6,
+             COALESCE($7, (SELECT COALESCE(max(position), 0) + 10
+                             FROM plans WHERE tenant_id = $1 AND deleted_at IS NULL)))
      RETURNING ${PLAN_COLUMNS}`,
-    [tenantId, data.key, data.name, data.summary ?? null, data.audience ?? null, data.position ?? 0],
+    [
+      tenantId, data.key, data.name, data.summary ?? null, data.audience ?? null,
+      data.planGroupId ?? null, data.position ?? null,
+    ],
   );
   return camelKeys(rows[0]);
 }
@@ -83,6 +158,8 @@ export async function updatePlan(tenantId, id, data, version) {
             retired_at = CASE WHEN $8::boolean IS NULL THEN retired_at
                               WHEN $8::boolean THEN COALESCE(retired_at, now())
                               ELSE NULL END,
+            plan_group_id = CASE WHEN $10::boolean THEN $9::uuid
+                                 ELSE COALESCE($9::uuid, plan_group_id) END,
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
@@ -91,6 +168,10 @@ export async function updatePlan(tenantId, id, data, version) {
       tenantId, id, version, data.name ?? null, data.summary ?? null,
       data.audience ?? null, data.position ?? null,
       data.retired === undefined ? null : Boolean(data.retired),
+      data.planGroupId ?? null,
+      // Moving a plan to Ungrouped means setting null on purpose, which
+      // COALESCE alone cannot tell from "leave it as it is".
+      data.planGroupId === null && Object.prototype.hasOwnProperty.call(data, 'planGroupId'),
     ],
   );
   if (!rows[0]) throw new ConflictError('plan changed since you loaded it');

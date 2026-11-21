@@ -40,7 +40,10 @@ router.get('/', async (req, res, next) => {
 router.get('/matrix', async (req, res, next) => {
   try {
     const scope = SCOPES.has(req.query.scope) ? req.query.scope : 'current';
-    const matrix = await planService.matrix(req.user.tenantId, { scope });
+    const sort = req.query.sort === 'entered' ? 'entered' : 'staircase';
+    const matrix = await planService.matrix(req.user.tenantId, {
+      scope, sort, groupId: req.query.groupId || null,
+    });
     await req.audit({
       action: Actions.PLANS_READ, outcome: 'ok',
       detail: {
@@ -181,6 +184,64 @@ router.post('/:id/clients', requireAdmin, async (req, res, next) => {
       action: Actions.CLIENT_PLAN_CHANGED, outcome: 'ok',
       objectType: 'plan', objectId: req.params.id,
       detail: { change: 'bulk applied', added: result.added, alreadyOn: result.alreadyOn },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- plan groups: current plans, legacy plans ------------------------------
+
+router.get('/plan-groups', async (req, res, next) => {
+  try {
+    return res.json({ planGroups: await planStore.listPlanGroups(req.user.tenantId) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/plan-groups', requireAdmin, async (req, res, next) => {
+  try {
+    if (!req.body?.name) return bad(res, 'name is required');
+    const key = String(req.body.key ?? req.body.name).toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const planGroup = await planStore.createPlanGroup(req.user.tenantId, { ...req.body, key });
+    await req.audit({
+      action: Actions.PLAN_CHANGED, outcome: 'ok',
+      objectType: 'plan_group', objectId: planGroup.id,
+      detail: { change: 'plan group created', name: planGroup.name },
+    });
+    return res.status(201).json({ planGroup });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/plan-groups/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const planGroup = await planStore.updatePlanGroup(
+      req.user.tenantId, req.params.id, req.body, version,
+    );
+    await req.audit({
+      action: Actions.PLAN_CHANGED, outcome: 'ok',
+      objectType: 'plan_group', objectId: planGroup.id, detail: { change: 'plan group updated' },
+    });
+    return res.json({ planGroup });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/plan-groups/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await planStore.deletePlanGroup(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.PLAN_CHANGED, outcome: 'ok',
+      objectType: 'plan_group', objectId: req.params.id,
+      detail: { change: 'plan group deleted', ungrouped: result.ungrouped },
     });
     return res.json(result);
   } catch (err) {

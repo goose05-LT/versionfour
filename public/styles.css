@@ -972,3 +972,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 @media (max-width: 900px) {
   .map-row { grid-template-columns: 1fr; }
 }
+
+/* A filter bar is a row, not a stack. The generic select rule makes every
+   select full width, which is right in a form and wrong here. */
+.filter-bar select,
+.filter-bar input {
+  width: auto;
+  min-width: 160px;
+  margin-bottom: 0;
+}
+.filter-bar label { margin-bottom: 0; white-space: nowrap; }
