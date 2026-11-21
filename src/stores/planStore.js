@@ -9,13 +9,13 @@ const PLAN_COLUMNS = `
 `;
 
 const GROUP_COLUMNS = `
-  id, tenant_id, name, domain_id, position,
+  id, tenant_id, name, description, domain_id, position,
   version, created_at, updated_at, deleted_at
 `;
 
 const FEATURE_COLUMNS = `
   id, tenant_id, group_id, domain_id, key, name, description, standard_id,
-  position, version, created_at, updated_at, deleted_at
+  body, position, version, created_at, updated_at, deleted_at
 `;
 
 const VALUE_COLUMNS = `
@@ -129,11 +129,64 @@ export async function listGroups(tenantId) {
 
 export async function createGroup(tenantId, data) {
   const { rows } = await query(
-    `INSERT INTO plan_feature_groups (tenant_id, name, domain_id, position)
-     VALUES ($1, $2, $3, $4) RETURNING ${GROUP_COLUMNS}`,
-    [tenantId, data.name, data.domainId ?? null, data.position ?? 0],
+    `INSERT INTO plan_feature_groups (tenant_id, name, description, domain_id, position)
+     VALUES ($1, $2, $3, $4,
+             COALESCE($5, (SELECT COALESCE(max(position), 0) + 10
+                             FROM plan_feature_groups
+                            WHERE tenant_id = $1 AND deleted_at IS NULL)))
+     RETURNING ${GROUP_COLUMNS}`,
+    [tenantId, data.name, data.description ?? null, data.domainId ?? null, data.position ?? null],
   );
   return camelKeys(rows[0]);
+}
+
+export async function findGroup(tenantId, id) {
+  const { rows } = await query(
+    `SELECT ${GROUP_COLUMNS} FROM plan_feature_groups
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return rows[0] ? camelKeys(rows[0]) : null;
+}
+
+export async function updateGroup(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE plan_feature_groups
+        SET name = COALESCE($4, name),
+            description = COALESCE($5, description),
+            domain_id = COALESCE($6, domain_id),
+            position = COALESCE($7, position),
+            version = version + 1,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${GROUP_COLUMNS}`,
+    [
+      tenantId, id, version, data.name ?? null, data.description ?? null,
+      data.domainId ?? null, data.position ?? null,
+    ],
+  );
+  if (!rows[0]) throw new ConflictError('band changed since you loaded it');
+  return camelKeys(rows[0]);
+}
+
+// Deleting a band does not delete what is in it. The inclusions come back
+// as ungrouped, where they are visible and can be refiled, rather than
+// disappearing with the band somebody tidied away.
+export async function deleteGroup(tenantId, id) {
+  return tx(async (client) => {
+    const { rowCount } = await client.query(
+      `UPDATE plan_features SET group_id = NULL, updated_at = now()
+        WHERE tenant_id = $1 AND group_id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    const { rows } = await client.query(
+      `UPDATE plan_feature_groups SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('band not found');
+    return { ok: true, ungrouped: rowCount };
+  });
 }
 
 export async function listFeatures(tenantId) {
@@ -151,15 +204,34 @@ export async function listFeatures(tenantId) {
   return rows.map(camelKeys);
 }
 
+export async function findFeature(tenantId, id) {
+  const { rows } = await query(
+    `SELECT ${prefixed(FEATURE_COLUMNS, 'f')},
+            g.name AS group_name, d.name AS domain_name, s.title AS standard_title
+       FROM plan_features f
+       LEFT JOIN plan_feature_groups g ON g.id = f.group_id
+       LEFT JOIN technology_domains d ON d.id = f.domain_id
+       LEFT JOIN standards s ON s.id = f.standard_id
+      WHERE f.tenant_id = $1 AND f.id = $2 AND f.deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return rows[0] ? camelKeys(rows[0]) : null;
+}
+
 export async function createFeature(tenantId, data) {
   const { rows } = await query(
     `INSERT INTO plan_features
-       (tenant_id, group_id, domain_id, key, name, description, standard_id, position)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       (tenant_id, group_id, domain_id, key, name, description, standard_id, body, position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::jsonb, '{}'::jsonb),
+             COALESCE($9, (SELECT COALESCE(max(position), 0) + 10
+                             FROM plan_features
+                            WHERE tenant_id = $1 AND deleted_at IS NULL
+                              AND group_id IS NOT DISTINCT FROM $2)))
      RETURNING ${FEATURE_COLUMNS}`,
     [
       tenantId, data.groupId ?? null, data.domainId ?? null, data.key,
-      data.name, data.description ?? null, data.standardId ?? null, data.position ?? 0,
+      data.name, data.description ?? null, data.standardId ?? null,
+      data.body ? JSON.stringify(data.body) : null, data.position ?? null,
     ],
   );
   return camelKeys(rows[0]);
@@ -168,12 +240,13 @@ export async function createFeature(tenantId, data) {
 export async function updateFeature(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE plan_features
-        SET group_id = COALESCE($4, group_id),
+        SET group_id = CASE WHEN $10::boolean THEN $4::uuid ELSE COALESCE($4::uuid, group_id) END,
             domain_id = COALESCE($5, domain_id),
             name = COALESCE($6, name),
             description = COALESCE($7, description),
             standard_id = COALESCE($8, standard_id),
             position = COALESCE($9, position),
+            body = COALESCE($11::jsonb, body),
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
@@ -182,9 +255,13 @@ export async function updateFeature(tenantId, id, data, version) {
       tenantId, id, version, data.groupId ?? null, data.domainId ?? null,
       data.name ?? null, data.description ?? null, data.standardId ?? null,
       data.position ?? null,
+      // Moving an inclusion to Ungrouped means setting null on purpose, which
+      // COALESCE alone cannot tell apart from "not changing it".
+      data.groupId === null && Object.prototype.hasOwnProperty.call(data, 'groupId'),
+      data.body ? JSON.stringify(data.body) : null,
     ],
   );
-  if (!rows[0]) throw new ConflictError('feature changed since you loaded it');
+  if (!rows[0]) throw new ConflictError('inclusion changed since you loaded it');
   return camelKeys(rows[0]);
 }
 
@@ -253,6 +330,33 @@ export async function listFeatureLinks(tenantId) {
     [tenantId],
   );
   return rows.map(camelKeys);
+}
+
+export async function listLinksForFeature(tenantId, featureId) {
+  const { rows } = await query(
+    `SELECT l.id, l.feature_id, l.kind, l.label, l.url,
+            l.process_template_id, l.standard_id, l.position,
+            p.name AS process_name, s.title AS standard_title,
+            d.name AS standard_domain
+       FROM feature_links l
+       LEFT JOIN process_templates p ON p.id = l.process_template_id
+       LEFT JOIN standards s ON s.id = l.standard_id
+       LEFT JOIN technology_domains d ON d.id = s.domain_id
+      WHERE l.tenant_id = $1 AND l.feature_id = $2 AND l.deleted_at IS NULL
+      ORDER BY l.position, l.label`,
+    [tenantId, featureId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function removeFeatureLink(tenantId, id) {
+  const { rows } = await query(
+    `UPDATE feature_links SET deleted_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+    [tenantId, id],
+  );
+  if (!rows[0]) throw new NotFoundError('link not found');
+  return { ok: true };
 }
 
 export async function addFeatureLink(tenantId, featureId, data) {

@@ -275,6 +275,52 @@ either out of date or nobody can find it.
 - **A client on two plans gets the better of the two**, and the screen says
   which plan gives it to them
 
+### What an inclusion means, added 21/11/2026
+
+A tick answers "do they get it". It does not answer the question that
+follows, and that is the one that causes the argument. Glyn's own example:
+
+> **Emergency site visits.** Included: a P1 or P2 we cannot resolve remotely
+> and we come to site. Out of scope: recurring scheduled site visits, and
+> coming to site to move desks.
+
+So every inclusion carries sections of plain-text points, and the first two
+are always there: **What's included** and **Out of scope**. Custom sections
+can be added over time, "How we charge" being the obvious third.
+
+- **An empty section reads as unwritten, not as empty.** An Out of scope
+  list with nothing in it would otherwise say nothing is excluded, which is
+  the opposite of the truth and is the exact thing this feature exists to
+  stop. The grid counts the inclusions nobody has explained and, separately,
+  the ones with nothing written as out of scope
+- **What's included and Out of scope cannot be removed or renamed.** A
+  section renamed is a section nobody finds
+- **Points are plain text, never markup.** One point per line in the editor,
+  and bullets somebody pasted in are stripped rather than doubled. Nothing
+  here is rendered as HTML, so there is nothing to sanitise and no stored
+  XSS in the product that holds the map of every client's infrastructure.
+  That is the trade for not having a rich text editor, and it is the right
+  way round for this product
+- **Inclusion-level explanation, cell-level detail.** What Emergency site
+  visits means is a property of the inclusion. What a particular plan gives
+  you, "Billed at the call-out rate", stays on the cell
+- **Links** go from an inclusion to a process, a standard, a KB article or
+  any document. A process or standard link opens that screen rather than
+  leaving the app
+- Optimistic concurrency on the whole body, so two people editing different
+  sections of the same inclusion gives the second a conflict rather than
+  silently losing the first one's work
+
+**Bands** can now be created, renamed, reordered and deleted from the Plans
+screen. Before this they could only be made from inside the new-inclusion
+dialog and never touched again. **Deleting a band does not delete what is in
+it**: the inclusions come back as Ungrouped, where they are visible and can
+be refiled, rather than disappearing with the band somebody tidied away.
+
+A glossary was considered and not built. The inclusion's own sections are
+the explanation, and a glossary beside them would be a second place for the
+same words to go stale.
+
 ### The join that makes this worth building
 
 An inclusion can name **the standard it is evidence for**. A client on a plan

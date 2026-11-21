@@ -838,3 +838,77 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 .clickable { cursor: pointer; }
 .clickable:hover { border-color: var(--border-strong); }
+
+/* An inclusion, explained. Included and out of scope are the two that matter
+   and they are told apart by colour, not by reading the heading. */
+.section-block {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--surface);
+}
+.section-block.is-included { border-left-color: var(--brand-dark); }
+.section-block.is-out-of-scope { border-left-color: var(--warn); }
+.section-block.is-empty { background: var(--surface-sunk); }
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.section-head b { font-weight: 600; }
+
+.section-block ul { margin: 6px 0 0; padding-left: 20px; }
+.section-block li { margin-bottom: 4px; color: var(--ink); }
+.section-block .intro { color: var(--ink-soft); font-size: 13px; }
+
+/* An unwritten section says so. An empty Out of scope list would otherwise
+   read as nothing being excluded, which is the opposite of the truth. */
+.section-block .unwritten {
+  color: var(--ink-faint);
+  font-size: 13px;
+  font-style: italic;
+}
+
+.link-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+.link-row:last-child { border-bottom: none; }
+.link-row .kind {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+  min-width: 70px;
+}
+.link-row a { color: var(--brand-dark); }
+
+/* The row name in the grid is a way in, so it has to look like one. */
+.matrix th .row-open {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+.matrix th .row-open:hover { text-decoration-color: var(--brand-dark); }
+
+.matrix th .flag {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--warn);
+}

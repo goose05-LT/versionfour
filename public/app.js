@@ -2687,6 +2687,8 @@ async function loadPlans() {
     });
     $('plan-new').addEventListener('click', newPlan);
     $('feature-new').addEventListener('click', newFeature);
+    $('band-new').addEventListener('click', newBand);
+    $('band-manage').addEventListener('click', manageBands);
     state.plans.wired = true;
   }
 
@@ -2704,6 +2706,8 @@ async function loadPlans() {
     stat(matrix.featureCount, 'inclusions'),
     stat(matrix.summary.yes, 'included', 'ok'),
     stat(matrix.undecided, 'cells nobody has decided', matrix.undecided ? 'warn' : ''),
+    stat(matrix.unexplained, 'inclusions nobody has explained', matrix.unexplained ? 'warn' : ''),
+    stat(matrix.noOutOfScope, 'with nothing out of scope written', matrix.noOutOfScope ? 'warn' : ''),
   );
 
   const holder = $('matrix-holder');
@@ -2742,9 +2746,25 @@ async function loadPlans() {
     for (const row of group.rows) {
       const tr = document.createElement('tr');
       const label = document.createElement('th');
-      label.append(text('strong', row.name));
+
+      // The row name is the way in to what the inclusion actually means.
+      const open = text('button', row.name);
+      open.type = 'button';
+      open.className = 'row-open';
+      open.addEventListener('click', () => openInclusion(row.featureId));
+      label.append(open);
+
+      // An inclusion nobody has explained is invisible otherwise, and a tick
+      // with no explanation is the row worth chasing.
+      if (row.described && !row.described.explained) {
+        label.append(text('span', 'not explained', 'flag'));
+      } else if (row.described && !row.described.hasOutOfScope) {
+        label.append(text('span', 'nothing out of scope', 'flag'));
+      }
+
       if (row.description) label.append(text('div', row.description, 'muted'));
       if (row.standardId) label.append(text('div', 'Assessed against a standard', 'muted'));
+      if (row.links?.length) label.append(text('div', `${row.links.length} linked`, 'muted'));
       tr.append(label);
 
       for (const cell of row.cells) {
@@ -3499,5 +3519,655 @@ function onboardingStepCard(step, runId) {
   return card;
 }
 
+
+// --- what an inclusion actually means ---------------------------------------
+//
+// A tick answers "do they get it". This answers the question that follows and
+// causes the argument: what exactly, and what not.
+
+const LINK_KIND_LABEL = {
+  kb: 'KB article',
+  process: 'Process',
+  standard: 'Standard',
+  document: 'Document',
+  url: 'Link',
+};
+
+function sectionBlock(section, { onEdit, onRemove } = {}) {
+  const empty = !section.intro && section.points.length === 0;
+  const block = document.createElement('div');
+  block.className = `section-block is-${section.key}${empty ? ' is-empty' : ''}`;
+
+  const head = document.createElement('div');
+  head.className = 'section-head';
+  head.append(text('b', section.title));
+  if (!section.fixed) head.append(text('span', 'added here', 'chip'));
+  if (onEdit) {
+    const edit = text('button', empty ? 'Write it' : 'Edit');
+    edit.type = 'button';
+    edit.className = 'small';
+    edit.addEventListener('click', onEdit);
+    head.append(edit);
+  }
+  if (onRemove && !section.fixed) {
+    const remove = text('button', 'Remove');
+    remove.type = 'button';
+    remove.className = 'small';
+    remove.addEventListener('click', onRemove);
+    head.append(remove);
+  }
+  block.append(head);
+
+  if (section.intro) block.append(text('div', section.intro, 'intro'));
+
+  if (section.points.length) {
+    const list = document.createElement('ul');
+    for (const point of section.points) list.append(text('li', point));
+    block.append(list);
+  }
+
+  // The rule worth the whole feature: an empty Out of scope must not read as
+  // nothing being out of scope.
+  if (empty) {
+    block.append(text('div',
+      section.key === 'out-of-scope'
+        ? 'Nobody has written down what this does not cover. That is not the same as nothing being excluded.'
+        : 'Nobody has written this down yet.',
+      'unwritten'));
+  }
+
+  return block;
+}
+
+async function openInclusion(featureId) {
+  let result;
+  try {
+    result = await api(`/api/plans/features/${featureId}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const { feature, content, described, links, plans } = result;
+  const admin = state.user?.role === 'admin';
+  const body = document.createElement('div');
+
+  if (feature.description) body.append(text('p', feature.description, 'muted'));
+
+  // Which plans include it, and at what. Undecided stays undecided.
+  const chips = document.createElement('div');
+  chips.className = 'head-actions';
+  for (const plan of plans) {
+    const label = plan.decided
+      ? `${plan.planName}: ${INCLUSION_MARK[plan.included]}${plan.detail ? ` (${plan.detail})` : ''}`
+      : `${plan.planName}: undecided`;
+    const kind = !plan.decided ? '' : (plan.included === 'yes' ? 'ok' : (plan.included === 'no' ? 'bad' : 'warn'));
+    chips.append(text('span', label, `chip ${kind}`.trim()));
+  }
+  if (plans.length) body.append(chips);
+
+  if (!described.hasOutOfScope) {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.textContent = 'Nothing is written down as out of scope. That is the half that stops an argument later.';
+    body.append(warn);
+  }
+
+  body.append(text('h3', 'What it covers', 'sub'));
+  for (const section of content.sections) {
+    body.append(sectionBlock(section, {
+      onEdit: admin ? () => editSection(feature, section) : null,
+      onRemove: admin ? () => dropSection(feature, section) : null,
+    }));
+  }
+
+  if (admin) {
+    const add = text('button', 'Add a section');
+    add.type = 'button';
+    add.className = 'small';
+    add.addEventListener('click', () => newSection(feature));
+    body.append(add);
+  }
+
+  // Where the how-to lives.
+  body.append(text('h3', 'Linked guidance', 'sub'));
+  if (feature.standardTitle) {
+    const row = document.createElement('div');
+    row.className = 'link-row';
+    row.append(text('span', 'assessed', 'kind'));
+    row.append(text('span', `Evidence for the standard "${feature.standardTitle}"`));
+    body.append(row);
+  }
+  if (!links.length) {
+    body.append(text('p',
+      'Nothing linked. An inclusion that cannot be explained beyond its name is one somebody will interpret for themselves.',
+      'muted'));
+  } else {
+    for (const link of links) {
+      const row = document.createElement('div');
+      row.className = 'link-row';
+      row.append(text('span', LINK_KIND_LABEL[link.kind] ?? link.kind, 'kind'));
+      if (link.kind === 'process') {
+        const open = text('button', link.processName ?? link.label);
+        open.type = 'button';
+        open.className = 'link';
+        open.addEventListener('click', () => { closeModal(); openTemplate(link.processTemplateId); });
+        row.append(open);
+      } else if (link.kind === 'standard') {
+        const open = text('button', link.standardTitle ?? link.label);
+        open.type = 'button';
+        open.className = 'link';
+        open.addEventListener('click', () => { closeModal(); openStandard(link.standardId); });
+        row.append(open);
+      } else {
+        const anchor = document.createElement('a');
+        anchor.href = link.url;
+        anchor.target = '_blank';
+        anchor.rel = 'noreferrer noopener';
+        anchor.textContent = link.label;
+        row.append(anchor);
+      }
+      if (admin) {
+        const remove = text('button', 'Remove');
+        remove.type = 'button';
+        remove.className = 'small';
+        remove.addEventListener('click', async () => {
+          try {
+            await api(`/api/plans/feature-links/${link.id}`, { method: 'DELETE' });
+            openInclusion(featureId);
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        });
+        row.append(remove);
+      }
+      body.append(row);
+    }
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  if (admin) {
+    const link = text('button', 'Add a link');
+    link.type = 'button';
+    link.className = 'small';
+    link.addEventListener('click', () => addInclusionLink(feature));
+    const edit = text('button', 'Edit the inclusion');
+    edit.type = 'button';
+    edit.className = 'small';
+    edit.addEventListener('click', () => editInclusion(feature));
+    actions.append(link, edit);
+  }
+  body.append(actions);
+
+  openModal(feature.name, body);
+}
+
+async function editSection(feature, section) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  if (!section.fixed) {
+    const titleWrap = document.createElement('label');
+    titleWrap.append(text('span', 'Section name'));
+    const titleInput = document.createElement('input');
+    titleInput.value = section.title;
+    titleWrap.append(titleInput);
+    body.append(titleWrap);
+    body.dataset.hasTitle = 'true';
+    body.titleInput = titleInput;
+  }
+
+  if (section.prompt) body.append(text('p', section.prompt, 'muted'));
+
+  const introWrap = document.createElement('label');
+  introWrap.append(text('span', 'Opening line, if one helps'));
+  const intro = document.createElement('textarea');
+  intro.rows = 2;
+  intro.value = section.intro ?? '';
+  intro.placeholder = section.key === 'included'
+    ? 'A P1 or P2 we cannot resolve remotely and we come to site.'
+    : '';
+  introWrap.append(intro);
+
+  const pointsWrap = document.createElement('label');
+  pointsWrap.append(text('span', 'Points, one per line'));
+  const points = document.createElement('textarea');
+  points.rows = 7;
+  points.value = section.points.join('\n');
+  points.placeholder = section.key === 'out-of-scope'
+    ? 'Recurring scheduled site visits\nAttending site to move desks or relocate equipment'
+    : 'One point per line';
+  pointsWrap.append(points);
+
+  body.append(introWrap, pointsWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/plans/features/${feature.id}/sections/${section.key}`, {
+        method: 'PUT',
+        body: {
+          version: feature.version,
+          title: body.titleInput ? body.titleInput.value : undefined,
+          intro: intro.value,
+          text: points.value,
+        },
+      });
+      toast('Saved', 'ok');
+      openInclusion(feature.id);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(`${feature.name}: ${section.title}`, body);
+}
+
+async function newSection(feature) {
+  const title = window.prompt('Name for the section', 'How we charge');
+  if (!title || !title.trim()) return;
+  try {
+    await api(`/api/plans/features/${feature.id}/sections`, {
+      method: 'POST',
+      body: { version: feature.version, title: title.trim() },
+    });
+    openInclusion(feature.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function dropSection(feature, section) {
+  if (!window.confirm(`Remove the "${section.title}" section and everything in it?`)) return;
+  try {
+    await api(`/api/plans/features/${feature.id}/sections/${section.key}?version=${feature.version}`, {
+      method: 'DELETE',
+    });
+    openInclusion(feature.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function editInclusion(feature) {
+  let groups;
+  try {
+    groups = await api('/api/plans/groups');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'What they get'));
+  const name = document.createElement('input');
+  name.value = feature.name;
+  nameWrap.append(name);
+
+  const descWrap = document.createElement('label');
+  descWrap.append(text('span', 'One line, shown on the grid'));
+  const description = document.createElement('input');
+  description.value = feature.description ?? '';
+  descWrap.append(description);
+
+  const groupWrap = document.createElement('label');
+  groupWrap.append(text('span', 'Band'));
+  const group = document.createElement('select');
+  const none = text('option', 'Ungrouped');
+  none.value = '';
+  group.append(none);
+  for (const g of groups.groups) {
+    const option = document.createElement('option');
+    option.value = g.id;
+    option.textContent = g.name;
+    if (String(g.id) === String(feature.groupId)) option.selected = true;
+    group.append(option);
+  }
+  groupWrap.append(group);
+
+  const standardWrap = document.createElement('label');
+  standardWrap.append(text('span', 'The standard this is evidence for'));
+  const standard = document.createElement('select');
+  const noStandard = text('option', 'Not evidence for a standard');
+  noStandard.value = '';
+  standard.append(noStandard);
+  for (const s of state.standards.list ?? []) {
+    const option = document.createElement('option');
+    option.value = s.id;
+    option.textContent = `${s.domainName}: ${s.title}`;
+    if (String(s.id) === String(feature.standardId)) option.selected = true;
+    standard.append(option);
+  }
+  standardWrap.append(standard);
+
+  body.append(nameWrap, descWrap, groupWrap, standardWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!name.value.trim()) return toast('An inclusion needs a name', 'bad');
+    try {
+      await api(`/api/plans/features/${feature.id}`, {
+        method: 'PATCH',
+        body: {
+          version: feature.version,
+          name: name.value.trim(),
+          description: description.value.trim() || null,
+          groupId: group.value || null,
+          standardId: standard.value || null,
+        },
+      });
+      toast('Saved', 'ok');
+      openInclusion(feature.id);
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+
+  const remove = text('button', 'Delete the inclusion');
+  remove.type = 'button';
+  remove.className = 'small';
+  remove.addEventListener('click', async () => {
+    if (!window.confirm(`Delete "${feature.name}" and its row in every plan?`)) return;
+    try {
+      await api(`/api/plans/features/${feature.id}`, { method: 'DELETE' });
+      closeModal();
+      toast('Inclusion deleted', 'ok');
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+
+  actions.append(remove, save);
+  body.append(actions);
+
+  openModal(`Edit: ${feature.name}`, body);
+}
+
+async function addInclusionLink(feature) {
+  let processes;
+  try {
+    processes = await api('/api/processes/templates');
+  } catch {
+    processes = { templates: [] };
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'What are you linking'));
+  const kind = document.createElement('select');
+  for (const [value, label] of [
+    ['process', 'A process in VersionFour'],
+    ['standard', 'A standard in VersionFour'],
+    ['kb', 'A KB article, by url'],
+    ['document', 'A document, by url'],
+    ['url', 'Anything else, by url'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    kind.append(option);
+  }
+  kindWrap.append(kind);
+
+  const labelWrap = document.createElement('label');
+  labelWrap.append(text('span', 'How it should read'));
+  const label = document.createElement('input');
+  labelWrap.append(label);
+
+  const processWrap = document.createElement('label');
+  processWrap.append(text('span', 'Process'));
+  const process = document.createElement('select');
+  for (const t of processes.templates ?? []) {
+    const option = document.createElement('option');
+    option.value = t.id;
+    option.textContent = t.name;
+    process.append(option);
+  }
+  if (!process.options.length) {
+    const option = text('option', 'No processes written yet');
+    option.value = '';
+    process.append(option);
+  }
+  processWrap.append(process);
+
+  const standardWrap = document.createElement('label');
+  standardWrap.append(text('span', 'Standard'));
+  const standard = document.createElement('select');
+  for (const s of state.standards.list ?? []) {
+    const option = document.createElement('option');
+    option.value = s.id;
+    option.textContent = `${s.domainName}: ${s.title}`;
+    standard.append(option);
+  }
+  standardWrap.append(standard);
+
+  const urlWrap = document.createElement('label');
+  urlWrap.append(text('span', 'Address'));
+  const url = document.createElement('input');
+  url.placeholder = 'https://';
+  urlWrap.append(url);
+
+  body.append(kindWrap, labelWrap, processWrap, standardWrap, urlWrap);
+
+  function syncKind() {
+    processWrap.hidden = kind.value !== 'process';
+    standardWrap.hidden = kind.value !== 'standard';
+    urlWrap.hidden = !['kb', 'document', 'url'].includes(kind.value);
+  }
+  kind.addEventListener('change', syncKind);
+  syncKind();
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add the link');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    const chosen = kind.value;
+    const fallback = chosen === 'process'
+      ? process.options[process.selectedIndex]?.textContent
+      : (chosen === 'standard' ? standard.options[standard.selectedIndex]?.textContent : url.value);
+    try {
+      await api(`/api/plans/features/${feature.id}/links`, {
+        method: 'POST',
+        body: {
+          kind: chosen,
+          label: label.value.trim() || fallback || 'Link',
+          processTemplateId: chosen === 'process' ? (process.value || null) : null,
+          standardId: chosen === 'standard' ? (standard.value || null) : null,
+          url: ['kb', 'document', 'url'].includes(chosen) ? url.value.trim() : null,
+        },
+      });
+      openInclusion(feature.id);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(`Link something to ${feature.name}`, body);
+}
+
+// --- bands ------------------------------------------------------------------
+
+async function newBand() {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'Band name'));
+  const name = document.createElement('input');
+  name.placeholder = 'Security';
+  nameWrap.append(name);
+
+  const descWrap = document.createElement('label');
+  descWrap.append(text('span', 'What belongs in it'));
+  const description = document.createElement('input');
+  descWrap.append(description);
+
+  const domainWrap = document.createElement('label');
+  domainWrap.append(text('span', 'Technology domain, so the grid and the documentation file the same way'));
+  const domain = document.createElement('select');
+  const none = text('option', 'No domain');
+  none.value = '';
+  domain.append(none);
+  for (const d of state.standards.domains ?? []) {
+    const option = document.createElement('option');
+    option.value = d.id;
+    option.textContent = d.name;
+    domain.append(option);
+  }
+  domainWrap.append(domain);
+
+  body.append(nameWrap, descWrap, domainWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add the band');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!name.value.trim()) return toast('A band needs a name', 'bad');
+    try {
+      await api('/api/plans/groups', {
+        method: 'POST',
+        body: {
+          name: name.value.trim(),
+          description: description.value.trim() || null,
+          domainId: domain.value || null,
+        },
+      });
+      closeModal();
+      toast('Band added', 'ok');
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('New band', body);
+}
+
+async function manageBands() {
+  let groups;
+  let features;
+  try {
+    [groups, features] = await Promise.all([
+      api('/api/plans/groups'),
+      api('/api/plans/features'),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const counts = new Map();
+  for (const feature of features.features) {
+    const key = feature.groupId == null ? 'ungrouped' : String(feature.groupId);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  const body = document.createElement('div');
+
+  if (!groups.groups.length) {
+    body.append(text('p', 'No bands yet. Without one every inclusion sits under Ungrouped, which still works but reads as a long list.', 'muted'));
+  }
+
+  for (const group of groups.groups) {
+    const row = document.createElement('div');
+    row.className = 'section-block';
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    head.append(text('b', group.name));
+    head.append(text('span', `${counts.get(String(group.id)) ?? 0} inclusions`, 'chip'));
+    if (group.domainName) head.append(text('span', group.domainName, 'chip'));
+
+    const rename = text('button', 'Rename');
+    rename.type = 'button';
+    rename.className = 'small';
+    rename.addEventListener('click', async () => {
+      const name = window.prompt('Band name', group.name);
+      if (!name || !name.trim()) return;
+      try {
+        await api(`/api/plans/groups/${group.id}`, {
+          method: 'PATCH',
+          body: { version: group.version, name: name.trim() },
+        });
+        manageBands();
+        loadPlans();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+
+    const up = text('button', 'Move up');
+    up.type = 'button';
+    up.className = 'small';
+    up.addEventListener('click', async () => {
+      try {
+        await api(`/api/plans/groups/${group.id}`, {
+          method: 'PATCH',
+          body: { version: group.version, position: Math.max(0, (group.position ?? 0) - 15) },
+        });
+        manageBands();
+        loadPlans();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+
+    const remove = text('button', 'Delete');
+    remove.type = 'button';
+    remove.className = 'small';
+    remove.addEventListener('click', async () => {
+      const n = counts.get(String(group.id)) ?? 0;
+      const warning = n
+        ? `Delete "${group.name}"? Its ${n} inclusions are not deleted, they move to Ungrouped.`
+        : `Delete "${group.name}"?`;
+      if (!window.confirm(warning)) return;
+      try {
+        await api(`/api/plans/groups/${group.id}`, { method: 'DELETE' });
+        toast('Band deleted', 'ok');
+        manageBands();
+        loadPlans();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+
+    head.append(rename, up, remove);
+    row.append(head);
+    if (group.description) row.append(text('div', group.description, 'intro'));
+    body.append(row);
+  }
+
+  const ungrouped = counts.get('ungrouped') ?? 0;
+  if (ungrouped) {
+    body.append(text('p', `${ungrouped} inclusions are not in a band. They show on the grid under Ungrouped.`, 'muted'));
+  }
+
+  openModal('Bands', body);
+}
 
 start();

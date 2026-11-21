@@ -4,6 +4,7 @@ import express from 'express';
 
 import * as planStore from '../stores/planStore.js';
 import * as planService from './planService.js';
+import { addSection, removeSection, setSection } from '../domain/planContent.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -61,9 +62,38 @@ router.post('/groups', requireAdmin, async (req, res, next) => {
     const group = await planStore.createGroup(req.user.tenantId, req.body);
     await req.audit({
       action: Actions.PLAN_FEATURE_CHANGED, outcome: 'ok',
-      objectType: 'plan_feature_group', objectId: group.id, detail: { change: 'group created' },
+      objectType: 'plan_feature_group', objectId: group.id, detail: { change: 'band created' },
     });
     return res.status(201).json({ group });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/groups/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const group = await planStore.updateGroup(req.user.tenantId, req.params.id, req.body, version);
+    await req.audit({
+      action: Actions.PLAN_FEATURE_CHANGED, outcome: 'ok',
+      objectType: 'plan_feature_group', objectId: group.id, detail: { change: 'band updated' },
+    });
+    return res.json({ group });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/groups/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await planStore.deleteGroup(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.PLAN_FEATURE_CHANGED, outcome: 'ok',
+      objectType: 'plan_feature_group', objectId: req.params.id,
+      detail: { change: 'band deleted', ungrouped: result.ungrouped },
+    });
+    return res.json(result);
   } catch (err) {
     return handle(err, res, next);
   }
@@ -88,6 +118,77 @@ router.post('/features', requireAdmin, async (req, res, next) => {
       detail: { change: 'created', key, linkedToStandard: Boolean(feature.standardId) },
     });
     return res.status(201).json({ feature });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// One inclusion, in full. This is the pop-out behind a row name.
+router.get('/features/:id', async (req, res, next) => {
+  try {
+    const result = await planService.inclusionDetail(req.user.tenantId, req.params.id);
+    if (!result) return res.status(404).json({ error: 'not found' });
+    await req.audit({
+      action: Actions.PLANS_READ, outcome: 'ok',
+      objectType: 'plan_feature', objectId: req.params.id,
+      detail: { explained: result.described.explained, links: result.links.length },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- what an inclusion means ------------------------------------------------
+//
+// Each of these reads the body, changes one section through the pure module,
+// and writes the whole thing back under the row's version. Two people editing
+// different sections of the same inclusion is the normal case, so the second
+// one gets a conflict rather than silently losing the first one's work.
+
+async function withBody(req, res, fn) {
+  const { version } = req.body ?? {};
+  if (!Number.isInteger(version)) return bad(res, 'version is required');
+  const feature = await planStore.findFeature(req.user.tenantId, req.params.id);
+  if (!feature) return res.status(404).json({ error: 'not found' });
+  const next = fn(feature.body);
+  const updated = await planService.saveInclusionBody(
+    req.user.tenantId, req.params.id, next, version,
+  );
+  return res.json({ feature: updated });
+}
+
+router.put('/features/:id/sections/:key', requireAdmin, async (req, res, next) => {
+  try {
+    return await withBody(req, res, (body) => setSection(body, req.params.key, {
+      title: req.body.title,
+      intro: req.body.intro,
+      text: req.body.text,
+      points: req.body.points,
+    }));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/features/:id/sections', requireAdmin, async (req, res, next) => {
+  try {
+    return await withBody(req, res, (body) => addSection(body, req.body.title));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/features/:id/sections/:key', requireAdmin, async (req, res, next) => {
+  try {
+    const feature = await planStore.findFeature(req.user.tenantId, req.params.id);
+    if (!feature) return res.status(404).json({ error: 'not found' });
+    const version = Number(req.query.version);
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const updated = await planService.saveInclusionBody(
+      req.user.tenantId, req.params.id, removeSection(feature.body, req.params.key), version,
+    );
+    return res.json({ feature: updated });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -125,8 +226,31 @@ router.post('/features/:id/links', requireAdmin, async (req, res, next) => {
   try {
     const { kind, label } = req.body ?? {};
     if (!kind || !label) return bad(res, 'kind and label are required');
+    if (kind === 'process' && !req.body.processTemplateId) {
+      return bad(res, 'a process link needs a process');
+    }
+    if (kind === 'standard' && !req.body.standardId) {
+      return bad(res, 'a standard link needs a standard');
+    }
+    if (['kb', 'document', 'url'].includes(kind) && !req.body.url) {
+      return bad(res, 'a link needs a url');
+    }
     const link = await planStore.addFeatureLink(req.user.tenantId, req.params.id, req.body);
+    await req.audit({
+      action: Actions.PLAN_FEATURE_CHANGED, outcome: 'ok',
+      objectType: 'plan_feature', objectId: req.params.id,
+      detail: { change: 'link added', kind },
+    });
     return res.status(201).json({ link });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/feature-links/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await planStore.removeFeatureLink(req.user.tenantId, req.params.id);
+    return res.json({ ok: true });
   } catch (err) {
     return handle(err, res, next);
   }

@@ -83,6 +83,10 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
       domainId: feature.domainId ?? null,
       standardId: feature.standardId ?? null,
       links: feature.links ?? [],
+      // Whether anybody has written down what this inclusion means. Passed
+      // through rather than computed here, so this module stays about the
+      // grid and planContent stays about the content.
+      described: feature.described ?? null,
       cells,
     });
   }
