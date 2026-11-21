@@ -321,6 +321,96 @@ A glossary was considered and not built. The inclusion's own sections are
 the explanation, and a glossary beside them would be a second place for the
 same words to go stale.
 
+### Six values, and ticks, added 21/11/2026
+
+Taken from Lindentech's own Cyber-First Plan Guide rather than invented. Its
+legend is a tick, PAYG and No, and its grid also uses Quoted. Without both of
+the last two, importing the guide would quietly lose information.
+
+| Value | Reads as |
+|---|---|
+| `yes` | a tick |
+| `no` | a cross |
+| `optional` | Optional |
+| `addon` | Add-on |
+| `payg` | PAYG |
+| `quoted` | Quoted |
+| no row at all | undecided, and never a cross |
+
+For a client on more than one plan the strongest answer wins: included beats
+available beats chargeable, and a cross never beats anything, because "this
+plan does not include it" says nothing about whether they have it some other
+way. Incident response is PAYG on Core and included on Complete, so a client
+on both gets Complete's answer.
+
+### Archiving, and legacy matrices
+
+A plan is **archived**, not deleted, which is the `retired_at` column
+migration 012 already had. An archived plan keeps its own inclusions and its
+own cells, so a legacy matrix stays readable forever; it just stops standing
+beside the plans Lindentech sells today.
+
+**The rows follow the columns.** An inclusion belongs on a grid if one of the
+plans shown has decided about it, or if nobody has decided about it anywhere,
+which is how a brand new inclusion stays visible long enough to be filled in.
+An inclusion only a legacy plan ever used drops off the current grid on its
+own, with no second archive flag to keep in step. The grid says how many rows
+that hid, because a grid that quietly dropped rows is a grid nobody can trust.
+
+### Importing a matrix from a CSV
+
+A plan matrix is a spreadsheet everywhere else, so it imports as one.
+
+```
+Band,Inclusion,Description,MSP Core,MSP Complete
+SECURITY: PROTECT,Multi-factor authentication on every account,,Yes,Yes
+HELPDESK,Incident response and recovery,,PAYG,Yes
+```
+
+The band, inclusion and description columns are found by name. **Every other
+heading is a plan.** Plans, bands and inclusions already here are matched by
+name, ignoring case and spacing, and a plan the file names that VersionFour
+does not have is created rather than dropped.
+
+Preview then apply, the same as every other import in this product.
+
+- **A blank cell is undecided, not a cross**
+- **A value nobody recognises is listed, never guessed.** Those cells are
+  left exactly as they are and the preview names each unreadable value and
+  how many times it appears
+- **`x` is ambiguous and is never guessed.** It means included in some
+  matrices and excluded in others, and nothing in the file says which. The
+  preview asks, and the apply is refused until somebody answers
+- **An inclusion already here keeps its name, its description and everything
+  written about it.** An import refiles it into the band the file gives it
+  and writes its cells. It does not overwrite the explanation somebody wrote
+
+### Bulk apply, and the Halo agreement join
+
+A plan goes onto many clients at once. A client already on it is left alone
+rather than counted as a change, because a bulk apply that reports work it
+did not do is worse than one that does nothing.
+
+**Halo's agreements can drive it.** `/ClientContract` is read-only through
+the normal seam. What it actually gives, measured against the live tenant on
+21/11/2026 across 494 contracts:
+
+| Field | What is really there |
+|---|---|
+| `contracttype_name` | 2 values: Fixed (490) and Pre-Pay (4). **Billing type, not service plan** |
+| `subtype` | a bare integer. 1 (335), none (46), 0 (36), 9 (28), 5 (16), then a tail |
+| `client_id` | on every one of the 494 |
+
+**Halo will not tell us what a subtype means.** `/ClientContract/{id}`
+returns 401 for the API application we hold, and no reachable lookup resolves
+a subtype id to a name. So the mapping screen shows the pair with its live
+counts and **a person writes the name and picks the plan**, the same rule as
+the asset type map: the system shows what it found, a person decides.
+
+Auto-apply is off per mapping by default, and the apply previews first. On
+the live tenant, Fixed / subtype 1 alone covers 146 Halo clients, 54 of them
+managed clients in VersionFour.
+
 ### The join that makes this worth building
 
 An inclusion can name **the standard it is evidence for**. A client on a plan

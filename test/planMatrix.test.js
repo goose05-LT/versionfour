@@ -35,8 +35,31 @@ const VALUES = [
   // f3 against p1 is deliberately missing: nobody has decided.
 ];
 
-test('the inclusion values are the four the grid draws', () => {
-  assert.deepEqual(INCLUSION, ['yes', 'no', 'optional', 'addon']);
+test('the inclusion values are the six the grid draws', () => {
+  assert.deepEqual(INCLUSION, ['yes', 'no', 'optional', 'addon', 'payg', 'quoted']);
+});
+
+test('pay as you go and quoted beat a cross and lose to included', () => {
+  assert.equal(strongest([{ included: 'no' }, { included: 'payg' }]).included, 'payg');
+  assert.equal(strongest([{ included: 'payg' }, { included: 'yes' }]).included, 'yes');
+  assert.equal(strongest([{ included: 'quoted' }, { included: 'payg' }]).included, 'payg');
+  assert.equal(strongest([{ included: 'quoted' }, { included: 'no' }]).included, 'quoted');
+});
+
+test('a client on Core and Complete gets the Complete answer, not the PAYG one', () => {
+  // Straight from Lindentech's guide: incident response is PAYG on Core and
+  // included on Complete.
+  const gets = whatClientGets({
+    clientPlans: [{ planId: 'core' }, { planId: 'complete' }],
+    features: [{ id: 'f', name: 'Incident response and recovery' }],
+    values: [
+      { planId: 'core', featureId: 'f', included: 'payg' },
+      { planId: 'complete', featureId: 'f', included: 'yes' },
+    ],
+    plans: [{ id: 'core', name: 'MSP Core' }, { id: 'complete', name: 'MSP Complete' }],
+  });
+  assert.equal(gets[0].included, 'yes');
+  assert.equal(gets[0].fromPlanName, 'MSP Complete');
 });
 
 test('the matrix is plans across the top and features down the side', () => {

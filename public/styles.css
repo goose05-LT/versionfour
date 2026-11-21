@@ -912,3 +912,63 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 11px;
   color: var(--warn);
 }
+
+/* Ticks, not words. The guide's own legend is a tick, PAYG and No, so the
+   grid reads the way the client-facing document does. */
+.matrix .mark.yes::before { content: "\2713"; font-size: 17px; }
+.matrix .mark.no::before { content: "\2717"; font-size: 15px; }
+.matrix .mark.yes, .matrix .mark.no { font-size: 0; }
+.matrix .mark.payg, .matrix .mark.quoted { color: var(--warn); font-weight: 600; font-size: 11px; }
+
+.legend {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.legend span { display: flex; align-items: center; gap: 6px; }
+
+/* The import preview. Anything the file said that we could not read is the
+   most interesting thing on the screen. */
+.preview-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  background: var(--surface);
+}
+.preview-block.warn { border-color: var(--warn); background: var(--warn-bg); }
+
+.pick-list {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  margin-bottom: 10px;
+}
+.pick-list label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+  margin-bottom: 2px;
+  padding: 2px 0;
+}
+.pick-list input { width: auto; margin: 0; }
+
+.map-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.map-row:last-child { border-bottom: none; }
+.map-row select, .map-row input { margin: 0; }
+@media (max-width: 900px) {
+  .map-row { grid-template-columns: 1fr; }
+}

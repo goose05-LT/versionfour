@@ -8,11 +8,16 @@
 // "this plan does not include backups" are opposite facts, and a technician
 // reading the grid at 2am cannot tell them apart unless the grid says so.
 
-export const INCLUSION = ['yes', 'no', 'optional', 'addon'];
+// The six a cell can hold. PAYG and Quoted come from Lindentech's own plan
+// guide, whose legend is tick, PAYG and No, with Quoted used in the grid for
+// service requests and larger changes.
+export const INCLUSION = ['yes', 'no', 'optional', 'addon', 'payg', 'quoted'];
 
-// 'yes' beats 'optional' beats 'addon'. A cross says nothing about whether
-// the client has the thing some other way, so it never beats anything.
-const STRENGTH = { yes: 4, optional: 3, addon: 2, no: 1 };
+// For a client holding more than one plan, which answer wins. Included beats
+// available beats chargeable, and a cross never beats anything, because "this
+// plan does not include it" says nothing about whether they have it another
+// way.
+const STRENGTH = { yes: 6, optional: 5, addon: 4, payg: 3, quoted: 2, no: 1 };
 
 export function strongest(values = []) {
   let best = null;

@@ -23,12 +23,14 @@ function bad(res, message) {
   return res.status(400).json({ error: message });
 }
 
-const INCLUSION = new Set(['yes', 'no', 'optional', 'addon']);
+const INCLUSION = new Set(['yes', 'no', 'optional', 'addon', 'payg', 'quoted']);
+const SCOPES = new Set(['current', 'archived', 'all']);
 
 router.get('/', async (req, res, next) => {
   try {
-    const plans = await planStore.listPlans(req.user.tenantId);
-    await req.audit({ action: Actions.PLANS_READ, outcome: 'ok', detail: { count: plans.length } });
+    const scope = SCOPES.has(req.query.scope) ? req.query.scope : 'all';
+    const plans = await planStore.listPlans(req.user.tenantId, { scope });
+    await req.audit({ action: Actions.PLANS_READ, outcome: 'ok', detail: { count: plans.length, scope } });
     return res.json({ plans });
   } catch (err) {
     return handle(err, res, next);
@@ -37,12 +39,146 @@ router.get('/', async (req, res, next) => {
 
 router.get('/matrix', async (req, res, next) => {
   try {
-    const matrix = await planService.matrix(req.user.tenantId);
+    const scope = SCOPES.has(req.query.scope) ? req.query.scope : 'current';
+    const matrix = await planService.matrix(req.user.tenantId, { scope });
     await req.audit({
       action: Actions.PLANS_READ, outcome: 'ok',
-      detail: { features: matrix.featureCount, plans: matrix.plans.length, undecided: matrix.undecided },
+      detail: {
+        scope, features: matrix.featureCount, plans: matrix.plans.length,
+        undecided: matrix.undecided, hidden: matrix.hiddenCount,
+      },
     });
     return res.json(matrix);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- importing a matrix from a csv ------------------------------------------
+
+router.post('/import/preview', requireAdmin, async (req, res, next) => {
+  try {
+    const { csv } = req.body ?? {};
+    if (typeof csv !== 'string' || !csv.trim()) return bad(res, 'send the file contents as csv');
+    const preview = await planService.importPreview(req.user.tenantId, csv, {
+      xMeans: req.body.xMeans ?? null,
+    });
+    await req.audit({
+      action: Actions.PLAN_IMPORT_PREVIEW, outcome: preview.ok ? 'ok' : 'denied',
+      detail: preview.ok
+        ? {
+          inclusions: preview.counts.inclusions,
+          newInclusions: preview.counts.newInclusions,
+          newPlans: preview.counts.newPlans,
+          unrecognised: preview.unrecognised.length,
+          ambiguous: preview.ambiguous,
+        }
+        : { error: preview.error },
+    });
+    return res.json(preview);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/import/apply', requireAdmin, async (req, res, next) => {
+  try {
+    const { csv } = req.body ?? {};
+    if (typeof csv !== 'string' || !csv.trim()) return bad(res, 'send the file contents as csv');
+    const result = await planService.importApply(req.user.tenantId, csv, {
+      xMeans: req.body.xMeans ?? null,
+    });
+    await req.audit({
+      action: Actions.PLAN_IMPORT_APPLIED, outcome: 'ok',
+      detail: result,
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- Halo agreements --------------------------------------------------------
+
+router.get('/agreements', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await planService.agreementOptions(req.user.tenantId);
+    await req.audit({
+      action: Actions.PLANS_READ, outcome: 'ok',
+      detail: { contracts: result.contracts, pairs: result.options.length },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/agreements', requireAdmin, async (req, res, next) => {
+  try {
+    const { planId, agreementType } = req.body ?? {};
+    if (!planId || !agreementType) return bad(res, 'planId and agreementType are required');
+    const mapping = await planStore.setAgreementMapping(req.user.tenantId, {
+      ...req.body, createdBy: req.user.id,
+    });
+    await req.audit({
+      action: Actions.PLAN_AGREEMENT_MAPPED, outcome: 'ok',
+      objectType: 'plan', objectId: planId,
+      detail: {
+        agreementType, agreementSubtype: req.body.agreementSubtype ?? null,
+        autoApply: mapping.autoApply,
+      },
+    });
+    return res.json({ mapping });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/agreements/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await planStore.removeAgreementMapping(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.PLAN_AGREEMENT_MAPPED, outcome: 'ok',
+      detail: { change: 'mapping removed' },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Preview by default. Nothing is written unless apply is asked for, the same
+// rule as every other import in this product.
+router.post('/agreements/apply', requireAdmin, async (req, res, next) => {
+  try {
+    const apply = req.body?.apply === true;
+    const result = await planService.applyFromAgreements(req.user.tenantId, { apply });
+    await req.audit({
+      action: apply ? Actions.PLAN_AGREEMENT_APPLIED : Actions.PLAN_AGREEMENT_PREVIEW,
+      outcome: 'ok',
+      detail: { mapped: result.mapped, added: result.added, unmapped: result.unmapped.length },
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- bulk apply a plan to clients -------------------------------------------
+
+router.post('/:id/clients', requireAdmin, async (req, res, next) => {
+  try {
+    const clientIds = Array.isArray(req.body?.clientIds) ? req.body.clientIds : null;
+    if (!clientIds || !clientIds.length) return bad(res, 'clientIds is required');
+    const result = await planStore.bulkAddClientPlans(
+      req.user.tenantId, req.params.id, clientIds, { note: req.body.note ?? null },
+    );
+    await req.audit({
+      action: Actions.CLIENT_PLAN_CHANGED, outcome: 'ok',
+      objectType: 'plan', objectId: req.params.id,
+      detail: { change: 'bulk applied', added: result.added, alreadyOn: result.alreadyOn },
+    });
+    return res.json(result);
   } catch (err) {
     return handle(err, res, next);
   }

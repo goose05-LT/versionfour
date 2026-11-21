@@ -245,6 +245,7 @@
         <h1>Plans</h1>
         <div class="head-actions">
           <button class="small" type="button" id="plan-new" data-admin hidden>New plan</button>
+          <button class="small" type="button" id="plan-manage" data-admin hidden>Manage plans</button>
           <button class="small" type="button" id="band-new" data-admin hidden>New band</button>
           <button class="small" type="button" id="band-manage" data-admin hidden>Manage bands</button>
           <button class="small" type="button" id="feature-new" data-admin hidden>New inclusion</button>
@@ -259,11 +260,57 @@
       <div class="tabs" id="plans-tabs">
         <button class="tab" type="button" data-tab="matrix" aria-current="true">The matrix</button>
         <button class="tab" type="button" data-tab="client">A client</button>
+        <button class="tab" type="button" data-tab="import">Import a matrix</button>
+        <button class="tab" type="button" data-tab="agreements">Halo agreements</button>
       </div>
 
       <div id="plans-matrix">
+        <div class="filter-bar">
+          <label for="plans-scope">Showing</label>
+          <select id="plans-scope">
+            <option value="current">Current plans</option>
+            <option value="archived">Archived plans</option>
+            <option value="all">Every plan</option>
+          </select>
+          <span id="plans-scope-note" class="muted"></span>
+        </div>
         <div class="stat-row" id="plans-counts"></div>
         <div id="matrix-holder"></div>
+        <div class="legend" id="matrix-legend"></div>
+      </div>
+
+      <div id="plans-import" hidden>
+        <p class="muted">
+          Headings are read as: a band column, an inclusion column, an optional
+          description, and every other heading is a plan. A blank cell is undecided,
+          not a cross, and a value nobody recognises is listed rather than guessed.
+        </p>
+        <div class="form">
+          <label for="import-file"><span>Choose a CSV</span>
+            <input type="file" id="import-file" accept=".csv,text/csv">
+          </label>
+          <label for="import-text"><span>Or paste it</span>
+            <textarea id="import-text" rows="6" placeholder="Band,Inclusion,MSP Core,MSP Complete"></textarea>
+          </label>
+        </div>
+        <div class="head-actions">
+          <button class="small primary" type="button" id="import-preview">Preview</button>
+          <button class="small" type="button" id="import-apply" hidden>Apply</button>
+        </div>
+        <div id="import-result"></div>
+      </div>
+
+      <div id="plans-agreements" hidden>
+        <p class="muted">
+          Halo's agreement type and subtype against a VersionFour plan. Halo gives
+          the subtype as a bare number and will not say what it means, so the name
+          is yours to write.
+        </p>
+        <div class="head-actions">
+          <button class="small" type="button" id="agreements-load">Read Halo</button>
+          <button class="small" type="button" id="agreements-preview" hidden>Preview auto-apply</button>
+        </div>
+        <div id="agreements-result"></div>
       </div>
 
       <div id="plans-client" hidden>

@@ -237,9 +237,40 @@ export function createHaloConnector(config) {
     };
   }
 
+  // Client agreements, which Halo calls contracts. Read-only, and used only
+  // to read the agreement type and subtype against a client id.
+  //
+  // What this endpoint actually gives us, measured on 21/11/2026:
+  // contracttype_name is the billing type (Fixed or Pre-Pay), subtype is a
+  // bare integer with no name attached, and /ClientContract/{id} returns 401
+  // for the API application we hold. So the type and subtype come back as
+  // Halo has them and a person names the subtype here. See
+  // migrations/015_plan_values_and_agreements.sql.
+  async function listContracts({ includeInactive = false } = {}) {
+    const page = await client.get('/ClientContract', {
+      count: 2000,
+      includeinactive: includeInactive,
+    });
+    const rows = readRows(page);
+
+    // Shaped down to the four fields this feature uses. The rest of a
+    // contract is billing detail VersionFour has no business holding.
+    return rows.map((row) => ({
+      haloId: row.id,
+      clientHaloId: row.client_id ?? null,
+      agreementType: row.contracttype_name ?? String(row.contracttype ?? ''),
+      agreementSubtype: row.subtype === null || row.subtype === undefined
+        ? null
+        : Number(row.subtype),
+      active: row.active === true,
+      status: row.contract_status ?? null,
+    }));
+  }
+
   return {
     testConnection,
     listClients,
+    listContracts,
     listSites,
     getSiteDetails,
     listAssets,

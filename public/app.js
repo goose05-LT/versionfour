@@ -1826,7 +1826,12 @@ const STANDARD_ORIGIN_LABEL = {
   excluded: 'Not held to this',
 };
 
-const INCLUSION_MARK = { yes: 'Yes', no: 'No', optional: 'Optional', addon: 'Add-on' };
+// Kept for the places a tick cannot stand on its own, such as a chip in a
+// sentence. The grid itself draws ticks, through markCell.
+const INCLUSION_MARK = {
+  yes: 'Included', no: 'Not included', optional: 'Optional',
+  addon: 'Add-on', payg: 'PAYG', quoted: 'Quoted',
+};
 
 state.standards = { tab: 'library', domains: [], list: [], clientId: null, alignment: null };
 state.plans = { tab: 'matrix', matrix: null, clientId: null };
@@ -2683,23 +2688,52 @@ async function loadPlans() {
       state.plans.tab = tab;
       $('plans-matrix').hidden = tab !== 'matrix';
       $('plans-client').hidden = tab !== 'client';
+      $('plans-import').hidden = tab !== 'import';
+      $('plans-agreements').hidden = tab !== 'agreements';
       if (tab === 'client') fillClientPicker('plans-client-picker', openClientPlan);
     });
     $('plan-new').addEventListener('click', newPlan);
     $('feature-new').addEventListener('click', newFeature);
     $('band-new').addEventListener('click', newBand);
     $('band-manage').addEventListener('click', manageBands);
+    $('plan-manage').addEventListener('click', managePlans);
+    $('plans-scope').addEventListener('change', () => {
+      state.plans.scope = $('plans-scope').value;
+      loadPlans();
+    });
+    $('import-preview').addEventListener('click', runImportPreview);
+    $('import-apply').addEventListener('click', runImportApply);
+    $('import-file').addEventListener('change', async () => {
+      const file = $('import-file').files?.[0];
+      if (!file) return;
+      $('import-text').value = await file.text();
+      runImportPreview();
+    });
+    $('agreements-load').addEventListener('click', loadAgreements);
+    $('agreements-preview').addEventListener('click', () => previewAgreementApply(false));
     state.plans.wired = true;
   }
 
+  const scope = state.plans.scope ?? 'current';
+  $('plans-scope').value = scope;
+
   let matrix;
   try {
-    matrix = await api('/api/plans/matrix');
+    matrix = await api(`/api/plans/matrix?scope=${scope}`);
   } catch (err) {
     toast(err.message, 'bad');
     return;
   }
   state.plans.matrix = matrix;
+  matrixLegend();
+
+  // A grid that quietly dropped rows is a grid nobody can trust, so it says.
+  $('plans-scope-note').textContent = [
+    `${matrix.currentCount} current, ${matrix.archivedCount} archived`,
+    matrix.hiddenCount
+      ? `${matrix.hiddenCount} inclusions belong only to the plans not shown`
+      : '',
+  ].filter(Boolean).join('. ');
 
   $('plans-counts').replaceChildren(
     stat(matrix.plans.length, 'plans'),
@@ -2770,12 +2804,8 @@ async function loadPlans() {
       for (const cell of row.cells) {
         const td = document.createElement('td');
         td.className = 'cell';
-        if (!cell.decided) {
-          td.append(text('span', 'undecided', 'mark undecided'));
-        } else {
-          td.append(text('span', INCLUSION_MARK[cell.included], `mark ${cell.included}`));
-          if (cell.detail) td.append(text('span', cell.detail, 'detail'));
-        }
+        td.append(markCell(cell.included, cell.decided));
+        if (cell.decided && cell.detail) td.append(text('span', cell.detail, 'detail'));
         if (state.user?.role === 'admin') {
           td.classList.add('clickable');
           td.addEventListener('click', () => editCell(cell.planId, row, cell));
@@ -4168,6 +4198,537 @@ async function manageBands() {
   }
 
   openModal('Bands', body);
+}
+
+// --- plans: ticks, archiving, csv import and the Halo agreement join --------
+
+// The words beside a mark. A tick and a cross are drawn in CSS; these are the
+// ones a symbol cannot say.
+const MARK_WORD = {
+  yes: 'Included',
+  no: 'Not included',
+  optional: 'Optional',
+  addon: 'Add-on',
+  payg: 'PAYG',
+  quoted: 'Quoted',
+};
+
+function markCell(included, decided) {
+  if (!decided) return text('span', 'undecided', 'mark undecided');
+  const span = text('span', MARK_WORD[included] ?? included, `mark ${included}`);
+  // The tick and the cross are drawn by CSS, so the text is there for a
+  // screen reader and for anybody copying the grid out.
+  span.title = MARK_WORD[included] ?? included;
+  return span;
+}
+
+function matrixLegend() {
+  const holder = $('matrix-legend');
+  holder.replaceChildren();
+  for (const [value, word] of Object.entries(MARK_WORD)) {
+    const item = document.createElement('span');
+    item.append(text('span', '', `mark ${value}`), text('span', word));
+    holder.append(item);
+  }
+  const undecided = document.createElement('span');
+  undecided.append(text('span', 'undecided', 'mark undecided'), text('span', 'nobody has decided'));
+  holder.append(undecided);
+}
+
+// --- archiving --------------------------------------------------------------
+
+async function archivePlan(plan, archived) {
+  try {
+    await api(`/api/plans/${plan.id}`, {
+      method: 'PATCH',
+      body: { version: plan.version, retired: archived },
+    });
+    toast(archived ? 'Plan archived' : 'Plan brought back', 'ok');
+    loadPlans();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function managePlans() {
+  let plans;
+  try {
+    plans = await api('/api/plans?scope=all');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  if (!plans.plans.length) {
+    body.append(text('p', 'No plans yet.', 'muted'));
+  }
+
+  for (const plan of plans.plans) {
+    const row = document.createElement('div');
+    row.className = 'section-block';
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    head.append(text('b', plan.name));
+    head.append(text('span', `${plan.clientCount} clients`, 'chip'));
+    if (plan.retiredAt) head.append(text('span', 'archived', 'chip warn'));
+
+    const toggle = text('button', plan.retiredAt ? 'Bring it back' : 'Archive');
+    toggle.type = 'button';
+    toggle.className = 'small';
+    toggle.addEventListener('click', async () => {
+      if (!plan.retiredAt && plan.clientCount > 0) {
+        const ok = window.confirm(
+          `${plan.clientCount} clients are on ${plan.name}. Archiving keeps them on it and keeps its matrix, it just stops it standing beside the current plans. Carry on?`,
+        );
+        if (!ok) return;
+      }
+      await archivePlan(plan, !plan.retiredAt);
+      closeModal();
+    });
+
+    const bulk = text('button', 'Apply to clients');
+    bulk.type = 'button';
+    bulk.className = 'small';
+    bulk.addEventListener('click', () => bulkApplyPlan(plan));
+
+    head.append(toggle, bulk);
+    row.append(head);
+    if (plan.summary) row.append(text('div', plan.summary, 'intro'));
+    if (plan.audience) row.append(text('div', plan.audience, 'muted'));
+    body.append(row);
+  }
+
+  openModal('Plans', body);
+}
+
+// --- bulk apply -------------------------------------------------------------
+
+async function bulkApplyPlan(plan) {
+  const clients = await clientOptions();
+  const body = document.createElement('div');
+
+  body.append(text('p',
+    `Put clients on ${plan.name}. A client already on it is left alone, not counted as a change.`,
+    'muted'));
+
+  const search = document.createElement('input');
+  search.placeholder = 'Filter by name';
+  search.className = 'filter-input';
+  body.append(search);
+
+  const list = document.createElement('div');
+  list.className = 'pick-list';
+  const boxes = new Map();
+  for (const client of clients) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = client.id;
+    label.append(box, text('span', client.name));
+    list.append(label);
+    boxes.set(client.id, { box, label, name: client.name.toLowerCase() });
+  }
+  body.append(list);
+
+  search.addEventListener('input', () => {
+    const term = search.value.trim().toLowerCase();
+    for (const entry of boxes.values()) {
+      entry.label.hidden = term && !entry.name.includes(term);
+    }
+  });
+
+  const picked = text('div', '0 chosen', 'muted');
+  list.addEventListener('change', () => {
+    const n = [...boxes.values()].filter((e) => e.box.checked).length;
+    picked.textContent = `${n} chosen`;
+  });
+
+  const tools = document.createElement('div');
+  tools.className = 'head-actions';
+  const all = text('button', 'Tick everything shown');
+  all.type = 'button';
+  all.className = 'small';
+  all.addEventListener('click', () => {
+    for (const entry of boxes.values()) if (!entry.label.hidden) entry.box.checked = true;
+    list.dispatchEvent(new Event('change'));
+  });
+  const none = text('button', 'Clear');
+  none.type = 'button';
+  none.className = 'small';
+  none.addEventListener('click', () => {
+    for (const entry of boxes.values()) entry.box.checked = false;
+    list.dispatchEvent(new Event('change'));
+  });
+  tools.append(all, none, picked);
+  body.append(tools);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const apply = text('button', 'Apply');
+  apply.type = 'button';
+  apply.className = 'primary';
+  apply.addEventListener('click', async () => {
+    const clientIds = [...boxes.values()].filter((e) => e.box.checked).map((e) => e.box.value);
+    if (!clientIds.length) return toast('Nobody chosen', 'bad');
+    try {
+      const result = await api(`/api/plans/${plan.id}/clients`, {
+        method: 'POST',
+        body: { clientIds },
+      });
+      closeModal();
+      toast(`${result.added} added, ${result.alreadyOn} already on it`, 'ok');
+      loadPlans();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(apply);
+  body.append(actions);
+
+  openModal(`Apply ${plan.name} to clients`, body);
+}
+
+// --- importing a matrix from a csv ------------------------------------------
+
+function importText() {
+  return $('import-text').value;
+}
+
+async function runImportPreview() {
+  const csv = importText();
+  if (!csv.trim()) return toast('Choose a file or paste one', 'bad');
+
+  let preview;
+  try {
+    preview = await api('/api/plans/import/preview', {
+      method: 'POST',
+      body: { csv, xMeans: state.plans.xMeans ?? null },
+    });
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  state.plans.preview = preview;
+  renderImportPreview(preview);
+}
+
+function renderImportPreview(preview) {
+  const holder = $('import-result');
+  holder.replaceChildren();
+  $('import-apply').hidden = true;
+
+  if (!preview.ok) {
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', preview.error));
+    if (preview.headers) {
+      block.append(text('div', `Headings found: ${preview.headers.join(', ')}`, 'muted'));
+    }
+    holder.append(block);
+    return;
+  }
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(preview.counts.inclusions, 'inclusions in the file'),
+    stat(preview.counts.newInclusions, 'new to VersionFour', preview.counts.newInclusions ? 'ok' : ''),
+    stat(preview.counts.newPlans, 'new plans', preview.counts.newPlans ? 'warn' : ''),
+    stat(preview.counts.newBands, 'new bands'),
+    stat(preview.counts.cells, 'cells to write'),
+    stat(preview.counts.undecided, 'blank, left undecided'),
+  );
+  holder.append(counts);
+
+  const cols = document.createElement('div');
+  cols.className = 'preview-block';
+  cols.append(text('strong', 'How the headings were read'));
+  cols.append(text('div', `Band: ${preview.columns.band ?? 'none, everything goes ungrouped'}`, 'muted'));
+  cols.append(text('div', `Inclusion: ${preview.columns.inclusion}`, 'muted'));
+  cols.append(text('div', `Description: ${preview.columns.description ?? 'none'}`, 'muted'));
+  const planNames = preview.columns.plans
+    .map((p) => `${p.name}${p.isNew ? ' (new)' : ''}`).join(', ');
+  cols.append(text('div', `Plans: ${planNames}`, 'muted'));
+  holder.append(cols);
+
+  // The most interesting thing on the screen.
+  if (preview.unrecognised.length) {
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', 'Values nobody could read. These cells are left alone, not guessed.'));
+    for (const entry of preview.unrecognised) {
+      block.append(text('div', `"${entry.value}" appears ${entry.count} times`, 'muted'));
+    }
+    holder.append(block);
+  }
+
+  if (preview.needsXDecision) {
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong',
+      `The file uses x in ${preview.ambiguous} cells. In some matrices that means included and in others it means not included, so it is not guessed.`));
+    const row = document.createElement('div');
+    row.className = 'head-actions';
+    for (const [value, label] of [['yes', 'x means included'], ['no', 'x means not included']]) {
+      const button = text('button', label);
+      button.type = 'button';
+      button.className = 'small';
+      button.addEventListener('click', () => {
+        state.plans.xMeans = value;
+        runImportPreview();
+      });
+      row.append(button);
+    }
+    block.append(row);
+    holder.append(block);
+  }
+
+  const table = document.createElement('table');
+  table.className = 'matrix';
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  hr.append(text('th', 'Inclusion'));
+  for (const plan of preview.columns.plans) hr.append(text('th', plan.name));
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+
+  let band = null;
+  for (const item of preview.items) {
+    if (item.band !== band) {
+      band = item.band;
+      const bandRow = document.createElement('tr');
+      bandRow.className = 'band';
+      const cell = text('th', band ?? 'Ungrouped');
+      cell.colSpan = preview.columns.plans.length + 1;
+      bandRow.append(cell);
+      tbody.append(bandRow);
+    }
+    const tr = document.createElement('tr');
+    const label = document.createElement('th');
+    label.append(text('strong', item.name));
+    label.append(text('span', item.isNew ? 'new' : 'already here', item.isNew ? 'flag' : 'muted'));
+    tr.append(label);
+    for (const cell of item.cells) {
+      const td = document.createElement('td');
+      td.className = 'cell';
+      if (cell.decided) td.append(markCell(cell.included, true));
+      else if (cell.raw) td.append(text('span', `"${cell.raw}" not read`, 'mark undecided'));
+      else td.append(text('span', 'undecided', 'mark undecided'));
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  card.append(table);
+  holder.append(card);
+
+  $('import-apply').hidden = preview.needsXDecision;
+}
+
+async function runImportApply() {
+  if (!window.confirm('Write this to the matrix? Inclusions already here keep their name, their description and everything written about them.')) return;
+  try {
+    const result = await api('/api/plans/import/apply', {
+      method: 'POST',
+      body: { csv: importText(), xMeans: state.plans.xMeans ?? null },
+    });
+    toast(`${result.createdInclusions} inclusions created, ${result.cells} cells written`, 'ok');
+    $('import-result').replaceChildren();
+    $('import-apply').hidden = true;
+    loadPlans();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+// --- Halo agreements --------------------------------------------------------
+
+async function loadAgreements() {
+  const holder = $('agreements-result');
+  holder.replaceChildren(text('p', 'Reading Halo...', 'muted'));
+
+  let result;
+  try {
+    result = await api('/api/plans/agreements');
+  } catch (err) {
+    holder.replaceChildren();
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', err.message));
+    holder.append(block);
+    return;
+  }
+
+  state.plans.agreements = result;
+  $('agreements-preview').hidden = false;
+  holder.replaceChildren();
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(result.contracts, 'agreements in Halo'),
+    stat(result.options.length, 'type and subtype pairs'),
+    stat(result.mappings.length, 'mapped', result.mappings.length ? 'ok' : 'warn'),
+    stat(result.mappings.filter((m) => m.autoApply).length, 'switched on'),
+  );
+  holder.append(counts);
+
+  const note = document.createElement('div');
+  note.className = 'preview-block';
+  note.append(text('strong', 'Halo gives the subtype as a number and will not say what it means.'));
+  note.append(text('div',
+    'The endpoint that would carry the name returns 401 for our API application. So write the name yourself: you know what these are in your own Halo.',
+    'muted'));
+  holder.append(note);
+
+  const plans = state.plans.matrix?.plans ?? [];
+
+  for (const option of result.options) {
+    const row = document.createElement('div');
+    row.className = 'map-row';
+
+    const left = document.createElement('div');
+    left.append(text('strong', `${option.agreementType} / subtype ${option.agreementSubtype ?? 'none'}`));
+    left.append(text('div', `${option.active} active of ${option.total}, across ${option.clients} clients`, 'muted'));
+    row.append(left);
+
+    const label = document.createElement('input');
+    label.placeholder = 'What is this, in your words';
+    label.value = option.mapping?.label ?? '';
+    row.append(label);
+
+    const select = document.createElement('select');
+    const none = text('option', 'Not mapped');
+    none.value = '';
+    select.append(none);
+    for (const plan of plans) {
+      const opt = document.createElement('option');
+      opt.value = plan.id;
+      opt.textContent = plan.name;
+      if (option.mapping && String(option.mapping.planId) === String(plan.id)) opt.selected = true;
+      select.append(opt);
+    }
+    row.append(select);
+
+    const right = document.createElement('div');
+    right.className = 'head-actions';
+
+    const autoLabel = document.createElement('label');
+    autoLabel.className = 'checkbox';
+    const auto = document.createElement('input');
+    auto.type = 'checkbox';
+    auto.checked = Boolean(option.mapping?.autoApply);
+    autoLabel.append(auto, text('span', 'auto'));
+    right.append(autoLabel);
+
+    const save = text('button', 'Save');
+    save.type = 'button';
+    save.className = 'small';
+    save.addEventListener('click', async () => {
+      if (!select.value) {
+        if (!option.mapping) return toast('Choose a plan first', 'bad');
+        try {
+          await api(`/api/plans/agreements/${option.mapping.id}`, { method: 'DELETE' });
+          toast('Mapping removed', 'ok');
+          loadAgreements();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+        return;
+      }
+      try {
+        await api('/api/plans/agreements', {
+          method: 'PUT',
+          body: {
+            planId: select.value,
+            agreementType: option.agreementType,
+            agreementSubtype: option.agreementSubtype,
+            label: label.value.trim() || null,
+            autoApply: auto.checked,
+          },
+        });
+        toast('Mapping saved', 'ok');
+        loadAgreements();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    right.append(save);
+    row.append(right);
+
+    holder.append(row);
+  }
+}
+
+async function previewAgreementApply(apply = false) {
+  let result;
+  try {
+    result = await api('/api/plans/agreements/apply', { method: 'POST', body: { apply } });
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+
+  if (result.reason) {
+    body.append(text('p', `Nothing to do: ${result.reason}.`, 'muted'));
+  }
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(result.mapped, 'clients matched by a mapping'),
+    apply ? stat(result.added, 'put on a plan', 'ok') : stat(
+      result.wouldAdd.reduce((n, w) => n + (w.wouldAdd ?? 0), 0), 'would be added', 'ok',
+    ),
+    stat(result.noClient, 'agreements for a client not in VersionFour', result.noClient ? 'warn' : ''),
+  );
+  body.append(counts);
+
+  for (const entry of result.wouldAdd) {
+    const row = document.createElement('div');
+    row.className = 'preview-block';
+    row.append(text('strong', entry.planName ?? 'a plan'));
+    row.append(text('div',
+      apply
+        ? `${entry.added} added, ${entry.alreadyOn} already on it`
+        : `${entry.wouldAdd} would be added, ${entry.alreadyOn} already on it`,
+      'muted'));
+    body.append(row);
+  }
+
+  if (result.unmapped.length) {
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', 'Live agreements with no mapping. These clients get nothing.'));
+    for (const entry of result.unmapped) {
+      block.append(text('div', `${entry.pair}: ${entry.count} agreements`, 'muted'));
+    }
+    body.append(block);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  if (!apply && result.mapped > 0) {
+    const go = text('button', 'Apply it');
+    go.type = 'button';
+    go.className = 'primary';
+    go.addEventListener('click', async () => {
+      closeModal();
+      await previewAgreementApply(true);
+      loadPlans();
+    });
+    actions.append(go);
+  }
+  body.append(actions);
+
+  openModal(apply ? 'Applied from Halo agreements' : 'What applying would do', body);
 }
 
 start();

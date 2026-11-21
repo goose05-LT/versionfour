@@ -4,16 +4,50 @@
 import * as planStore from '../stores/planStore.js';
 import { buildMatrix, whatClientGets, matrixSummary } from '../domain/planMatrix.js';
 import { normaliseBody, describedness, bodyForStorage } from '../domain/planContent.js';
+import { planImportPreview } from '../domain/planImport.js';
+import { getHaloConnector } from '../connectors/index.js';
 
 // The whole grid: plans across the top, features down the side.
-export async function matrix(tenantId) {
-  const [plans, groups, features, values, links] = await Promise.all([
-    planStore.listPlans(tenantId),
+//
+// scope picks which plans stand beside each other. A legacy matrix is not a
+// smaller version of the current one: an archived plan has its own
+// inclusions, and showing them next to the plans Lindentech sells today is
+// how a grid becomes unreadable. So the rows follow the columns.
+export async function matrix(tenantId, { scope = 'current' } = {}) {
+  const [allPlans, groups, features, values, links] = await Promise.all([
+    planStore.listPlans(tenantId, { scope: 'all' }),
     planStore.listGroups(tenantId),
     planStore.listFeatures(tenantId),
     planStore.listValues(tenantId),
     planStore.listFeatureLinks(tenantId),
   ]);
+
+  const plans = allPlans.filter((p) => (
+    scope === 'all' || (scope === 'archived' ? p.retiredAt : !p.retiredAt)
+  ));
+  const shown = new Set(plans.map((p) => String(p.id)));
+
+  // An inclusion belongs on this grid if one of the plans shown has decided
+  // about it, or if nobody has decided about it anywhere, which is how a
+  // brand new inclusion stays visible long enough to be filled in. An
+  // inclusion only a legacy plan ever used drops out of the current grid on
+  // its own, without a second archive flag to keep in step.
+  const decidedIn = new Map();
+  for (const value of values) {
+    const key = String(value.featureId);
+    if (!decidedIn.has(key)) decidedIn.set(key, new Set());
+    decidedIn.get(key).add(String(value.planId));
+  }
+
+  const relevant = features.filter((feature) => {
+    if (scope === 'all') return true;
+    const decided = decidedIn.get(String(feature.id));
+    if (!decided || decided.size === 0) return true;
+    for (const planId of decided) if (shown.has(planId)) return true;
+    return false;
+  });
+
+  const hiddenCount = features.length - relevant.length;
 
   const linksByFeature = new Map();
   for (const link of links) {
@@ -22,7 +56,7 @@ export async function matrix(tenantId) {
     linksByFeature.get(key).push(link);
   }
 
-  const withLinks = features.map((f) => ({
+  const withLinks = relevant.map((f) => ({
     ...f,
     links: linksByFeature.get(String(f.id)) ?? [],
     // So the grid can show which inclusions nobody has explained yet. A tick
@@ -41,7 +75,18 @@ export async function matrix(tenantId) {
     }
   }
 
-  return { ...grid, summary: matrixSummary(grid), unexplained, noOutOfScope };
+  return {
+    ...grid,
+    summary: matrixSummary(grid),
+    unexplained,
+    noOutOfScope,
+    scope,
+    // Said out loud rather than left to be noticed. A grid that quietly
+    // dropped rows is a grid nobody can trust.
+    hiddenCount,
+    archivedCount: allPlans.filter((p) => p.retiredAt).length,
+    currentCount: allPlans.filter((p) => !p.retiredAt).length,
+  };
 }
 
 // What one client actually gets, which is the question a technician asks on
@@ -122,6 +167,246 @@ export async function inclusionDetail(tenantId, id) {
 // reaches the column is the normalised shape and nothing else.
 export async function saveInclusionBody(tenantId, id, body, version) {
   return planStore.updateFeature(tenantId, id, { body: bodyForStorage(body) }, version);
+}
+
+// --- importing a matrix from a csv ------------------------------------------
+
+// Preview, then apply, which is the house pattern and the Runway lesson:
+// show what would change, let a person look at it, then do it.
+export async function importPreview(tenantId, text, options = {}) {
+  const [plans, groups, features] = await Promise.all([
+    planStore.listPlans(tenantId, { scope: 'all' }),
+    planStore.listGroups(tenantId),
+    planStore.listFeatures(tenantId),
+  ]);
+  return planImportPreview(text, { plans, groups, features }, options);
+}
+
+export async function importApply(tenantId, text, options = {}) {
+  const preview = await importPreview(tenantId, text, options);
+  if (!preview.ok) {
+    const err = new Error(preview.error);
+    err.status = 400;
+    throw err;
+  }
+  if (preview.needsXDecision) {
+    const err = new Error('the file uses x and nobody has said whether that means included or not');
+    err.status = 400;
+    throw err;
+  }
+
+  const bandIds = new Map();
+  const planIds = new Map();
+  const featureIds = new Map();
+
+  for (const band of preview.bands) {
+    bandIds.set(band.name, band.groupId
+      ?? (await planStore.createGroup(tenantId, { name: band.name })).id);
+  }
+  for (const plan of preview.plans) {
+    planIds.set(plan.name, plan.planId
+      ?? (await planStore.createPlan(tenantId, {
+        key: keyFrom(plan.name),
+        name: plan.name,
+        position: (preview.plans.indexOf(plan) + 1) * 10,
+      })).id);
+  }
+
+  let createdInclusions = 0;
+  let updatedInclusions = 0;
+  let cells = 0;
+
+  for (const item of preview.items) {
+    let featureId = item.featureId;
+    if (!featureId) {
+      const created = await planStore.createFeature(tenantId, {
+        key: keyFrom(item.name),
+        name: item.name,
+        description: item.description,
+        groupId: item.band ? bandIds.get(item.band) ?? null : null,
+      });
+      featureId = created.id;
+      createdInclusions += 1;
+    } else if (item.band && bandIds.get(item.band)) {
+      // An inclusion already here is refiled into the band the file gives it,
+      // but its name, its description and everything written about it are
+      // left exactly as they are. Hand-written beats imported.
+      const existing = await planStore.findFeature(tenantId, featureId);
+      if (existing && String(existing.groupId ?? '') !== String(bandIds.get(item.band))) {
+        await planStore.updateFeature(
+          tenantId, featureId, { groupId: bandIds.get(item.band) }, existing.version,
+        );
+        updatedInclusions += 1;
+      }
+    }
+    featureIds.set(item.name, featureId);
+
+    for (const cell of item.cells) {
+      if (!cell.decided) continue;
+      await planStore.setValue(tenantId, planIds.get(cell.plan), featureId, {
+        included: cell.included,
+      });
+      cells += 1;
+    }
+  }
+
+  return {
+    bands: bandIds.size,
+    newBands: preview.counts.newBands,
+    plans: planIds.size,
+    newPlans: preview.counts.newPlans,
+    createdInclusions,
+    updatedInclusions,
+    cells,
+    skipped: preview.unrecognised.reduce((n, u) => n + u.count, 0),
+  };
+}
+
+function keyFrom(name) {
+  const slug = String(name).toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 56);
+  return `${slug || 'item'}-${Date.now().toString(36).slice(-4)}${Math.floor(Math.random() * 46656).toString(36)}`;
+}
+
+// --- Halo agreements --------------------------------------------------------
+
+// What Halo actually has, with counts, so the mapping screen offers real
+// type and subtype pairs rather than a free text box. Same shape as the asset
+// type map: show what was found, let a person decide what it means.
+export async function agreementOptions(tenantId) {
+  const halo = await getHaloConnector(tenantId);
+  if (!halo) {
+    const err = new Error('Halo is not connected');
+    err.status = 400;
+    throw err;
+  }
+
+  const contracts = await halo.listContracts({ includeInactive: true });
+  const pairs = new Map();
+
+  for (const contract of contracts) {
+    const key = `${contract.agreementType}::${contract.agreementSubtype ?? ''}`;
+    if (!pairs.has(key)) {
+      pairs.set(key, {
+        agreementType: contract.agreementType,
+        agreementSubtype: contract.agreementSubtype,
+        total: 0,
+        active: 0,
+        clients: new Set(),
+      });
+    }
+    const pair = pairs.get(key);
+    pair.total += 1;
+    if (contract.active) pair.active += 1;
+    if (contract.clientHaloId) pair.clients.add(contract.clientHaloId);
+  }
+
+  const mappings = await planStore.listAgreementMappings(tenantId);
+  const byPair = new Map(mappings.map((m) => [
+    `${String(m.agreementType).toLowerCase()}::${m.agreementSubtype ?? ''}`, m,
+  ]));
+
+  return {
+    contracts: contracts.length,
+    options: [...pairs.values()]
+      .map((pair) => ({
+        agreementType: pair.agreementType,
+        agreementSubtype: pair.agreementSubtype,
+        total: pair.total,
+        active: pair.active,
+        clients: pair.clients.size,
+        mapping: byPair.get(
+          `${String(pair.agreementType).toLowerCase()}::${pair.agreementSubtype ?? ''}`,
+        ) ?? null,
+      }))
+      .sort((a, b) => b.active - a.active || b.total - a.total),
+    mappings,
+  };
+}
+
+// Apply the mappings that are switched on. Preview by default: nothing is
+// written unless somebody asks for it, and an existing plan a person put
+// there is never replaced.
+export async function applyFromAgreements(tenantId, { apply = false } = {}) {
+  const halo = await getHaloConnector(tenantId);
+  if (!halo) {
+    const err = new Error('Halo is not connected');
+    err.status = 400;
+    throw err;
+  }
+
+  const [contracts, mappings] = await Promise.all([
+    halo.listContracts({ includeInactive: false }),
+    planStore.listAgreementMappings(tenantId),
+  ]);
+
+  const on = mappings.filter((m) => m.autoApply);
+  if (!on.length) {
+    return { apply, mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient: 0, reason: 'no mapping is switched on' };
+  }
+
+  const byPair = new Map(on.map((m) => [
+    `${String(m.agreementType).toLowerCase()}::${m.agreementSubtype ?? ''}`, m,
+  ]));
+
+  const live = contracts.filter((c) => c.active && c.clientHaloId);
+  const haloIds = [...new Set(live.map((c) => c.clientHaloId))];
+  const clients = await planStore.clientsByHaloId(tenantId, haloIds);
+  const clientByHalo = new Map(clients.map((c) => [Number(c.haloId), c]));
+
+  const wanted = new Map();
+  const unmapped = new Map();
+  let noClient = 0;
+
+  for (const contract of live) {
+    const mapping = byPair.get(
+      `${String(contract.agreementType).toLowerCase()}::${contract.agreementSubtype ?? ''}`,
+    );
+    if (!mapping) {
+      const key = `${contract.agreementType} / ${contract.agreementSubtype ?? 'none'}`;
+      unmapped.set(key, (unmapped.get(key) ?? 0) + 1);
+      continue;
+    }
+    const client = clientByHalo.get(Number(contract.clientHaloId));
+    if (!client) { noClient += 1; continue; }
+
+    if (!wanted.has(String(mapping.planId))) wanted.set(String(mapping.planId), new Set());
+    wanted.get(String(mapping.planId)).add(client.id);
+  }
+
+  const result = { apply, mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient };
+  for (const [planId, clientIds] of wanted) {
+    const mapping = on.find((m) => String(m.planId) === planId);
+    const ids = [...clientIds];
+    result.mapped += ids.length;
+
+    if (!apply) {
+      // Which of these are not already on it, worked out without writing a
+      // thing. A preview that guesses is not a preview.
+      const already = await planStore.clientsAlreadyOnPlan(tenantId, planId, ids);
+      result.wouldAdd.push({
+        planId,
+        planName: mapping?.planName,
+        clients: ids.length,
+        wouldAdd: ids.length - already.length,
+        alreadyOn: already.length,
+      });
+      continue;
+    }
+
+    const done = await planStore.bulkAddClientPlans(tenantId, planId, ids, { source: 'agreement' });
+    result.added += done.added;
+    result.wouldAdd.push({
+      planId, planName: mapping?.planName, clients: ids.length,
+      added: done.added, alreadyOn: done.alreadyOn,
+    });
+  }
+
+  result.unmapped = [...unmapped.entries()]
+    .map(([pair, count]) => ({ pair, count }))
+    .sort((a, b) => b.count - a.count);
+
+  return result;
 }
 
 export async function planDetail(tenantId, id) {

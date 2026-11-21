@@ -24,7 +24,7 @@ const VALUE_COLUMNS = `
 `;
 
 const CLIENT_PLAN_COLUMNS = `
-  id, tenant_id, client_id, plan_id, started_on, ended_on, note,
+  id, tenant_id, client_id, plan_id, started_on, ended_on, note, source,
   version, created_at, updated_at, deleted_at
 `;
 
@@ -34,16 +34,22 @@ function prefixed(columns, alias) {
 
 // --- plans ------------------------------------------------------------------
 
-export async function listPlans(tenantId, { includeRetired = true } = {}) {
+// scope: 'current' (not archived), 'archived', or 'all'.
+// An archived plan keeps its own inclusions and its own cells, so a legacy
+// matrix stays readable forever. It just stops standing beside the plans
+// Lindentech actually sells today.
+export async function listPlans(tenantId, { scope = 'all' } = {}) {
   const { rows } = await query(
     `SELECT ${prefixed(PLAN_COLUMNS, 'p')},
             (SELECT count(*)::integer FROM client_plans c
               WHERE c.plan_id = p.id AND c.deleted_at IS NULL AND c.ended_on IS NULL) AS client_count
        FROM plans p
       WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
-        AND ($2::boolean OR p.retired_at IS NULL)
+        AND ($2 = 'all'
+             OR ($2 = 'current' AND p.retired_at IS NULL)
+             OR ($2 = 'archived' AND p.retired_at IS NOT NULL))
       ORDER BY p.position, lower(p.name)`,
-    [tenantId, includeRetired],
+    [tenantId, scope],
   );
   return rows.map(camelKeys);
 }
@@ -389,17 +395,123 @@ export async function listClientPlans(tenantId, clientId) {
 
 export async function addClientPlan(tenantId, data) {
   const { rows } = await query(
-    `INSERT INTO client_plans (tenant_id, client_id, plan_id, started_on, note)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO client_plans (tenant_id, client_id, plan_id, started_on, note, source)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'manual'))
      ON CONFLICT (client_id, plan_id) WHERE deleted_at IS NULL AND ended_on IS NULL
      DO UPDATE SET started_on = EXCLUDED.started_on,
                    note = EXCLUDED.note,
                    version = client_plans.version + 1,
                    updated_at = now()
      RETURNING ${CLIENT_PLAN_COLUMNS}`,
-    [tenantId, data.clientId, data.planId, data.startedOn ?? null, data.note ?? null],
+    [
+      tenantId, data.clientId, data.planId, data.startedOn ?? null,
+      data.note ?? null, data.source ?? null,
+    ],
   );
   return camelKeys(rows[0]);
+}
+
+// Put many clients on one plan in a single transaction, and say what actually
+// changed. A client already on it is left alone rather than counted as a
+// change, because a bulk apply that reports work it did not do is worse than
+// one that does nothing.
+export async function bulkAddClientPlans(tenantId, planId, clientIds, { source = 'bulk', note = null } = {}) {
+  if (!clientIds.length) return { added: 0, alreadyOn: 0, clients: [] };
+
+  return tx(async (client) => {
+    const { rows: already } = await client.query(
+      `SELECT client_id FROM client_plans
+        WHERE tenant_id = $1 AND plan_id = $2 AND client_id = ANY($3::uuid[])
+          AND deleted_at IS NULL AND ended_on IS NULL`,
+      [tenantId, planId, clientIds],
+    );
+    const have = new Set(already.map((r) => String(r.client_id)));
+    const toAdd = clientIds.filter((id) => !have.has(String(id)));
+
+    if (toAdd.length) {
+      await client.query(
+        `INSERT INTO client_plans (tenant_id, client_id, plan_id, source, note)
+         SELECT $1, unnest($2::uuid[]), $3, $4, $5`,
+        [tenantId, toAdd, planId, source, note],
+      );
+    }
+
+    return { added: toAdd.length, alreadyOn: have.size, clients: toAdd };
+  });
+}
+
+// --- Halo agreement mappings ------------------------------------------------
+
+const MAPPING_COLUMNS = `
+  id, tenant_id, plan_id, agreement_type, agreement_subtype, label,
+  auto_apply, created_by, version, created_at, updated_at, deleted_at
+`;
+
+export async function listAgreementMappings(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(MAPPING_COLUMNS, 'm')}, p.name AS plan_name, p.retired_at AS plan_retired_at
+       FROM plan_agreement_mappings m
+       JOIN plans p ON p.id = m.plan_id
+      WHERE m.tenant_id = $1 AND m.deleted_at IS NULL
+      ORDER BY lower(m.agreement_type), m.agreement_subtype NULLS FIRST`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function setAgreementMapping(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO plan_agreement_mappings
+       (tenant_id, plan_id, agreement_type, agreement_subtype, label, auto_apply, created_by)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, false), $7)
+     ON CONFLICT (tenant_id, lower(agreement_type), COALESCE(agreement_subtype, -1))
+       WHERE deleted_at IS NULL
+     DO UPDATE SET plan_id = EXCLUDED.plan_id,
+                   label = EXCLUDED.label,
+                   auto_apply = EXCLUDED.auto_apply,
+                   version = plan_agreement_mappings.version + 1,
+                   updated_at = now()
+     RETURNING ${MAPPING_COLUMNS}`,
+    [
+      tenantId, data.planId, data.agreementType,
+      data.agreementSubtype ?? null, data.label ?? null,
+      data.autoApply ?? null, data.createdBy ?? null,
+    ],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function removeAgreementMapping(tenantId, id) {
+  const { rows } = await query(
+    `UPDATE plan_agreement_mappings SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+    [tenantId, id],
+  );
+  if (!rows[0]) throw new NotFoundError('mapping not found');
+  return { ok: true };
+}
+
+// Which of these clients already hold this plan. Read only, so a preview can
+// say what it would do without doing any of it.
+export async function clientsAlreadyOnPlan(tenantId, planId, clientIds) {
+  if (!clientIds.length) return [];
+  const { rows } = await query(
+    `SELECT client_id FROM client_plans
+      WHERE tenant_id = $1 AND plan_id = $2 AND client_id = ANY($3::uuid[])
+        AND deleted_at IS NULL AND ended_on IS NULL`,
+    [tenantId, planId, clientIds],
+  );
+  return rows.map((r) => r.client_id);
+}
+
+// Clients by their Halo id, for turning a contract into a client plan.
+export async function clientsByHaloId(tenantId, haloIds) {
+  const { rows } = await query(
+    `SELECT id, halo_id, name FROM clients
+      WHERE tenant_id = $1 AND halo_id = ANY($2::integer[]) AND deleted_at IS NULL`,
+    [tenantId, haloIds],
+  );
+  return rows.map(camelKeys);
 }
 
 export async function endClientPlan(tenantId, id, endedOn) {
