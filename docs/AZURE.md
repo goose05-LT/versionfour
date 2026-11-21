@@ -20,6 +20,12 @@ and the two must never be confused, because `az` silently reuses whatever
 subscription it was last pointed at and a resource created in the wrong one
 looks completely normal until the bill arrives.
 
+**The default subscription on Glyn's `az` is `Nerdio Demo Account`, not this
+one.** A fresh `az login` leaves it there, and the interactive subscription
+picker is easy to skip past. Anything run without `--subscription` or a
+preceding `az account set` lands in the wrong subscription and looks
+completely normal while doing it.
+
 **Set it explicitly at the start of every session, and check it before
 anything that creates or deletes:**
 
@@ -73,6 +79,15 @@ Migrations apply on boot, so there is no separate migrate step. Check
 
 `git archive` deploys **committed** work only. An uncommitted fix is not in
 the zip, and the deploy will succeed while shipping the old code.
+
+**Check the routes, not just `/healthz`.** A route that answers `401` is
+mounted and still guarded. A `404` means it did not deploy, and `/healthz`
+says `ok` either way because it does not touch them.
+
+**A deploy carries files, not rows.** Anything seeded by a migration arrives;
+anything imported into the local database does not. After the 21/11/2026
+deploy production had the asset types, the technology domains and the
+standards, and zero assets, because the 7,939 locally were imported locally.
 
 ---
 
