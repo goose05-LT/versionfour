@@ -82,6 +82,10 @@
       <button class="link" type="button" data-view="users" data-admin hidden>Users</button>
     </nav>
     <div class="spacer"></div>
+    <form class="header-search" id="search-form" role="search">
+      <input id="global-search" type="search" placeholder="Search everything"
+             aria-label="Search clients, sites, assets, documents and networks">
+    </form>
     <div class="identity">
       <span class="who" id="who"></span>
       <span class="how" id="how"></span>
@@ -144,6 +148,38 @@
         </table>
         <div id="clients-empty" class="empty" hidden></div>
       </div>
+    </section>
+
+    <!-- One client, with everything about them down the left. The screens
+         above are organised by feature, which is the wrong way round for
+         somebody who starts from a client and wants the lot. -->
+    <section id="view-client" hidden>
+      <div class="page-head">
+        <div class="client-head">
+          <button class="link" type="button" id="cp-back">Back to clients</button>
+          <h1 id="cp-name"></h1>
+          <p class="muted" id="cp-sub"></p>
+        </div>
+        <div class="head-actions" id="cp-chips"></div>
+      </div>
+      <div class="client-layout">
+        <nav class="client-nav" id="cp-nav" aria-label="Sections"></nav>
+        <div class="client-pane" id="cp-pane"></div>
+      </div>
+    </section>
+
+    <!-- Search. Reached from the box in the header, not from the nav. -->
+    <section id="view-search" hidden>
+      <div class="page-head">
+        <h1>Search</h1>
+        <span class="chip" id="search-counts"></span>
+      </div>
+      <p class="lede" id="search-lede">
+        Across clients, sites, assets, documents and networks. Every search is
+        recorded, because looking is the interesting event here.
+      </p>
+      <div id="search-results"></div>
+      <div id="search-empty" class="empty" hidden></div>
     </section>
 
 

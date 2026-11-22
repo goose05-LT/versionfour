@@ -84,6 +84,15 @@ export const Actions = {
   ONBOARDING_STARTED: 'onboarding.started',
   ONBOARDING_STEP_SETTLED: 'onboarding.step.settled',
   ONBOARDING_COMPLETED: 'onboarding.completed',
+  // Documentation is the part people read rather than change, so the read
+  // is the interesting event and it is recorded with the document named.
+  DOCUMENTS_READ: 'document.list.read',
+  DOCUMENT_READ: 'document.read',
+  DOCUMENT_CHANGED: 'document.changed',
+  DOCUMENT_HISTORY_READ: 'document.history.read',
+  NETWORKS_READ: 'network.list.read',
+  NETWORK_CHANGED: 'network.changed',
+  SEARCH_RUN: 'search.run',
 };
 
 // detail is for what happened, never for what came back. A vendor response,

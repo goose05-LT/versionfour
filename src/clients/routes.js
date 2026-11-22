@@ -11,6 +11,7 @@ import * as assetStore from '../stores/assetStore.js';
 import * as importService from './clientImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
+import { formatAddress } from '../domain/siteImport.js';
 
 const router = express.Router();
 
@@ -118,7 +119,13 @@ router.get('/:id', async (req, res, next) => {
       siteStore.listForClient(req.user.tenantId, client.id),
       assetStore.listForClient(req.user.tenantId, client.id),
     ]);
-    return res.json({ client, sites, assets });
+    return res.json({
+      client,
+      // The address is stored as jsonb. Formatted here with the same
+      // function the import uses, so one comma rule serves both.
+      sites: sites.map((site) => ({ ...site, addressLine: formatAddress(site.address) })),
+      assets,
+    });
   } catch (err) {
     return handle(err, res, next);
   }

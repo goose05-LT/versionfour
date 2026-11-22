@@ -182,15 +182,22 @@ $('signout').addEventListener('click', async () => {
 
 // --- views ------------------------------------------------------------------
 
-const VIEWS = ['overview', 'clients', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'import', 'connectors', 'audit', 'users'];
+// 'client' and 'search' have no nav button. They are reached by opening a
+// client or by searching, which is why they are in this list and not in the
+// header.
+const VIEWS = ['overview', 'clients', 'client', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'import', 'connectors', 'audit', 'users'];
 
-function showView(name) {
+// `load` is false when the caller is about to draw something specific on
+// that screen. The loader would otherwise finish after it and reset the
+// screen to its list, which is a race rather than a decision.
+function showView(name, { load = true } = {}) {
   for (const view of VIEWS) {
     $(`view-${view}`).hidden = view !== name;
   }
   for (const button of document.querySelectorAll('nav button')) {
     button.setAttribute('aria-current', String(button.dataset.view === name));
   }
+  if (!load) return;
   if (name === 'audit') loadAudit({ reset: true });
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
@@ -309,7 +316,15 @@ async function loadClients() {
   body.replaceChildren();
   for (const client of result.clients) {
     const tr = document.createElement('tr');
-    tr.append(text('td', client.name));
+
+    // The whole point of the client page: start from the client, not from a
+    // feature.
+    const nameCell = document.createElement('td');
+    const open = text('button', client.name, 'link');
+    open.type = 'button';
+    open.addEventListener('click', () => openClient(client.id));
+    nameCell.append(open);
+    tr.append(nameCell);
 
     // Who looks after them. Unclaimed says so, because an MSP with 65
     // clients and no owner on 60 of them is worth seeing.
@@ -1951,7 +1966,10 @@ async function fillClientPicker(id, onChange) {
     select.append(option);
   }
   select.dataset.filled = 'true';
-  select.addEventListener('change', () => onChange(select.value));
+  // The null says "draw in your own screen's holder". The client page passes
+  // its pane instead, and these renderers remember whichever they were last
+  // given so a re-render after an edit lands where the reader is looking.
+  select.addEventListener('change', () => onChange(select.value, null));
 }
 
 function tabsFor(containerId, onPick) {
@@ -2341,11 +2359,14 @@ async function newStandard() {
 
 // --- one client's alignment -------------------------------------------------
 
-async function openClientAlignment(clientId) {
+// One renderer for the Standards screen and for the client page. A second
+// nearly-identical one is how two screens drift apart.
+async function openClientAlignment(clientId, into = undefined) {
+  if (into !== undefined) state.standards.holder = into;
+  const holder = state.standards.holder ?? $('client-alignment');
   state.standards.clientId = clientId || null;
-  const holder = $('client-alignment');
   holder.replaceChildren();
-  $('assessment-new').hidden = !clientId;
+  $('assessment-new').hidden = !clientId || holder !== $('client-alignment');
   if (!clientId) return;
 
   let alignment;
@@ -3317,9 +3338,10 @@ async function newFeature() {
   openModal('New inclusion', body);
 }
 
-async function openClientPlan(clientId) {
+async function openClientPlan(clientId, into = undefined) {
+  if (into !== undefined) state.plans.holder = into;
+  const holder = state.plans.holder ?? $('client-plan');
   state.plans.clientId = clientId || null;
-  const holder = $('client-plan');
   holder.replaceChildren();
   if (!clientId) return;
 
@@ -6086,7 +6108,7 @@ function fillOwnershipFilter(select, everyLabel, options, unclaimed, unclaimedLa
   select.value = chosen;
 }
 
-async function editClientOwnership(client) {
+async function editClientOwnership(client, onSaved = loadClients) {
   let teams;
   let users;
   try {
@@ -6150,7 +6172,7 @@ async function editClientOwnership(client) {
       });
       closeModal();
       toast('Saved', 'ok');
-      loadClients();
+      onSaved();
     } catch (err) {
       toast(err.message, 'bad');
     }
@@ -6377,6 +6399,1262 @@ async function editSystem(system) {
   body.append(actions);
 
   openModal(system ? `Edit ${system.name}` : 'New system', body);
+}
+
+// --- the client page --------------------------------------------------------
+//
+// Every screen above is organised by feature: a Plans screen, a Standards
+// screen, a Processes screen. That is the wrong way round for the person who
+// actually uses VersionFour, who starts from a client at 2am and wants the
+// lot in one place. This is that page, and where a feature screen already
+// knows how to draw something it is handed this pane rather than copied.
+
+state.client = { id: null, data: null, section: 'overview', counts: {} };
+
+function cpCard(title) {
+  const el = document.createElement('div');
+  el.className = 'card';
+  if (title) el.append(text('h2', title));
+  return el;
+}
+
+function cpFacts(rows) {
+  const table = document.createElement('table');
+  const body = document.createElement('tbody');
+  for (const [label, value, className] of rows) {
+    if (value === undefined) continue;
+    const tr = document.createElement('tr');
+    tr.append(text('th', label), text('td', value, className));
+    body.append(tr);
+  }
+  table.append(body);
+  return table;
+}
+
+function cpEmpty(title, detail) {
+  const el = document.createElement('div');
+  el.className = 'empty';
+  el.append(text('strong', title), text('span', detail));
+  return el;
+}
+
+function cpButton(label, onClick, className = 'small') {
+  const button = text('button', label, className);
+  button.type = 'button';
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+const CLIENT_SECTIONS = [
+  { key: 'overview', name: 'Overview' },
+  { key: 'plan', name: 'Plan' },
+  { key: 'standards', name: 'Standards' },
+  { key: 'documents', name: 'Documents' },
+  { key: 'networks', name: 'Networks' },
+  { key: 'processes', name: 'Processes' },
+  { key: 'assets', name: 'Assets' },
+  { key: 'sites', name: 'Sites' },
+  { key: 'onboarding', name: 'Onboarding' },
+  { key: 'roadmap', name: 'Roadmap' },
+];
+
+async function openClient(id, section = 'overview') {
+  let data;
+  try {
+    data = await api(`/api/clients/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  state.client = {
+    id,
+    data,
+    section,
+    counts: { assets: data.assets.length, sites: data.sites.length },
+  };
+  showView('client');
+  drawClientHead();
+  drawClientNav();
+  showClientSection(section);
+}
+
+function drawClientHead() {
+  const { client } = state.client.data;
+  $('cp-name').textContent = client.name;
+
+  const bits = [];
+  if (client.topLevelName) bits.push(client.topLevelName);
+  if (client.customerTypeName) bits.push(client.customerTypeName);
+  // Hand entered and pulled from Halo are different facts about where this
+  // client came from, and the screen says which.
+  bits.push(client.haloId ? `Halo ${client.haloId}` : 'entered by hand');
+  $('cp-sub').textContent = bits.join(' · ');
+
+  const chips = $('cp-chips');
+  chips.replaceChildren(statusChip(client.status));
+  if (client.teamName) chips.append(text('span', client.teamName, 'chip'));
+  // Never synced and synced a long time ago are different facts, and a stale
+  // page that looks fresh is worse than no page at all.
+  chips.append(text('span',
+    client.lastSyncedAt ? `synced ${when(client.lastSyncedAt)}` : 'never synced',
+    client.lastSyncedAt ? 'chip' : 'chip warn'));
+}
+
+function drawClientNav() {
+  const nav = $('cp-nav');
+  nav.replaceChildren();
+  for (const section of CLIENT_SECTIONS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-current', String(section.key === state.client.section));
+    button.append(text('span', section.name));
+    // A count that has not been established yet is simply absent. Drawing a
+    // nought for something nobody has loaded is a claim, not a count.
+    const n = state.client.counts[section.key];
+    if (n !== undefined) button.append(text('span', String(n), 'n'));
+    button.addEventListener('click', () => showClientSection(section.key));
+    nav.append(button);
+  }
+}
+
+async function showClientSection(key) {
+  state.client.section = key;
+  drawClientNav();
+  const pane = $('cp-pane');
+  pane.replaceChildren();
+  const { data } = state.client;
+
+  switch (key) {
+    case 'overview': return renderClientOverview(pane, data);
+    case 'plan': return openClientPlan(data.client.id, pane);
+    case 'standards': return openClientAlignment(data.client.id, pane);
+    case 'documents': return renderClientDocuments(pane);
+    case 'networks': return renderClientNetworks(pane);
+    case 'processes': return renderClientProcesses(pane, data);
+    case 'assets': return renderClientAssets(pane, data);
+    case 'sites': return renderClientSites(pane, data);
+    case 'onboarding': return renderClientOnboarding(pane, data);
+    case 'roadmap': return renderClientRoadmap(pane, data);
+    default: return undefined;
+  }
+}
+
+function refreshClientSection() {
+  return showClientSection(state.client.section);
+}
+
+$('cp-back').addEventListener('click', () => showView('clients'));
+
+// --- overview ---------------------------------------------------------------
+
+async function renderClientOverview(pane, data) {
+  const { client } = data;
+
+  const who = cpCard('Who looks after them');
+  who.append(cpFacts([
+    ['Team', client.teamName ?? 'nobody', client.teamName ? '' : 'muted'],
+    ['Account manager', client.accountManagerName ?? 'nobody',
+      client.accountManagerName ? '' : 'muted'],
+    ['Technical Account Manager', client.tamName ?? 'nobody',
+      client.tamName ? '' : 'muted'],
+  ]));
+  if (state.user.role === 'admin') {
+    const actions = document.createElement('div');
+    actions.className = 'toolbar';
+    actions.append(cpButton('Change', () => editClientOwnership(
+      client, () => openClient(client.id, 'overview'),
+    )));
+    who.append(actions);
+  }
+  pane.append(who);
+
+  const from = cpCard('Where this client came from');
+  from.append(cpFacts([
+    ['Halo', client.haloId ? String(client.haloId) : 'not linked', client.haloId ? 'mono' : 'mono muted'],
+    ['Top level', client.topLevelName ?? 'none recorded'],
+    ['Customer type', client.customerTypeName ?? 'none recorded'],
+    ['Accounts id', client.accountsId ?? 'none recorded', 'mono'],
+    ['ITGlue id', client.itglueId ?? 'not linked', 'mono'],
+    ['Last synced', when(client.lastSyncedAt) ?? 'never synced',
+      client.lastSyncedAt ? 'when' : 'when muted'],
+  ]));
+  pane.append(from);
+
+  // What is documented, and what is not. The second half is the point: an
+  // empty section here is a job, and it is invisible unless somebody counts.
+  const stock = cpCard('What is documented');
+  const stats = document.createElement('div');
+  stats.className = 'stat-row';
+  stock.append(stats);
+  stock.append(text('p', 'Loading.', 'muted'));
+  pane.append(stock);
+
+  let documents = null;
+  let networks = null;
+  try {
+    [documents, networks] = await Promise.all([
+      api(`/api/documents/clients/${client.id}`),
+      api(`/api/networks/clients/${client.id}`),
+    ]);
+  } catch (err) {
+    stock.lastChild.textContent = err.message;
+    return;
+  }
+
+  state.client.counts.documents = documents.documents.length;
+  state.client.counts.networks = networks.networks.length;
+  drawClientNav();
+
+  stats.append(
+    stat(data.sites.length, data.sites.length === 1 ? 'site' : 'sites'),
+    stat(data.assets.length, 'assets'),
+    stat(documents.coverage.total, 'documents'),
+    stat(networks.coverage.total, 'networks'),
+  );
+  if (documents.coverage.empty) {
+    stats.append(stat(documents.coverage.empty, 'with nothing written', 'warn'));
+  }
+  if (documents.coverage.overdue) {
+    stats.append(stat(documents.coverage.overdue, 'overdue a review', 'bad'));
+  }
+  if (networks.conflicts.length) {
+    stats.append(stat(networks.conflicts.length, 'network conflicts', 'bad'));
+  }
+
+  const note = stock.lastChild;
+  const gaps = [];
+  if (documents.coverage.total === 0) gaps.push('no documentation');
+  if (networks.coverage.total === 0) gaps.push('no network information');
+  if (data.assets.length === 0) gaps.push('no assets');
+  const listed = gaps.length > 1
+    ? `${gaps.slice(0, -1).join(', ')} and ${gaps[gaps.length - 1]}`
+    : gaps[0];
+  note.textContent = gaps.length
+    // The distinction this whole product turns on, said out loud.
+    ? `This client has ${listed} recorded. That is what has not been written down, not a statement about the client.`
+    : 'Every section has something in it. Whether it is current is a different question, and each section says.';
+}
+
+// --- documents ---------------------------------------------------------------
+
+function documentChips(document_) {
+  const chips = [];
+  chips.push(text('span', document_.kind, 'chip'));
+  if (document_.status !== 'current') {
+    chips.push(text('span', document_.status, 'chip warn'));
+  }
+  const state_ = document_.state;
+  if (state_) {
+    if (!state_.content.explained) {
+      chips.push(text('span', 'nothing written', 'chip warn'));
+    }
+    if (state_.review.state === 'overdue') {
+      chips.push(text('span', state_.review.label, 'chip bad'));
+    }
+    if (state_.origin.stale) chips.push(text('span', 'gone stale', 'chip bad'));
+  }
+  return chips;
+}
+
+async function renderClientDocuments(pane) {
+  const clientId = state.client.id;
+  let result;
+  try {
+    result = await api(`/api/documents/clients/${clientId}`);
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  state.client.counts.documents = result.documents.length;
+  drawClientNav();
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Documentation'));
+  head.append(text('p',
+    'Filed by technology domain, the same fourteen the standards use. Everything here was written by a person unless it says otherwise.',
+    'muted'));
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('New document', () => editDocumentDetails(null), 'small primary'));
+  head.append(actions);
+
+  if (result.coverage.total) {
+    const stats = document.createElement('div');
+    stats.className = 'stat-row';
+    stats.append(stat(result.coverage.total, 'documents'));
+    if (result.coverage.empty) stats.append(stat(result.coverage.empty, 'with nothing written', 'warn'));
+    if (result.coverage.overdue) stats.append(stat(result.coverage.overdue, 'overdue a review', 'bad'));
+    if (result.coverage.drafts) stats.append(stat(result.coverage.drafts, 'still drafts'));
+    head.append(stats);
+  }
+  pane.append(head);
+
+  if (!result.documents.length) {
+    pane.append(cpEmpty(
+      'Nothing documented here yet',
+      'That is what has not been written, not what this client does not have. Start with the thing you would need at 2am.',
+    ));
+    return;
+  }
+
+  for (const group of result.byDomain) {
+    const card_ = cpCard(null);
+    card_.append(text('h2', group.domainName));
+    const list = document.createElement('div');
+    list.className = 'doc-list';
+    for (const document_ of group.documents) {
+      const el = document.createElement('div');
+      el.className = 'doc clickable';
+      if (!document_.state.content.explained) el.classList.add('is-empty');
+      if (document_.state.review.state === 'overdue') el.classList.add('is-overdue');
+      if (document_.status === 'draft') el.classList.add('is-draft');
+
+      const line = document.createElement('div');
+      line.className = 'doc-head';
+      line.append(text('span', document_.title, 'doc-title'));
+      for (const chip of documentChips(document_)) line.append(chip);
+      el.append(line);
+
+      if (document_.summary) el.append(text('div', document_.summary, 'muted'));
+      const meta = [document_.state.origin.label];
+      if (document_.siteName) meta.push(document_.siteName);
+      if (document_.updatedByName) meta.push(`last edited by ${document_.updatedByName}`);
+      meta.push(when(document_.updatedAt) ?? '');
+      el.append(text('div', meta.filter(Boolean).join(' · '), 'doc-meta'));
+
+      el.addEventListener('click', () => openDocument(document_.id));
+      list.append(el);
+    }
+    card_.append(list);
+    pane.append(card_);
+  }
+}
+
+async function openDocument(id) {
+  const pane = $('cp-pane');
+  let result;
+  try {
+    result = await api(`/api/documents/${id}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const doc = result.document;
+  pane.replaceChildren();
+
+  const head = cpCard(null);
+  const back = document.createElement('div');
+  back.className = 'toolbar';
+  back.append(cpButton('Back to documents', () => refreshClientSection()));
+  head.append(back);
+
+  const title = document.createElement('div');
+  title.className = 'page-head';
+  title.append(text('h2', doc.title));
+  const chips = document.createElement('div');
+  chips.className = 'head-actions';
+  for (const chip of documentChips({ ...doc, state: result.state })) chips.append(chip);
+  title.append(chips);
+  head.append(title);
+
+  if (doc.summary) head.append(text('p', doc.summary, 'lede'));
+
+  // Where it came from, every time it is read. A field nobody can trace is a
+  // field nobody will trust.
+  head.append(text('p', `${result.state.origin.label}. ${result.state.origin.detail ?? ''}`.trim(),
+    result.state.origin.stale ? 'notice warn' : 'muted'));
+
+  if (result.state.review.state !== 'ok') {
+    head.append(text('p',
+      `${result.state.review.label}. ${result.state.review.detail ?? ''}`.trim(),
+      result.state.review.state === 'overdue' ? 'notice bad' : 'muted'));
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Edit details', () => editDocumentDetails(doc)));
+  actions.append(cpButton('Add a section', () => addDocumentSection(doc)));
+  actions.append(cpButton(
+    result.versionCount ? `History (${result.versionCount})` : 'History',
+    () => openDocumentHistory(doc),
+  ));
+  actions.append(cpButton('Delete', () => deleteDocument(doc)));
+  head.append(actions);
+  pane.append(head);
+
+  const body = cpCard(null);
+  const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
+  if (!sections.length) {
+    body.append(cpEmpty(
+      'This document has no sections yet',
+      'A heading and a few lines beats a perfect document nobody wrote.',
+    ));
+  }
+  for (const section of sections) {
+    const block = document.createElement('div');
+    block.className = 'doc-section';
+    const line = document.createElement('div');
+    line.className = 'doc-head';
+    line.append(text('h4', section.title));
+    line.append(cpButton('Edit', () => editDocumentSection(doc, section)));
+    line.append(cpButton('Remove', () => removeDocumentSection(doc, section)));
+    block.append(line);
+    if (section.text) {
+      block.append(text('p', section.text, 'body'));
+    } else {
+      // Unwritten and empty are opposite facts.
+      block.append(text('p', 'Nothing written here yet.', 'unwritten'));
+    }
+    body.append(block);
+  }
+  pane.append(body);
+}
+
+async function editDocumentDetails(doc) {
+  const clientId = state.client.id;
+  let domains = [];
+  let kinds = { inUse: [], suggested: [] };
+  try {
+    [domains, kinds] = await Promise.all([
+      api('/api/standards/domains').then((r) => r.domains ?? []),
+      api('/api/documents/kinds'),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const titleWrap = document.createElement('label');
+  titleWrap.append(text('span', 'Title'));
+  const title = document.createElement('input');
+  title.type = 'text';
+  title.value = doc?.title ?? '';
+  titleWrap.append(title);
+  body.append(titleWrap);
+
+  const summaryWrap = document.createElement('label');
+  summaryWrap.append(text('span', 'One line, for the list'));
+  const summary = document.createElement('input');
+  summary.type = 'text';
+  summary.value = doc?.summary ?? '';
+  summaryWrap.append(summary);
+  body.append(summaryWrap);
+
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'Kind'));
+  const kind = document.createElement('input');
+  kind.type = 'text';
+  kind.setAttribute('list', 'doc-kinds');
+  kind.value = doc?.kind ?? 'note';
+  const list = document.createElement('datalist');
+  list.id = 'doc-kinds';
+  const offered = new Set([...kinds.inUse.map((k) => k.kind), ...kinds.suggested]);
+  for (const value of offered) {
+    const option = document.createElement('option');
+    option.value = value;
+    list.append(option);
+  }
+  kindWrap.append(kind, list);
+  body.append(kindWrap);
+
+  const domainWrap = document.createElement('label');
+  domainWrap.append(text('span', 'Technology domain'));
+  const domain = document.createElement('select');
+  const noDomain = text('option', 'Not filed yet');
+  noDomain.value = '';
+  domain.append(noDomain);
+  for (const d of domains) {
+    const option = document.createElement('option');
+    option.value = d.id;
+    option.textContent = d.name;
+    if (doc?.domainId === d.id) option.selected = true;
+    domain.append(option);
+  }
+  domainWrap.append(domain);
+  body.append(domainWrap);
+
+  const siteWrap = document.createElement('label');
+  siteWrap.append(text('span', 'Site, if it is about one'));
+  const site = document.createElement('select');
+  const noSite = text('option', 'The whole client');
+  noSite.value = '';
+  site.append(noSite);
+  for (const s of state.client.data.sites) {
+    const option = document.createElement('option');
+    option.value = s.id;
+    option.textContent = s.name;
+    if (doc?.siteId === s.id) option.selected = true;
+    site.append(option);
+  }
+  siteWrap.append(site);
+  body.append(siteWrap);
+
+  const statusWrap = document.createElement('label');
+  statusWrap.append(text('span', 'Status'));
+  const status = document.createElement('select');
+  for (const [value, label] of [
+    ['draft', 'Draft, still being written'],
+    ['current', 'Current'],
+    ['superseded', 'Superseded, kept for the record'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if ((doc?.status ?? 'draft') === value) option.selected = true;
+    status.append(option);
+  }
+  statusWrap.append(status);
+  body.append(statusWrap);
+
+  const reviewWrap = document.createElement('label');
+  reviewWrap.append(text('span', 'Read it again by'));
+  const review = document.createElement('input');
+  review.type = 'date';
+  review.value = doc?.reviewDue ? String(doc.reviewDue).slice(0, 10) : '';
+  reviewWrap.append(review);
+  body.append(reviewWrap);
+  body.append(text('p',
+    'Optional, and leaving it blank is a choice rather than a pass. Documentation nobody rereads goes wrong quietly.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', doc ? 'Save' : 'Create', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    if (!title.value.trim()) return toast('A document needs a title', 'bad');
+    const payload = {
+      title: title.value.trim(),
+      summary: summary.value.trim() || null,
+      kind: kind.value.trim() || 'note',
+      domainId: domain.value || null,
+      siteId: site.value || null,
+      status: status.value,
+      reviewDue: review.value || null,
+    };
+    try {
+      if (doc) {
+        await api(`/api/documents/${doc.id}`, {
+          method: 'PATCH', body: { ...payload, version: doc.version },
+        });
+        closeModal();
+        toast('Saved', 'ok');
+        openDocument(doc.id);
+      } else {
+        const created = await api(`/api/documents/clients/${clientId}`, {
+          method: 'POST', body: payload,
+        });
+        closeModal();
+        toast('Created', 'ok');
+        // The count in the left hand nav is part of the page, and a count
+        // that is one behind is the small version of a stale page that
+        // looks fresh.
+        state.client.counts.documents = (state.client.counts.documents ?? 0) + 1;
+        drawClientNav();
+        openDocument(created.document.id);
+      }
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+    return undefined;
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(doc ? `Edit ${doc.title}` : 'New document', body);
+}
+
+function addDocumentSection(doc) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Heading'));
+  const title = document.createElement('input');
+  title.type = 'text';
+  title.placeholder = 'What it is, If it fails, Who to tell';
+  wrap.append(title);
+  body.append(wrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/documents/${doc.id}/sections`, {
+        method: 'POST', body: { title: title.value, version: doc.version },
+      });
+      closeModal();
+      openDocument(doc.id);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal('Add a section', body);
+}
+
+function editDocumentSection(doc, section) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const titleWrap = document.createElement('label');
+  titleWrap.append(text('span', 'Heading'));
+  const title = document.createElement('input');
+  title.type = 'text';
+  title.value = section.title;
+  titleWrap.append(title);
+  body.append(titleWrap);
+
+  const textWrap = document.createElement('label');
+  textWrap.append(text('span', 'What it says'));
+  const area = document.createElement('textarea');
+  area.rows = 14;
+  area.value = section.text ?? '';
+  textWrap.append(area);
+  body.append(textWrap);
+  body.append(text('p',
+    'Plain text. Nothing here is stored as markup, so there is nothing that can run.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
+        method: 'PATCH',
+        body: { title: title.value, text: area.value, version: doc.version },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      openDocument(doc.id);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(section.title, body);
+}
+
+async function removeDocumentSection(doc, section) {
+  if (!window.confirm(`Remove "${section.title}"? The history keeps what it said.`)) return;
+  try {
+    await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
+      method: 'DELETE', body: { version: doc.version },
+    });
+    toast('Removed', 'ok');
+    openDocument(doc.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function deleteDocument(doc) {
+  if (!window.confirm(`Delete "${doc.title}"?`)) return;
+  try {
+    await api(`/api/documents/${doc.id}`, { method: 'DELETE', body: { version: doc.version } });
+    toast('Deleted', 'ok');
+    refreshClientSection();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function openDocumentHistory(doc) {
+  let result;
+  try {
+    result = await api(`/api/documents/${doc.id}/versions`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  if (!result.versions.length) {
+    body.append(text('p',
+      'This document has not been edited since it was created, so there is nothing earlier to read.',
+      'muted'));
+  }
+  for (const version of result.versions) {
+    const el = document.createElement('div');
+    el.className = 'version-row';
+    el.append(text('span', `v${version.version}`, 'v'));
+    const middle = document.createElement('div');
+    middle.append(text('div', version.changeNote ?? 'Edited'));
+    middle.append(text('div',
+      `${version.changedByName ?? 'somebody who no longer has an account'} · ${when(version.createdAt)}`,
+      'muted'));
+    el.append(middle);
+    el.append(cpButton('Put this back', async () => {
+      if (!window.confirm(`Put version ${version.version} back? The current one is kept in the history.`)) return;
+      try {
+        const current = await api(`/api/documents/${doc.id}`);
+        await api(`/api/documents/${doc.id}/versions/${version.version}/restore`, {
+          method: 'POST', body: { version: current.document.version },
+        });
+        closeModal();
+        toast('Put back', 'ok');
+        openDocument(doc.id);
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    }));
+    body.append(el);
+  }
+  openModal(`History of ${doc.title}`, body);
+}
+
+// --- networks -----------------------------------------------------------------
+
+async function renderClientNetworks(pane) {
+  const clientId = state.client.id;
+  let result;
+  try {
+    result = await api(`/api/networks/clients/${clientId}`);
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  state.client.counts.networks = result.networks.length;
+  drawClientNav();
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Network information'));
+  head.append(text('p',
+    'VLANs, subnets, wifi and links. Everything here was typed by a person until Unifi and Meraki are connected, and each row says which it is.',
+    'muted'));
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Add a network', () => editNetwork(null, result), 'small primary'));
+  head.append(actions);
+  pane.append(head);
+
+  if (result.conflicts.length) {
+    const notice = cpCard(null);
+    notice.append(text('h2', 'Worth a look'));
+    notice.append(text('p',
+      'These are disagreements in what has been written down, not faults on the network.',
+      'muted'));
+    for (const conflict of result.conflicts) {
+      notice.append(text('p', conflict.detail, 'notice warn'));
+    }
+    pane.append(notice);
+  }
+
+  if (!result.networks.length) {
+    pane.append(cpEmpty(
+      'No network information recorded',
+      'Nobody has written any down. That is not the same as this client having none.',
+    ));
+    return;
+  }
+
+  for (const group of result.bySite) {
+    const card_ = cpCard(null);
+    card_.append(text('h2', group.siteName));
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const heading of ['Name', 'Kind', 'What it is', 'From', '']) {
+      hr.append(text('th', heading));
+    }
+    thead.append(hr);
+    table.append(thead);
+    const tbody = document.createElement('tbody');
+    for (const network of group.networks) {
+      const tr = document.createElement('tr');
+      tr.append(text('td', network.name));
+      const kind = document.createElement('td');
+      kind.append(text('span', network.kind, 'chip'));
+      tr.append(kind);
+      tr.append(text('td', network.state.line || 'nothing recorded',
+        network.state.line ? 'mono' : 'mono muted'));
+      const origin = document.createElement('td');
+      origin.append(text('span', network.state.origin.label,
+        network.state.origin.stale ? 'chip bad' : 'chip'));
+      tr.append(origin);
+      const act = document.createElement('td');
+      act.append(cpButton('Edit', () => editNetwork(network, result)));
+      tr.append(act);
+      tbody.append(tr);
+      if (network.notes) {
+        const noteRow = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 5;
+        cell.append(text('div', network.notes, 'muted'));
+        noteRow.append(cell);
+        tbody.append(noteRow);
+      }
+    }
+    table.append(tbody);
+    card_.append(table);
+    pane.append(card_);
+  }
+}
+
+function editNetwork(network, context) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  function field(label, value, { type = 'text', placeholder = '' } = {}) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const input = document.createElement('input');
+    input.type = type;
+    input.value = value ?? '';
+    if (placeholder) input.placeholder = placeholder;
+    wrap.append(input);
+    body.append(wrap);
+    return input;
+  }
+
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'Kind'));
+  const kind = document.createElement('select');
+  for (const option of context.kinds) {
+    const el = document.createElement('option');
+    el.value = option.key;
+    el.textContent = option.name;
+    if ((network?.kind ?? 'vlan') === option.key) el.selected = true;
+    kind.append(el);
+  }
+  kindWrap.append(kind);
+  body.append(kindWrap);
+
+  const name = field('Name', network?.name, { placeholder: 'Voice, Guest, Management' });
+
+  const siteWrap = document.createElement('label');
+  siteWrap.append(text('span', 'Site'));
+  const site = document.createElement('select');
+  const noSite = text('option', 'Across the whole client');
+  noSite.value = '';
+  site.append(noSite);
+  for (const s of context.sites) {
+    const option = document.createElement('option');
+    option.value = s.id;
+    option.textContent = s.name;
+    if (network?.siteId === s.id) option.selected = true;
+    site.append(option);
+  }
+  siteWrap.append(site);
+  body.append(siteWrap);
+
+  const vlan = field('VLAN id', network?.vlanId, { type: 'number', placeholder: '1 to 4094' });
+  const cidr = field('Range', network?.cidr, { placeholder: '10.0.1.0/24' });
+  const gateway = field('Gateway', network?.gateway, { placeholder: '10.0.1.1' });
+  const dhcp = field('DHCP range', network?.dhcpRange, { placeholder: '10.0.1.100 to 10.0.1.200' });
+  const dns = field('DNS', network?.dns);
+  const ssid = field('SSID', network?.ssid);
+  const security = field('Security', network?.security, { placeholder: 'WPA3 Enterprise' });
+
+  const notesWrap = document.createElement('label');
+  notesWrap.append(text('span', 'Notes'));
+  const notes = document.createElement('textarea');
+  notes.rows = 4;
+  notes.value = network?.notes ?? '';
+  notesWrap.append(notes);
+  body.append(notesWrap);
+
+  // Said once, here, rather than discovered by somebody typing a key into
+  // the map of every client's infrastructure.
+  body.append(text('p',
+    'No passwords. The security field says WPA3 Enterprise, not what the key is. Stored credentials are a later stage and a separate decision.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', network ? 'Save' : 'Add', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    const payload = {
+      name: name.value.trim(),
+      kind: kind.value,
+      siteId: site.value || null,
+      vlanId: vlan.value === '' ? null : Number(vlan.value),
+      cidr: cidr.value.trim() || null,
+      gateway: gateway.value.trim() || null,
+      dhcpRange: dhcp.value.trim() || null,
+      dns: dns.value.trim() || null,
+      ssid: ssid.value.trim() || null,
+      security: security.value.trim() || null,
+      notes: notes.value.trim() || null,
+    };
+    try {
+      if (network) {
+        await api(`/api/networks/${network.id}`, {
+          method: 'PATCH', body: { ...payload, version: network.version },
+        });
+      } else {
+        await api(`/api/networks/clients/${state.client.id}`, { method: 'POST', body: payload });
+      }
+      closeModal();
+      toast('Saved', 'ok');
+      refreshClientSection();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+
+  if (network) {
+    actions.append(cpButton('Delete', async () => {
+      if (!window.confirm(`Delete "${network.name}"?`)) return;
+      try {
+        await api(`/api/networks/${network.id}`, {
+          method: 'DELETE', body: { version: network.version },
+        });
+        closeModal();
+        refreshClientSection();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    }));
+  }
+
+  body.append(actions);
+  openModal(network ? network.name : 'Add a network', body);
+}
+
+// --- the sections that draw what other screens own ----------------------------
+
+async function renderClientProcesses(pane, data) {
+  let result;
+  try {
+    result = await api(`/api/processes/clients/${data.client.id}`);
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const adopted = result.processes ?? [];
+  state.client.counts.processes = adopted.length;
+  drawClientNav();
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Processes'));
+  head.append(text('p',
+    'What Lindentech does for this client, and where they differ from the standard.',
+    'muted'));
+  pane.append(head);
+
+  if (!adopted.length) {
+    pane.append(cpEmpty(
+      'This client follows no process yet',
+      'Nothing has been adopted for them. The standard processes are on the Processes screen, where one can be adopted and then changed for this client.',
+    ));
+    return;
+  }
+
+  const list = cpCard(null);
+  for (const process of adopted) {
+    const el = document.createElement('div');
+    el.className = 'step clickable';
+    const line = document.createElement('div');
+    line.className = 'step-head';
+    line.append(text('span', process.displayName ?? process.name, 'step-title'));
+    if (process.divergence) {
+      line.append(text('span', `${process.divergence} differences`, 'chip warn'));
+    }
+    el.append(line);
+    if (process.divergenceText) el.append(text('div', process.divergenceText, 'step-detail'));
+    el.addEventListener('click', () => {
+      showView('processes', { load: false });
+      openClientProcess(process.id);
+    });
+    list.append(el);
+  }
+  pane.append(list);
+}
+
+function renderClientAssets(pane, data) {
+  const head = cpCard(null);
+  head.append(text('h2', 'Assets'));
+  pane.append(head);
+
+  if (!data.assets.length) {
+    head.append(text('p',
+      'Assets are imported from Halo on the Assets screen, one client at a time.',
+      'muted'));
+    pane.append(cpEmpty(
+      'No assets recorded for this client',
+      'Nothing has been imported against them. That is what we have not pulled, not a statement that they have no devices.',
+    ));
+    return;
+  }
+
+  head.append(text('p', `${data.assets.length} recorded.`, 'muted'));
+
+  const card_ = cpCard(null);
+  card_.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const heading of ['Name', 'Type', 'Site', 'Status', 'Last synced']) {
+    hr.append(text('th', heading));
+  }
+  thead.append(hr);
+  table.append(thead);
+  const tbody = document.createElement('tbody');
+  for (const asset of data.assets) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', asset.name));
+    // The vendor's own type is shown where ours has not been decided, rather
+    // than a blank that reads as untyped.
+    tr.append(text('td', asset.typeName ?? asset.sourceTypeName ?? 'unmapped',
+      asset.typeName ? '' : 'muted'));
+    tr.append(text('td', asset.siteName ?? 'no site', asset.siteName ? '' : 'muted'));
+    const status = document.createElement('td');
+    status.append(statusChip(asset.status));
+    tr.append(status);
+    tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  card_.append(table);
+  pane.append(card_);
+}
+
+function renderClientSites(pane, data) {
+  const head = cpCard(null);
+  head.append(text('h2', 'Sites'));
+  pane.append(head);
+
+  if (!data.sites.length) {
+    pane.append(cpEmpty(
+      'No sites recorded',
+      'A site comes in when its client does, so this means Halo had none to give.',
+    ));
+    return;
+  }
+
+  const card_ = cpCard(null);
+  card_.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const heading of ['Name', 'Address', 'Phone', 'Status', 'From']) hr.append(text('th', heading));
+  thead.append(hr);
+  table.append(thead);
+  const tbody = document.createElement('tbody');
+  for (const site of data.sites) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', site.name));
+    // No address fetched and a site with no address are different facts.
+    tr.append(text('td', site.addressLine ?? 'none recorded', site.addressLine ? '' : 'muted'));
+    tr.append(text('td', site.phone ?? '', 'mono'));
+    const status = document.createElement('td');
+    status.append(statusChip(site.status));
+    tr.append(status);
+    tr.append(text('td', site.haloId ? `Halo ${site.haloId}` : 'hand entered', 'mono muted'));
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  card_.append(table);
+  pane.append(card_);
+}
+
+async function renderClientOnboarding(pane, data) {
+  let result;
+  try {
+    result = await api(`/api/onboarding/runs?clientId=${data.client.id}`);
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Onboarding'));
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Onboard this client', async () => {
+    showView('onboarding');
+    // The modal reads the templates the Onboarding screen loads, so it
+    // waits for them rather than telling somebody to write one when there
+    // are three.
+    await loadOnboarding();
+    startOnboarding();
+  }));
+  head.append(actions);
+  pane.append(head);
+
+  if (!result.runs.length) {
+    pane.append(cpEmpty(
+      'This client has not been onboarded here',
+      'Either they came on before VersionFour, or nobody has started a run. Both are worth knowing and neither is recorded yet.',
+    ));
+    return;
+  }
+
+  const list = cpCard(null);
+  for (const run of result.runs) {
+    const el = document.createElement('div');
+    el.className = 'step clickable';
+    const line = document.createElement('div');
+    line.className = 'step-head';
+    line.append(text('span', run.name, 'step-title'));
+    line.append(text('span', run.status,
+      run.status === 'complete' ? 'chip ok' : 'chip warn'));
+    el.append(line);
+    el.append(text('div',
+      `Started ${when(run.startedAt) ?? 'at some point'} · ${run.settledCount} of ${run.stepCount} steps settled`,
+      'step-detail'));
+    el.addEventListener('click', () => {
+      showView('onboarding', { load: false });
+      openOnboarding(run.id);
+    });
+    list.append(el);
+  }
+  pane.append(list);
+}
+
+async function renderClientRoadmap(pane, data) {
+  let result;
+  try {
+    result = await api(`/api/assessments/initiatives/all?clientId=${data.client.id}`);
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  state.client.counts.roadmap = result.initiatives.length;
+  drawClientNav();
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Roadmap'));
+  head.append(text('p',
+    'What we think this client should do next, and where each one came from. An initiative raised out of thin air is a sales idea; one that carries its finding is a recommendation.',
+    'muted'));
+  pane.append(head);
+
+  if (!result.initiatives.length) {
+    pane.append(cpEmpty(
+      'Nothing on the roadmap yet',
+      'Initiatives are raised from a finding in an assessment. Recommendations raised from anywhere, and reviewed by a TAM, are the next stage of the build.',
+    ));
+    return;
+  }
+
+  const list = cpCard(null);
+  for (const initiative of result.initiatives) {
+    const el = document.createElement('div');
+    el.className = 'step';
+    const line = document.createElement('div');
+    line.className = 'step-head';
+    line.append(text('span', initiative.title, 'step-title'));
+    line.append(text('span', initiative.status, 'chip'));
+    if (initiative.domainName) line.append(text('span', initiative.domainName, 'chip'));
+    el.append(line);
+    if (initiative.summary) el.append(text('div', initiative.summary, 'step-detail'));
+    if (initiative.recommendation) el.append(text('div', initiative.recommendation, 'step-detail'));
+    if (initiative.estimatedHours) {
+      el.append(text('div', `Roughly ${initiative.estimatedHours} hours`, 'step-why'));
+    }
+    list.append(el);
+  }
+  pane.append(list);
+}
+
+// --- search --------------------------------------------------------------------
+
+$('search-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  runSearch($('global-search').value);
+});
+
+async function runSearch(term) {
+  showView('search');
+  const holder = $('search-results');
+  const empty = $('search-empty');
+  holder.replaceChildren();
+  empty.hidden = true;
+  $('search-counts').textContent = '';
+
+  let result;
+  try {
+    result = await api(`/api/search?q=${encodeURIComponent(term)}`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  if (result.tooShort) {
+    emptyState(empty, 'Two letters at least',
+      'Asking for everything is not a search, and the first eight of each table would not be an answer.');
+    return;
+  }
+
+  $('search-counts').textContent = `${result.counts.total} found`;
+
+  if (result.counts.total === 0) {
+    emptyState(empty, `Nothing matches "${result.term}"`,
+      'Nothing written down here matches. That is not a statement about what exists.');
+    return;
+  }
+
+  const groups = [
+    ['clients', 'Clients', (hit) => ({
+      what: hit.name,
+      where: hit.topLevelName ?? '',
+      go: () => openClient(hit.id, 'overview'),
+    })],
+    ['documents', 'Documents', (hit) => ({
+      what: hit.title,
+      where: [hit.clientName, hit.domainName, hit.kind].filter(Boolean).join(' · '),
+      go: () => openClient(hit.clientId, 'documents'),
+    })],
+    ['networks', 'Networks', (hit) => ({
+      what: hit.name,
+      where: [hit.clientName, hit.siteName, hit.cidr, hit.ssid].filter(Boolean).join(' · '),
+      go: () => openClient(hit.clientId, 'networks'),
+    })],
+    ['assets', 'Assets', (hit) => ({
+      what: hit.name,
+      where: [hit.clientName, hit.typeName ?? hit.sourceTypeName].filter(Boolean).join(' · '),
+      go: () => openClient(hit.clientId, 'assets'),
+    })],
+    ['sites', 'Sites', (hit) => ({
+      what: hit.name,
+      where: [hit.clientName, hit.address].filter(Boolean).join(' · '),
+      go: () => openClient(hit.clientId, 'sites'),
+    })],
+  ];
+
+  for (const [key, label, shape] of groups) {
+    const hits = result.results[key] ?? [];
+    if (!hits.length) continue;
+    const group = document.createElement('div');
+    group.className = 'card flush search-group';
+    const title = document.createElement('div');
+    title.className = 'page-head';
+    title.append(text('h2', label));
+    // A capped list that looks complete is the same lie as a stale page that
+    // looks fresh.
+    if (result.capped.includes(key)) {
+      title.append(text('span', 'first few, there may be more', 'chip warn'));
+    }
+    group.append(title);
+    for (const hit of hits) {
+      const shaped = shape(hit);
+      const el = document.createElement('div');
+      el.className = 'search-hit';
+      el.append(text('span', shaped.what, 'what'));
+      el.append(text('span', shaped.where, 'where'));
+      el.addEventListener('click', shaped.go);
+      group.append(el);
+    }
+    holder.append(group);
+  }
 }
 
 start();

@@ -27,7 +27,7 @@ is built and, separately, what is actually in it.
 |---|---|---|---|
 | 1 | The spine | Done, deployed | Clients and sites real. **Assets still local only** |
 | 2 | The way Lindentech works | Done, deployed | **Plans nearly there. The rest is empty** |
-| 3 | The client page | Not started | |
+| 3 | The client page | Built 22/11/2026, not deployed | Nothing written yet |
 | 4 | Judgement and the client roadmap | Part built | Nothing assessed yet |
 | 5 | Live truth from the systems | Not started | |
 | 6 | Switching ITGlue off | Not started | |
@@ -138,7 +138,8 @@ these screens could have answered.
 
 ## Stage 3: The client page
 
-**Not started. Next.**
+**Built 22/11/2026. Not deployed yet.** See `docs/CLIENT_PAGE.md` for the
+design and the decisions worth arguing with.
 
 Asked for by Glyn on 21/11/2026 and deliberately deferred until plans were
 finished. Everything built so far is organised by feature: a Plans screen, a
@@ -162,6 +163,37 @@ about them.
 
 This absorbs what was phase 7 and the unbuilt half of phase 4. They were the
 same feature described twice.
+
+### What is built, 22/11/2026
+
+Migration 022. 46 new pure domain tests, 508 in the suite, all passing.
+Verified end to end against a real client through the HTTP API, then looked
+at in a browser, then every test row deleted.
+
+- **The client page**, with ten sections down the left: overview, plan,
+  standards, documents, networks, processes, assets, sites, onboarding and
+  roadmap. The plan and the standards are drawn by the Plans and Standards
+  screens' own renderers, handed this pane, rather than by copies
+- **Documents**, filed by domain, with sections of plain text, a review date,
+  and a status of draft, current or superseded
+- **Version history**, written on every edit, saying what changed rather than
+  that something did, and with any version able to be put back
+- **Network information**: VLANs, subnets, wifi, WAN and VPN, structured
+  rather than prose so stage 5 can compare it against what Unifi reports.
+  **There is nowhere to put a wifi key, on purpose**, and a passphrase typed
+  into the notes is refused with the reason
+- **Conflicts**, which are documentation errors rather than network errors:
+  the same VLAN id twice at one site, a subnet written down twice, two
+  subnets that overlap
+- **Search** across clients, sites, assets, documents and networks, recorded
+  in the audit log like any other read, and saying when a list is capped
+  rather than letting a partial answer look complete
+
+**Still to build in this stage:** linking a document to the standard or
+process it supports, attachments, and the conflict path for when an import
+disagrees with something hand-written. The `source` column is the groundwork
+for the last of those, but nothing imports a document yet, so there is
+nothing for it to disagree with.
 
 **Done when:** a technician at 2am opens a client in VersionFour and does not
 need a second tab.

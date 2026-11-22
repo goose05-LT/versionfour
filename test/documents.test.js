@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  normaliseBody,
+  bodyForStorage,
+  addSection,
+  removeSection,
+  setSection,
+  describedness,
+  reviewState,
+  summarise,
+  changedFields,
+  describeChange,
+  fileByDomain,
+  coverage,
+} from '../src/domain/documents.js';
+
+const NOW = new Date('2026-11-22T10:00:00Z');
+
+const RUNBOOK = {
+  sections: [
+    { key: 'what-it-is', title: 'What it is', text: 'The nightly backup job on HV01.' },
+    { key: 'if-it-fails', title: 'If it fails', text: 'Check the Veeam console first.\n\nThen the repository.' },
+    { key: 'escalation', title: 'Escalation', text: null },
+  ],
+};
+
+test('a body that is null, a string or an array still comes back as sections', () => {
+  for (const rubbish of [null, undefined, 'hello', [1, 2], 42]) {
+    assert.deepEqual(normaliseBody(rubbish), { sections: [] });
+  }
+});
+
+test('prose keeps its paragraphs and loses the Word padding', () => {
+  const { sections } = normaliseBody({
+    sections: [{ title: 'Notes', text: 'One.   \n\n\n\nTwo.\n' }],
+  });
+  assert.equal(sections[0].text, 'One.\n\nTwo.');
+});
+
+test('a section with no heading still gets a key rather than colliding', () => {
+  const { sections } = normaliseBody({
+    sections: [{ text: 'a' }, { text: 'b' }],
+  });
+  assert.equal(sections.length, 2);
+  assert.notEqual(sections[0].key, sections[1].key);
+});
+
+test('two sections with the same heading do not overwrite each other', () => {
+  const { sections } = normaliseBody({
+    sections: [{ title: 'Notes', text: 'one' }, { title: 'Notes', text: 'two' }],
+  });
+  assert.equal(sections.length, 2);
+  assert.equal(sections[0].text, 'one');
+  assert.equal(sections[1].text, 'two');
+});
+
+// An empty heading somebody added is a visible question. Dropping it on save
+// means they can never come back and fill it in.
+test('an empty section survives being saved', () => {
+  const stored = bodyForStorage(RUNBOOK);
+  assert.equal(stored.sections.length, 3);
+  assert.equal(stored.sections[2].text, null);
+});
+
+test('adding a section refuses a blank heading and a duplicate', () => {
+  assert.throws(() => addSection(RUNBOOK, '   '), /needs a heading/);
+  assert.throws(() => addSection(RUNBOOK, 'What it is'), /already a section/);
+
+  const added = addSection(RUNBOOK, 'Who to tell');
+  assert.equal(added.sections.length, 4);
+  assert.equal(added.sections[3].text, null);
+});
+
+test('editing one section leaves the others alone', () => {
+  const edited = setSection(RUNBOOK, 'escalation', { text: 'Ring the TAM.' });
+  assert.equal(edited.sections[2].text, 'Ring the TAM.');
+  assert.equal(edited.sections[0].text, 'The nightly backup job on HV01.');
+  assert.throws(() => setSection(RUNBOOK, 'nope', { text: 'x' }), /no such section/);
+});
+
+test('removing a section that is not there is a 404, not a silent no-op', () => {
+  assert.throws(() => removeSection(RUNBOOK, 'nope'), /no such section/);
+  assert.equal(removeSection(RUNBOOK, 'escalation').sections.length, 2);
+});
+
+test('describedness counts the empty headings, because they are the job', () => {
+  const described = describedness(RUNBOOK);
+  assert.equal(described.sections, 3);
+  assert.equal(described.written, 2);
+  assert.equal(described.empty, 1);
+  assert.equal(described.explained, true);
+
+  const blank = describedness({ sections: [{ title: 'Notes' }] });
+  assert.equal(blank.explained, false);
+});
+
+// --- review ------------------------------------------------------------------
+
+test('no review date is its own state, neither a pass nor a failure', () => {
+  const state = reviewState({ reviewDue: null }, NOW);
+  assert.equal(state.state, 'unset');
+  assert.match(state.detail, /Nobody has said/);
+});
+
+test('overdue says by how long, and due soon is not overdue', () => {
+  assert.equal(reviewState({ reviewDue: '2026-11-01' }, NOW).state, 'overdue');
+  assert.match(reviewState({ reviewDue: '2026-11-01' }, NOW).label, /21 days/);
+  assert.equal(reviewState({ reviewDue: '2026-12-01' }, NOW).state, 'due-soon');
+  assert.equal(reviewState({ reviewDue: '2027-06-01' }, NOW).state, 'ok');
+});
+
+test('a document is worth attention when it is empty, overdue or gone quiet', () => {
+  const empty = summarise({ body: { sections: [] }, source: 'hand' }, {}, NOW);
+  assert.equal(empty.needsAttention, true);
+
+  const overdue = summarise(
+    { body: RUNBOOK, source: 'hand', reviewDue: '2026-01-01' }, {}, NOW,
+  );
+  assert.equal(overdue.needsAttention, true);
+
+  const stale = summarise(
+    { body: RUNBOOK, source: 'unifi', lastFetchedAt: '2026-01-01T00:00:00Z' },
+    { systemName: 'Unifi' }, NOW,
+  );
+  assert.equal(stale.needsAttention, true);
+
+  const fine = summarise(
+    { body: RUNBOOK, source: 'hand', reviewDue: '2027-06-01' }, {}, NOW,
+  );
+  assert.equal(fine.needsAttention, false);
+});
+
+// --- history ------------------------------------------------------------------
+
+test('a version history says what changed, not just that something did', () => {
+  const before = { title: 'Backup runbook', kind: 'runbook', body: RUNBOOK };
+  const after = {
+    title: 'Backup runbook',
+    kind: 'runbook',
+    body: setSection(RUNBOOK, 'escalation', { text: 'Ring the TAM.' }),
+  };
+  assert.deepEqual(changedFields(before, after), ['Edited Escalation']);
+});
+
+test('added and removed sections are named', () => {
+  const before = { body: RUNBOOK };
+  const added = { body: addSection(RUNBOOK, 'Who to tell') };
+  assert.deepEqual(changedFields(before, added), ['Added Who to tell']);
+
+  const removed = { body: removeSection(RUNBOOK, 'escalation') };
+  assert.deepEqual(changedFields(before, removed), ['Removed Escalation']);
+});
+
+test('a title and a filing change are both tracked', () => {
+  const changes = changedFields(
+    { title: 'Old', domainId: 'a', body: RUNBOOK },
+    { title: 'New', domainId: 'b', body: RUNBOOK },
+  );
+  assert.deepEqual(changes, ['Title', 'Domain']);
+});
+
+test('saving nothing says so rather than inventing a change', () => {
+  assert.equal(describeChange({ body: RUNBOOK }, { body: RUNBOOK }), 'Saved with no changes');
+});
+
+test('a long change list is trimmed rather than printed in full', () => {
+  const after = {
+    title: 'New', kind: 'note', summary: 'x', status: 'current', body: RUNBOOK,
+  };
+  const described = describeChange({ title: 'Old', body: RUNBOOK }, after);
+  assert.match(described, /and 1 more/);
+});
+
+// --- filing --------------------------------------------------------------------
+
+const DOMAINS = [
+  { id: 'd1', name: 'Network', position: 1 },
+  { id: 'd2', name: 'Security', position: 2 },
+];
+
+test('documents group by domain in the domains own order', () => {
+  const groups = fileByDomain([
+    { id: '1', domainId: 'd2' },
+    { id: '2', domainId: 'd1' },
+  ], DOMAINS);
+  assert.deepEqual(groups.map((g) => g.domainName), ['Network', 'Security']);
+});
+
+// Unfiled is a job, not an error, and hiding it is how it never gets done.
+test('unfiled documents are visible and last', () => {
+  const groups = fileByDomain([
+    { id: '1', domainId: null },
+    { id: '2', domainId: 'd1' },
+  ], DOMAINS);
+  assert.deepEqual(groups.map((g) => g.domainName), ['Network', 'Not filed yet']);
+});
+
+test('a domain that no longer exists does not lose its documents', () => {
+  const groups = fileByDomain([{ id: '1', domainId: 'gone' }], DOMAINS);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].domainName, 'Unknown domain');
+});
+
+test('coverage counts what is empty, overdue and still a draft', () => {
+  const counts = coverage([
+    { body: RUNBOOK, status: 'current', reviewDue: '2027-01-01' },
+    { body: { sections: [] }, status: 'draft', reviewDue: null },
+    { body: RUNBOOK, status: 'current', reviewDue: '2026-01-01' },
+  ], NOW);
+  assert.deepEqual(counts, { total: 3, empty: 1, overdue: 1, drafts: 1 });
+});

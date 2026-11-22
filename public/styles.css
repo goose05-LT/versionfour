@@ -1125,3 +1125,146 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: var(--ink-soft);
 }
 .toolbar label.inline input { width: auto; margin: 0; }
+
+/* --- the client page ------------------------------------------------------
+   Everything about one client, with its sections down the left. Nothing new
+   is coloured here: it reuses the card, chip and step vocabulary so the
+   client page cannot drift away from the screens it draws together. */
+
+.header-search { margin: 0; flex: 0 1 260px; min-width: 140px; }
+.header-search input {
+  width: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+}
+
+.client-head { display: grid; gap: 2px; }
+.client-head h1 { margin: 0; }
+.client-head .link { justify-self: start; padding: 0; font-size: 13px; }
+
+.client-layout {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+
+.client-nav {
+  display: grid;
+  gap: 2px;
+  position: sticky;
+  top: var(--gap);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px;
+  box-shadow: var(--shadow);
+}
+
+.client-nav button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  cursor: pointer;
+}
+.client-nav button:hover { background: var(--surface-sunk); color: var(--ink); }
+.client-nav button[aria-current="true"] {
+  background: var(--surface-sunk);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--brand-dark);
+}
+/* A count nobody has established and a count of zero are different facts, so
+   the second is drawn and the first is simply absent. */
+.client-nav .n {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.client-pane { display: grid; gap: var(--gap); min-width: 0; }
+
+@media (max-width: 860px) {
+  .client-layout { grid-template-columns: minmax(0, 1fr); }
+  .client-nav { position: static; grid-auto-flow: column; overflow-x: auto; }
+  .client-nav button { white-space: nowrap; }
+}
+
+/* --- documents ------------------------------------------------------------- */
+
+.doc-list { display: grid; gap: 8px; }
+
+.doc {
+  display: grid;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 10px 12px;
+}
+.doc.is-empty { border-left-color: var(--warn); }
+.doc.is-overdue { border-left-color: var(--bad); }
+.doc.is-draft { border-left-color: var(--ink-faint); }
+
+.doc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.doc-title { font-weight: 600; flex: 1 1 auto; min-width: 0; }
+.doc-meta { color: var(--ink-faint); font-size: 12px; }
+
+.doc-section {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.doc-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.doc-section h4 { margin: 0 0 4px; font-size: 14px; }
+/* Written as plain text and rendered as plain text. Nothing stored here is
+   markup, so there is nothing to sanitise. */
+.doc-section p.body {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--ink);
+  line-height: 1.5;
+}
+.doc-section p.unwritten {
+  margin: 0;
+  color: var(--ink-faint);
+  font-style: italic;
+}
+
+.version-row {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.version-row:first-child { border-top: 0; }
+.version-row .v { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
+
+/* --- search ----------------------------------------------------------------- */
+
+.search-group { margin-bottom: var(--gap); }
+.search-hit {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+.search-hit:first-of-type { border-top: 0; }
+.search-hit:hover { background: var(--surface-sunk); }
+.search-hit .what { font-weight: 600; }
+.search-hit .where { color: var(--ink-faint); font-size: 13px; }
