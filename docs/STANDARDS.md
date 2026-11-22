@@ -195,6 +195,74 @@ it is an initiative complete enough to quote from without reopening the PDF.
 
 ---
 
+## Recommendations, review, and the client roadmap
+
+Proposed 22/11/2026, not built. This is stage 4 in `docs/BUILD_PHASES.md`,
+and it is the part that means Lindentech does not buy a vCIO platform.
+
+An assessment is not the only place a recommendation comes from, and today it
+is not even the most common one. A technician closes a ticket and notices the
+backup has been failing for a fortnight, the switch is unmanaged, the server
+is out of warranty. **That observation currently dies in the ticket.**
+
+### The lifecycle
+
+1. **Suggested.** Anybody raises it against a client, from an assessment
+   finding, a standard, an asset, a ticket, or just from having been on site
+2. **Reviewed** by a TAM or a manager. Accept, decline, or send it back
+3. **Approved** means it is worth taking to the client. It does not mean the
+   client has agreed
+4. **On the roadmap** once the client has agreed it, with a horizon
+5. **Quoted**, then **scheduled**, then **done**
+
+Three and four are deliberately separate. Collapsing them is how a roadmap
+fills up with work nobody has actually said yes to, and then nobody trusts
+the roadmap.
+
+### One table, not two
+
+A recommendation and an initiative are **the same object at different points
+in its life**, so they are one table.
+
+The alternative is tempting: a `recommendations` table that gets copied into
+`initiatives` on approval. It is worse, for three reasons. The copy loses the
+author and the thread, so the technician who raised it cannot find out what
+happened to it. It means two screens, which drift. And it makes the obvious
+question, how many of Dan's recommendations get accepted, a join across a
+copy rather than a count.
+
+So `initiatives` grows the earlier half of the life rather than gaining a
+sibling. **Now is the cheap time to do it**, because there are no initiative
+rows anywhere yet, in production or locally.
+
+### What gets added
+
+- `status` extends to `suggested`, `on_roadmap` and `quoted`. The existing
+  `proposed` default becomes `suggested`, which is a plainer word for the
+  same state
+- `reviewed_by`, `reviewed_at`, `review_note`. **A decline keeps its reason.**
+  The question in six months is never what we did, it is why we did not
+- `source` and `source_ref`, so a recommendation from a Halo ticket says so
+  and names the ticket. An initiative already carries its assessment item or
+  client standard where it came from one of those
+- `horizon`, a quarter, and `target_date` for when it is firmer than that
+- `client_visible`. **A flag, not a guess.** A recommendation under review is
+  internal. A roadmap item has been discussed with the client. The screen
+  should never have to infer which, and a half-formed internal note appearing
+  in front of a client once is enough to stop people writing them
+- Accountability comes for free. `responsibilities` is already polymorphic,
+  so an initiative takes a `subject_type` of `initiative` and gets exactly
+  one accountable person the same way a standard does
+
+### The roadmap is a view, not a list
+
+The client roadmap renders the same rows, filtered to those on it. **Nothing
+is copied, so nothing can drift.** Techs and TAMs open the same screen. The
+technician who raised something finds out what happened to it, which is the
+thing that decides whether they ever raise a second one.
+
+---
+
 ## Evidence: what gets assessed by hand, and what stops being manual
 
 A standard names the system the evidence lives in. For now a person looks it
