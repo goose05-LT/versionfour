@@ -682,6 +682,23 @@ A **team** is the usual answer rather than a person, because people change
 and the work does not. A named person is allowed where one is genuinely
 named.
 
+### Where it is, as at 22/11/2026
+
+| Subject | Accountable | Responsible | Systems |
+|---|---|---|---|
+| Plan inclusion | yes | yes | yes |
+| Standard | yes | yes | yes |
+| Process | yes | yes | yes |
+| Process step | yes | yes | yes |
+| Onboarding step | yes | **from the step** | yes |
+| Client | the team, account manager and TAM below | | |
+
+**An onboarding step is the exception, on purpose.** It already carries the
+team whose job it is, and that team is snapshotted into every run that
+starts, which is right: a run should freeze who was responsible at the time.
+Asking again in the accountability block would be two places to keep in step,
+so the block shows the step's team there and says where it comes from.
+
 ### Teams
 
 Migration 013 created `onboarding_roles`, and it was already a list of teams

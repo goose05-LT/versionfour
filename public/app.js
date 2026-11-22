@@ -871,24 +871,47 @@ async function openTemplate(id) {
   add.textContent = 'Add a standard step';
   add.onclick = () => addTemplateStep(id);
 
+  // Who owns the process as a whole, before its steps.
+  const raci = $('pd-raci');
+  raci.replaceChildren();
+  raci.append(text('h3', 'Who does it', 'sub'));
+  const raciBody = document.createElement('div');
+  raci.append(raciBody);
+  renderAccountability(raciBody, 'process_template', id);
+
   const host = $('pd-steps');
   host.replaceChildren();
   result.steps.forEach((step, i) => {
     const card = document.createElement('div');
-    card.className = 'step is-standard';
+    card.className = 'step is-standard clickable';
     const head = document.createElement('div');
     head.className = 'step-head';
     head.append(text('span', String(i + 1), 'step-n'));
     head.append(text('span', step.title, 'step-title'));
     if (!step.required) head.append(text('span', 'optional', 'chip'));
+    head.append(text('span', 'who does it', 'chip'));
     card.append(head);
     if (step.detail) card.append(text('div', step.detail, 'step-detail'));
     // The consequence of an edit, on screen before the edit.
     card.append(text('div',
       `${step.inheritedBy} clients inherit this step. ${step.divergedBy} have already decided otherwise and will not change.`,
       'step-why'));
+    card.addEventListener('click', () => openStepAccountability(
+      'process_template_step', step.id, step.title,
+      'A step can have its own owner where the process as a whole is not specific enough.',
+    ));
     host.append(card);
   });
+}
+
+// One small screen for the accountability on a step, of whatever kind.
+function openStepAccountability(subjectType, subjectId, title, hint, options = {}) {
+  const body = document.createElement('div');
+  if (hint) body.append(text('p', hint, 'muted'));
+  const holder = document.createElement('div');
+  body.append(holder);
+  openModal(title, body);
+  renderAccountability(holder, subjectType, subjectId, options);
 }
 
 async function openClientProcess(id) {
@@ -3667,7 +3690,7 @@ async function openOnboardingTemplate(id) {
   try {
     [result, roles] = await Promise.all([
       api(`/api/onboarding/templates/${id}`),
-      api('/api/onboarding/roles'),
+      api('/api/accountability/teams'),
     ]);
   } catch (err) {
     toast(err.message, 'bad');
@@ -3686,7 +3709,7 @@ async function openOnboardingTemplate(id) {
       body.append(text('h3', stage, 'sub'));
     }
     const card = document.createElement('div');
-    card.className = 'step is-standard';
+    card.className = 'step is-standard clickable';
     const head = document.createElement('div');
     head.className = 'step-head';
     head.append(text('span', step.title, 'step-title'));
@@ -3697,6 +3720,20 @@ async function openOnboardingTemplate(id) {
     if (step.detail) card.append(text('div', step.detail, 'standard-why'));
     if (step.processName) card.append(text('div', `Process: ${step.processName}`, 'standard-meta'));
     if (step.standardTitle) card.append(text('div', `Standard: ${step.standardTitle}`, 'standard-meta'));
+    card.addEventListener('click', () => openStepAccountability(
+      'onboarding_template_step', step.id, step.title,
+      'Who signs this off, and where it is done.',
+      {
+        // The team whose job it is already lives on the step and is frozen
+        // into every run that starts, so it is shown here rather than asked
+        // for twice.
+        hide: ['responsible'],
+        instead: {
+          name: step.roleName ?? null,
+          note: 'Set on the step itself, and snapshotted into every run that starts.',
+        },
+      },
+    ));
     body.append(card);
   }
 
@@ -3706,7 +3743,7 @@ async function openOnboardingTemplate(id) {
     const add = text('button', 'Add a step');
     add.type = 'button';
     add.className = 'primary';
-    add.addEventListener('click', () => addOnboardingStep(id, roles.roles));
+    add.addEventListener('click', () => addOnboardingStep(id, roles.teams));
     actions.append(add);
     body.append(actions);
   }
@@ -5718,9 +5755,13 @@ function reopenSubject(subjectType, subjectId) {
   return null;
 }
 
-async function renderAccountability(holder, subjectType, subjectId, { onChange } = {}) {
+// hide: sections this subject answers some other way. An onboarding step
+// already carries the team whose job it is, snapshotted into every run, so
+// asking again here would be two places to keep in step.
+async function renderAccountability(holder, subjectType, subjectId, { onChange, hide = [], instead = null } = {}) {
   holder.replaceChildren();
   const admin = state.user?.role === 'admin';
+  const hidden = new Set(hide);
 
   let result;
   try {
@@ -5730,7 +5771,7 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange }
     return;
   }
 
-  const redraw = () => renderAccountability(holder, subjectType, subjectId, { onChange });
+  const redraw = () => renderAccountability(holder, subjectType, subjectId, { onChange, hide, instead });
 
   // --- accountable ---------------------------------------------------------
   const block = document.createElement('div');
@@ -5760,6 +5801,20 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange }
   holder.append(block);
 
   // --- responsible ---------------------------------------------------------
+  if (hidden.has('responsible')) {
+    if (instead) {
+      const shown = document.createElement('div');
+      shown.className = `section-block${instead.name ? '' : ' is-empty'}`;
+      const sHead = document.createElement('div');
+      sHead.className = 'section-head';
+      sHead.append(text('b', 'Responsible'));
+      shown.append(sHead);
+      shown.append(text('div', instead.name ?? 'Nobody, because the step names no team.',
+        instead.name ? 'intro' : 'unwritten'));
+      shown.append(text('div', instead.note, 'muted'));
+      holder.append(shown);
+    }
+  } else {
   const rBlock = document.createElement('div');
   rBlock.className = `section-block${result.responsible.length ? '' : ' is-empty'}`;
 
@@ -5809,6 +5864,7 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange }
     rBlock.append(text('div', 'Nobody is doing it yet.', 'unwritten'));
   }
   holder.append(rBlock);
+  }
 
   // --- systems -------------------------------------------------------------
   const sBlock = document.createElement('div');

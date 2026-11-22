@@ -47,7 +47,7 @@ export async function runWithProgress(tenantId, id) {
 
   const [steps, roles] = await Promise.all([
     onboardingStore.runSteps(tenantId, id),
-    onboardingStore.listRoles(tenantId),
+    onboardingStore.listTeams(tenantId),
   ]);
 
   return {

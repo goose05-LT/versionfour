@@ -3,7 +3,7 @@
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
 
-const ROLE_COLUMNS = `
+const TEAM_COLUMNS = `
   id, tenant_id, key, name, description, position,
   version, created_at, updated_at, deleted_at
 `;
@@ -36,25 +36,20 @@ function prefixed(columns, alias) {
   return columns.trim().split(/\s*,\s*/).map((c) => `${alias}.${c}`).join(', ');
 }
 
-// --- roles ------------------------------------------------------------------
+// --- teams ------------------------------------------------------------------
+//
+// Read only here. Teams are a thing of their own now, created and edited
+// through the accountability routes, because plans and standards name the
+// same list and onboarding does not own it.
 
-export async function listRoles(tenantId) {
+export async function listTeams(tenantId) {
   const { rows } = await query(
-    `SELECT ${ROLE_COLUMNS} FROM onboarding_roles
+    `SELECT ${TEAM_COLUMNS} FROM teams
       WHERE tenant_id = $1 AND deleted_at IS NULL
       ORDER BY position, lower(name)`,
     [tenantId],
   );
   return rows.map(camelKeys);
-}
-
-export async function createRole(tenantId, data) {
-  const { rows } = await query(
-    `INSERT INTO onboarding_roles (tenant_id, key, name, description, position)
-     VALUES ($1, $2, $3, $4, $5) RETURNING ${ROLE_COLUMNS}`,
-    [tenantId, data.key, data.name, data.description ?? null, data.position ?? 0],
-  );
-  return camelKeys(rows[0]);
 }
 
 // --- the template -----------------------------------------------------------
@@ -98,7 +93,7 @@ export async function templateSteps(tenantId, templateId) {
             r.name AS role_name, d.name AS domain_name,
             p.name AS process_name, st.title AS standard_title
        FROM onboarding_template_steps s
-       LEFT JOIN onboarding_roles r ON r.id = s.role_id
+       LEFT JOIN teams r ON r.id = s.role_id
        LEFT JOIN technology_domains d ON d.id = s.domain_id
        LEFT JOIN process_templates p ON p.id = s.process_template_id
        LEFT JOIN standards st ON st.id = s.standard_id
@@ -214,7 +209,7 @@ export async function runSteps(tenantId, onboardingId) {
             p.name AS process_name, st.title AS standard_title,
             a.name AS assignee_name, b.name AS settled_by_name
        FROM client_onboarding_steps s
-       LEFT JOIN onboarding_roles r ON r.id = s.role_id
+       LEFT JOIN teams r ON r.id = s.role_id
        LEFT JOIN technology_domains d ON d.id = s.domain_id
        LEFT JOIN process_templates p ON p.id = s.process_template_id
        LEFT JOIN standards st ON st.id = s.standard_id

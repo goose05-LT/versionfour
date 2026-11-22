@@ -24,22 +24,15 @@ function bad(res, message) {
 
 const STATES = new Set(['pending', 'done', 'skipped', 'blocked']);
 
-// --- roles ------------------------------------------------------------------
-
-router.get('/roles', async (req, res, next) => {
+// --- teams ------------------------------------------------------------------
+//
+// Read only. Teams are created and edited through /api/accountability/teams,
+// because plans, standards and processes name the same list and onboarding
+// does not own it. Kept here so a screen that only knows about onboarding
+// still has somewhere to ask.
+router.get('/teams', async (req, res, next) => {
   try {
-    return res.json({ roles: await onboardingStore.listRoles(req.user.tenantId) });
-  } catch (err) {
-    return handle(err, res, next);
-  }
-});
-
-router.post('/roles', requireAdmin, async (req, res, next) => {
-  try {
-    const { key, name } = req.body ?? {};
-    if (!key || !name) return bad(res, 'key and name are required');
-    const role = await onboardingStore.createRole(req.user.tenantId, req.body);
-    return res.status(201).json({ role });
+    return res.json({ teams: await onboardingStore.listTeams(req.user.tenantId) });
   } catch (err) {
     return handle(err, res, next);
   }
