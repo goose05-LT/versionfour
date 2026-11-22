@@ -312,9 +312,27 @@ export function createHaloConnector(config) {
     });
   }
 
+  // Lindentech's own staff, as Halo knows them. Read-only, and it never
+  // writes a person into VersionFour: see src/users/agentSyncService.js.
+  //
+  // /Agent answers with a plain array rather than the paged wrapper the
+  // client and site endpoints use, and there are tens of agents rather than
+  // thousands, so there is nothing to page. Disabled agents are asked for on
+  // purpose: somebody who has left Halo but still has an account here is the
+  // single most useful thing this sync can tell anyone.
+  async function listAgents() {
+    const payload = await client.get('/Agent', {
+      includeenabled: true,
+      includedisabled: true,
+      includeunassigned: false,
+    });
+    return readRows(payload);
+  }
+
   return {
     testConnection,
     listClients,
+    listAgents,
     listContracts,
     listAgreementLookups,
     listSites,

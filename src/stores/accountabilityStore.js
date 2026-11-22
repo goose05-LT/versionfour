@@ -33,7 +33,9 @@ export async function listTeams(tenantId) {
             (SELECT count(*)::integer FROM clients c
               WHERE c.team_id = t.id AND c.deleted_at IS NULL) AS client_count,
             (SELECT count(*)::integer FROM responsibilities r
-              WHERE r.team_id = t.id AND r.deleted_at IS NULL) AS responsibility_count
+              WHERE r.team_id = t.id AND r.deleted_at IS NULL) AS responsibility_count,
+            (SELECT count(*)::integer FROM users u
+              WHERE u.team_id = t.id AND u.deleted_at IS NULL) AS user_count
        FROM teams t
       WHERE t.tenant_id = $1 AND t.deleted_at IS NULL
       ORDER BY t.position, lower(t.name)`,
@@ -97,6 +99,56 @@ export async function deleteTeam(tenantId, id) {
     if (!rows[0]) throw new NotFoundError('team not found');
     return { ok: true };
   });
+}
+
+// --- what Halo calls a team, and what we call it -----------------------------
+//
+// Halo's teams route tickets; these teams say who is accountable. They are
+// not the same list and are not meant to be, so the join between them is a
+// decision an administrator records rather than something a migration
+// guessed. A row with a null team_id is "this Halo team maps to nothing
+// here", which is a decision. No row at all is nobody having looked yet.
+
+export async function listHaloTeamMap(tenantId) {
+  const { rows } = await query(
+    `SELECT m.id, m.halo_team_name, m.team_id, m.note, m.version,
+            m.created_at, m.updated_at,
+            t.name AS team_name
+       FROM halo_team_map m
+       LEFT JOIN teams t ON t.id = m.team_id AND t.deleted_at IS NULL
+      WHERE m.tenant_id = $1 AND m.deleted_at IS NULL
+      ORDER BY lower(m.halo_team_name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function saveHaloTeamMapping(tenantId, { haloTeamName, teamId = null, note = null }) {
+  const { rows } = await query(
+    `INSERT INTO halo_team_map (tenant_id, halo_team_name, team_id, note)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (tenant_id, lower(halo_team_name)) WHERE deleted_at IS NULL
+     DO UPDATE SET team_id = EXCLUDED.team_id,
+                   note = EXCLUDED.note,
+                   version = halo_team_map.version + 1,
+                   updated_at = now()
+     RETURNING id, halo_team_name, team_id, note, version`,
+    [tenantId, haloTeamName, teamId, note],
+  );
+  return camelKeys(rows[0]);
+}
+
+// Nothing is hard deleted. Removing a mapping puts that Halo team back to
+// nobody having decided, which is a different screen state from mapped to
+// nothing.
+export async function deleteHaloTeamMapping(tenantId, id) {
+  const { rows } = await query(
+    `UPDATE halo_team_map SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+    [tenantId, id],
+  );
+  if (!rows[0]) throw new NotFoundError('mapping not found');
+  return { ok: true };
 }
 
 // --- systems ----------------------------------------------------------------

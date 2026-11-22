@@ -1790,6 +1790,7 @@ async function loadUsers() {
   if (!state.usersWired) {
     $('teams-manage').addEventListener('click', manageTeams);
     $('systems-manage').addEventListener('click', manageSystems);
+    $('agents-sync-open').addEventListener('click', toggleAgentSync);
     state.usersWired = true;
   }
   const body = $('user-rows');
@@ -1806,8 +1807,25 @@ async function loadUsers() {
     tr.append(
       text('td', user.name),
       text('td', user.email, 'mono'),
-      text('td', user.role),
     );
+
+    // Nobody on a team, somebody placed by hand and somebody placed by the
+    // Halo sync are three different facts, and the screen says which.
+    const teamCell = document.createElement('td');
+    if (user.teamName) {
+      teamCell.append(text('span', user.teamName));
+      teamCell.append(text('span',
+        user.teamSource === 'halo' ? 'from Halo' : 'by hand',
+        user.teamSource === 'halo' ? 'chip' : 'chip ok'));
+    } else {
+      teamCell.append(text('span', 'no team', 'muted'));
+    }
+    if (user.haloTeamName && user.haloTeamName !== user.teamName) {
+      teamCell.append(text('div', `Halo says ${user.haloTeamName}`, 'muted'));
+    }
+    tr.append(teamCell);
+
+    tr.append(text('td', user.role));
     const statusCell = document.createElement('td');
     statusCell.append(text('span', user.status, `chip ${user.status === 'active' ? 'ok' : 'warn'}`));
     tr.append(statusCell);
@@ -1815,6 +1833,12 @@ async function loadUsers() {
     tr.append(text('td', when(user.lastLoginAt) ?? 'never', 'when muted'));
 
     const actions = document.createElement('td');
+    const team = document.createElement('button');
+    team.className = 'small';
+    team.type = 'button';
+    team.textContent = 'Team';
+    team.addEventListener('click', () => editUserTeam(user));
+    actions.append(team);
     if (user.id !== state.user.id) {
       const toggle = document.createElement('button');
       toggle.className = 'small';
@@ -1834,6 +1858,237 @@ async function loadUsers() {
   } else {
     empty.hidden = true;
   }
+}
+
+// A team chosen here is hand written, and the server records it as such, so
+// the next Halo sync reports a disagreement rather than overwriting it.
+async function editUserTeam(user) {
+  let teams;
+  try {
+    teams = (await api('/api/accountability/teams')).teams;
+  } catch (err) {
+    return toast(err.message, 'bad');
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Team'));
+  const select = document.createElement('select');
+  const none = text('option', 'No team');
+  none.value = '';
+  select.append(none);
+  for (const team of teams) {
+    const option = document.createElement('option');
+    option.value = team.id;
+    option.textContent = team.name;
+    if (user.teamId === team.id) option.selected = true;
+    select.append(option);
+  }
+  wrap.append(select);
+  body.append(wrap);
+
+  if (user.haloTeamName) {
+    body.append(text('p',
+      `HaloPSA has them on ${user.haloTeamName}. Choosing here overrides that, and the sync will leave it alone from now on.`,
+      'muted'));
+  } else {
+    body.append(text('p',
+      'Nothing has been read from Halo for this person. Either they are not an agent, or the agent sync has not run.',
+      'muted'));
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    closeModal();
+    await changeUser(user, { teamId: select.value || null });
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(user.name, body);
+}
+
+// --- agents in Halo ---------------------------------------------------------
+
+function toggleAgentSync() {
+  const card = $('agents-card');
+  card.hidden = !card.hidden;
+  if (!card.hidden) loadAgentSync();
+}
+
+async function loadAgentSync() {
+  const holder = $('agents-body');
+  holder.replaceChildren(text('p', 'Reading Halo...', 'muted'));
+
+  let preview;
+  try {
+    preview = await api('/api/users/agent-sync');
+  } catch (err) {
+    holder.replaceChildren();
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', err.message));
+    holder.append(block);
+    return;
+  }
+
+  holder.replaceChildren();
+
+  // Nothing came back is not the same as nobody is there, and the most
+  // likely reason is a permission rather than an empty Halo.
+  if (preview.agentCount === 0) {
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', 'Halo returned no agents at all.'));
+    block.append(text('div',
+      'Halo answered, so the credentials are good. The VersionFour application in Halo most likely has no permission to read agents: check its permissions in Halo under Configuration, Integrations, Halo API.',
+      'muted'));
+    holder.append(block);
+  }
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(preview.agentCount, 'agents in Halo'),
+    stat(preview.matched, 'matched to an account here', preview.matched ? 'ok' : 'warn'),
+    stat(preview.willSet.length, 'teams this would set',
+      preview.willSet.length ? 'ok' : ''),
+    stat(preview.conflicts.length, 'set by hand, left alone',
+      preview.conflicts.length ? 'warn' : ''),
+    stat(preview.agentsWithoutUser.length, 'agents with no account here'),
+  );
+  holder.append(counts);
+
+  // The map first, because an unmapped team is why nothing happens.
+  holder.append(text('h3', 'What Halo calls a team, and what we call it'));
+  holder.append(text('p',
+    'Halo routes tickets, these teams say who is accountable, and they are not the same list. Six Halo teams can be one team here. Nothing is mapped until somebody decides it.',
+    'muted'));
+
+  for (const row of preview.haloTeams) {
+    const line = document.createElement('div');
+    line.className = 'map-row';
+
+    const left = document.createElement('div');
+    left.append(text('strong', row.name));
+    left.append(text('div',
+      `${row.agents} agent${row.agents === 1 ? '' : 's'}${row.sample.length ? `: ${row.sample.join(', ')}` : ''}`,
+      'muted'));
+    // Three states, kept apart.
+    if (!row.decided) left.append(text('div', 'Nobody has decided this one', 'unwritten'));
+    else if (!row.teamId) left.append(text('div', 'Deliberately mapped to nothing', 'muted'));
+    line.append(left);
+
+    const select = document.createElement('select');
+    const none = text('option', 'Maps to nothing');
+    none.value = '';
+    select.append(none);
+    for (const team of preview.teams) {
+      const option = document.createElement('option');
+      option.value = team.id;
+      option.textContent = team.name;
+      if (row.teamId === team.id) option.selected = true;
+      select.append(option);
+    }
+    line.append(select);
+
+    const right = document.createElement('div');
+    right.className = 'head-actions';
+    const save = text('button', 'Save', 'small');
+    save.type = 'button';
+    save.addEventListener('click', async () => {
+      try {
+        await api('/api/users/halo-teams', {
+          method: 'PUT',
+          body: { haloTeamName: row.name, teamId: select.value || null },
+        });
+        toast('Mapping saved', 'ok');
+        loadAgentSync();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    right.append(save);
+
+    if (row.mappingId) {
+      const clear = text('button', 'Undecide', 'small');
+      clear.type = 'button';
+      clear.addEventListener('click', async () => {
+        try {
+          await api(`/api/users/halo-teams/${row.mappingId}`, { method: 'DELETE' });
+          toast('Back to undecided', 'ok');
+          loadAgentSync();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      right.append(clear);
+    }
+    line.append(right);
+    holder.append(line);
+  }
+
+  if (preview.haloTeams.length === 0) {
+    holder.append(text('p', 'No agent in Halo has a team on their record.', 'unwritten'));
+  }
+
+  agentSyncList(holder, 'What would change', preview.willSet,
+    (row) => `${row.name}: ${row.from ?? 'no team'} to ${row.to}`,
+    'Nothing would change. Either every team is already right, or none of the Halo teams are mapped yet.');
+
+  agentSyncList(holder, 'Set by hand, so left alone', preview.conflicts,
+    (row) => `${row.name}: ours says ${row.currentTeamName}, Halo says ${row.haloTeamName} which maps to ${row.haloMapsTo}`,
+    null);
+
+  agentSyncList(holder, 'Agents with no account here', preview.agentsWithoutUser,
+    (row) => `${row.name ?? 'unnamed'} ${row.email ? `(${row.email})` : 'with no address in Halo'}${row.disabled ? ', disabled in Halo' : ''}`,
+    null);
+
+  agentSyncList(holder, 'Accounts here that are not a Halo agent', preview.usersWithoutAgent,
+    (row) => `${row.name} (${row.email})`,
+    null);
+
+  agentSyncList(holder, 'Still has an account here but is disabled in Halo', preview.disabledInHalo,
+    (row) => `${row.name} (${row.email})`,
+    null);
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  const run = text('button', 'Run it', 'primary');
+  run.type = 'button';
+  run.addEventListener('click', async () => {
+    run.disabled = true;
+    try {
+      const result = await api('/api/users/agent-sync', { method: 'POST' });
+      toast(result.summary, result.failed?.length ? 'bad' : 'ok');
+      loadUsers();
+      loadAgentSync();
+    } catch (err) {
+      toast(err.message, 'bad');
+    } finally {
+      run.disabled = false;
+    }
+  });
+  actions.append(run);
+  holder.append(actions);
+}
+
+// A list that says nothing rather than disappearing when it is empty: a
+// section that vanishes reads as a section that passed.
+function agentSyncList(holder, title, rows, line, whenEmpty) {
+  if (rows.length === 0 && !whenEmpty) return;
+  holder.append(text('h3', `${title} (${rows.length})`));
+  if (rows.length === 0) {
+    holder.append(text('p', whenEmpty, 'unwritten'));
+    return;
+  }
+  const list = document.createElement('ul');
+  for (const row of rows) list.append(text('li', line(row)));
+  holder.append(list);
 }
 
 async function changeUser(user, patch) {
@@ -3576,20 +3831,76 @@ async function overrideInclusion(clientId, feature) {
 }
 
 
+// The plans are fetched every time this opens rather than read out of
+// state.plans.matrix. The matrix is one group at a time and is empty until
+// somebody has been to the Plans screen, so reading it here drew a picker
+// with nothing in it for anyone who came in through a client.
 async function addClientPlan(clientId) {
   const body = document.createElement('div');
   body.className = 'form';
+
+  let plans = [];
+  try {
+    plans = (await api('/api/plans?scope=current')).plans ?? [];
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  if (!plans.length) {
+    body.append(text('p',
+      'There are no current plans to put them on. Plans are set up on the Plans screen, and an archived plan is deliberately not offered here.',
+      'muted'));
+    openModal('Put a client on a plan', body);
+    return;
+  }
+
   const wrap = document.createElement('label');
   wrap.append(text('span', 'Plan'));
   const select = document.createElement('select');
-  for (const plan of state.plans.matrix?.plans ?? []) {
-    const option = document.createElement('option');
-    option.value = plan.id;
-    option.textContent = plan.name;
-    select.append(option);
+
+  // Grouped, because two plan groups can hold a plan of the same name and
+  // the picker is the one screen where that is invisible.
+  const byGroup = new Map();
+  for (const plan of plans) {
+    const key = plan.planGroupName ?? '';
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(plan);
+  }
+  for (const [groupName, inGroup] of byGroup) {
+    let holder = select;
+    if (groupName) {
+      holder = document.createElement('optgroup');
+      holder.label = groupName;
+    }
+    for (const plan of inGroup) {
+      const option = document.createElement('option');
+      option.value = plan.id;
+      option.textContent = plan.name;
+      holder.append(option);
+    }
+    if (holder !== select) select.append(holder);
   }
   wrap.append(select);
   body.append(wrap);
+
+  const startedWrap = document.createElement('label');
+  startedWrap.append(text('span', 'Started on'));
+  const started = document.createElement('input');
+  started.type = 'date';
+  startedWrap.append(started);
+  body.append(startedWrap);
+  body.append(text('p',
+    'Leave it blank if nobody knows. A guessed start date reads as a fact later.',
+    'muted'));
+
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'Note'));
+  const note = document.createElement('input');
+  note.type = 'text';
+  note.placeholder = 'optional';
+  noteWrap.append(note);
+  body.append(noteWrap);
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -3600,7 +3911,11 @@ async function addClientPlan(clientId) {
     try {
       await api(`/api/plans/clients/${clientId}/plan`, {
         method: 'POST',
-        body: { planId: select.value },
+        body: {
+          planId: select.value,
+          startedOn: started.value || null,
+          note: note.value.trim() || null,
+        },
       });
       closeModal();
       toast('Plan recorded', 'ok');
@@ -5295,8 +5610,12 @@ async function loadAgreements() {
   holder.replaceChildren(text('p', 'Reading Halo...', 'muted'));
 
   let result;
+  let planList;
   try {
-    result = await api('/api/plans/agreements');
+    [result, planList] = await Promise.all([
+      api('/api/plans/agreements'),
+      api('/api/plans?scope=all'),
+    ]);
   } catch (err) {
     holder.replaceChildren();
     const block = document.createElement('div');
@@ -5339,7 +5658,9 @@ async function loadAgreements() {
     'muted'));
   holder.append(note);
 
-  const plans = state.plans.matrix?.plans ?? [];
+  // Every plan, not the one group the matrix happens to be showing. A
+  // mapping to a plan outside that group would otherwise read as Not mapped.
+  const plans = planList.plans ?? [];
 
   for (const option of result.options) {
     const row = document.createElement('div');
@@ -5384,7 +5705,9 @@ async function loadAgreements() {
     for (const plan of plans) {
       const opt = document.createElement('option');
       opt.value = plan.id;
-      opt.textContent = plan.name;
+      const where = [plan.planGroupName, plan.retiredAt ? 'archived' : null]
+        .filter(Boolean).join(', ');
+      opt.textContent = where ? `${plan.name} (${where})` : plan.name;
       if (option.mapping && String(option.mapping.planId) === String(plan.id)) opt.selected = true;
       select.append(opt);
     }
@@ -6575,7 +6898,6 @@ async function renderClientOverview(pane, data) {
     ['Top level', client.topLevelName ?? 'none recorded'],
     ['Customer type', client.customerTypeName ?? 'none recorded'],
     ['Accounts id', client.accountsId ?? 'none recorded', 'mono'],
-    ['ITGlue id', client.itglueId ?? 'not linked', 'mono'],
     ['Last synced', when(client.lastSyncedAt) ?? 'never synced',
       client.lastSyncedAt ? 'when' : 'when muted'],
   ]));

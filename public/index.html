@@ -634,6 +634,7 @@
       <div class="page-head">
         <h1>Users</h1>
         <div class="head-actions">
+          <button class="small" type="button" id="agents-sync-open">Agents in Halo</button>
           <button class="small" type="button" id="teams-manage">Teams</button>
           <button class="small" type="button" id="systems-manage">Systems</button>
         </div>
@@ -659,10 +660,19 @@
           <button class="primary" type="submit">Create</button>
         </form>
       </div>
+      <div class="card" id="agents-card" hidden>
+        <h2>Agents in HaloPSA</h2>
+        <p class="muted">
+          Halo already knows who works here and which team they are on. This
+          reads that and fills in the team on the accounts that exist. It never
+          creates an account: an agent with nobody here is listed, not added.
+        </p>
+        <div id="agents-body"></div>
+      </div>
       <div class="card flush">
         <table>
           <thead>
-            <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last signed in</th><th></th></tr>
+            <tr><th>Name</th><th>Email</th><th>Team</th><th>Role</th><th>Status</th><th>Last signed in</th><th></th></tr>
           </thead>
           <tbody id="user-rows"></tbody>
         </table>

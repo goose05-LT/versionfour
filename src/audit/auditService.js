@@ -22,6 +22,11 @@ export const Actions = {
   USER_DELETED: 'user.deleted',
   AUDIT_READ: 'audit.read',
   USERS_READ: 'user.read',
+  // Who is on which team, and where that answer came from.
+  USER_TEAM_CHANGED: 'user.team.changed',
+  AGENT_SYNC_PREVIEW: 'user.agent.sync.preview',
+  AGENT_SYNC_APPLIED: 'user.agent.sync.applied',
+  HALO_TEAM_MAPPED: 'user.halo.team.mapped',
   // Reads of client data are recorded as well as writes. In a documentation
   // platform the interesting event is somebody opening a client.
   CLIENTS_READ: 'client.list.read',

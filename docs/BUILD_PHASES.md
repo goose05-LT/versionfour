@@ -27,7 +27,7 @@ is built and, separately, what is actually in it.
 |---|---|---|---|
 | 1 | The spine | Done, deployed | Clients and sites real. **Assets still local only** |
 | 2 | The way Lindentech works | Done, deployed | **Plans nearly there. The rest is empty** |
-| 3 | The client page | Built 22/11/2026, not deployed | Nothing written yet |
+| 3 | The client page | Done, deployed 22/11/2026 | Nothing written yet |
 | 4 | Judgement and the client roadmap | Part built | Nothing assessed yet |
 | 5 | Live truth from the systems | Not started | |
 | 6 | Switching ITGlue off | Not started | |
@@ -36,6 +36,11 @@ is built and, separately, what is actually in it.
 mine.** The screens are built. What they need now is Lindentech's actual
 content: the rest of the standards, the processes written down, an onboarding
 template, and the last of the plan detail.
+
+**Stage 3 is live as of 22/11/2026.** Open a client and everything about them
+is down the left: plan, standards, documents, networks, processes, assets,
+sites, onboarding and roadmap. Every section is honestly empty, which is the
+point and also the job.
 
 **Stage 4 is further along than it looks.** The assessment engine is built,
 tested against the Bourkes numbers and deployed. Nobody has run one. The
@@ -118,6 +123,12 @@ it works once, and a client either follows that or is a documented exception.
   standards, processes, process steps and onboarding steps. Clients carry a
   team, an account manager and a TAM, so people can filter to their own
   clients instead of all the noise
+- **People carry a team too**, added 22/11/2026, set by hand or read from the
+  agent record in HaloPSA, and the screen always says which. Halo's team
+  names are mapped to ours by a decision somebody records rather than a guess
+  in a migration. The sync never creates an account. See
+  `docs/USERS_AND_TEAMS.md`, which also holds the three honest options for
+  the Microsoft 365 sync and why that one starts with a decision
 
 ### What this stage still needs, and most of it is content
 
@@ -128,6 +139,7 @@ it works once, and a client either follows that or is a documented exception.
 | Processes | Screens built. **Nothing written yet** |
 | Onboarding | Screens built. **No template yet** |
 | Accountability | Screens built, teams and systems seeded. **Nobody assigned yet** |
+| People | Teams on users built. **Nobody on a team yet**, and the Halo sync is waiting on a permission: the VersionFour application in Halo cannot read agents |
 | Client documentation | **Not built.** Moved to stage 3, where it belongs |
 | Network information | **Not built.** Moved to stage 3 |
 
@@ -292,6 +304,13 @@ copy of it.
 
 Assets already carry `ninjarmm_id`, `auvik_device_id` and `datto_id`, so this
 stage inherits a populated join rather than starting from names.
+
+**The people half of this is already here.** The Halo agent sync built in
+stage 2 is the first thing that reads a person from a vendor, and it set the
+pattern the rest will follow: match on a stable key, never on a name, write
+the source beside the value, and report a disagreement rather than resolving
+it. **The Microsoft 365 user sync belongs in this stage**, and
+`docs/USERS_AND_TEAMS.md` holds the decision it waits on.
 
 **Done when:** a client page shows real devices, and a stale page says it is
 stale rather than looking fresh.

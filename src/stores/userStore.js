@@ -1,19 +1,32 @@
 // users. Administrators pre-create rows here; nothing in the sign in path
 // inserts one.
 
-import { query, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, email, name, role, status, entra_oid,
   password_hash, totp_secret, totp_confirmed_at,
   last_login_at, last_login_method,
+  team_id, team_source, job_title,
+  halo_agent_id, halo_team_name, halo_upn, last_synced_at,
   version, created_at, updated_at, deleted_at
 `;
 
+// team_source is in here, but the routes set it rather than taking it from a
+// browser: an administrator saving a team makes it 'hand', the Halo sync
+// makes it 'halo', and nothing else may claim either.
 const UPDATABLE = [
   'email', 'name', 'role', 'status',
   'password_hash', 'totp_secret', 'totp_confirmed_at', 'entra_oid',
+  'team_id', 'team_source',
 ];
+
+// The team name comes back with every read, so no screen has to go and fetch
+// the list of teams to draw a person.
+const WITH_TEAM = `
+  ${COLUMNS},
+  (SELECT t.name FROM teams t WHERE t.id = users.team_id AND t.deleted_at IS NULL) AS team_name
+`;
 
 function snakeCase(key) {
   return key.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase());
@@ -34,6 +47,18 @@ export function publicUser(user) {
     ssoLinked: Boolean(user.entraOid),
     lastLoginAt: user.lastLoginAt,
     lastLoginMethod: user.lastLoginMethod,
+    teamId: user.teamId ?? null,
+    teamName: user.teamName ?? null,
+    // Who decided this team: an administrator here, or HaloPSA.
+    teamSource: user.teamSource ?? 'hand',
+    jobTitle: user.jobTitle ?? null,
+    haloAgentId: user.haloAgentId ?? null,
+    // What Halo calls their team, in Halo's own words, kept beside ours so a
+    // screen can say where a team came from rather than only what it became.
+    haloTeamName: user.haloTeamName ?? null,
+    // Never synced is not the same as synced a long time ago, and neither of
+    // them is up to date.
+    lastSyncedAt: user.lastSyncedAt ?? null,
     // Goes back with an edit so the server can refuse a stale one.
     version: user.version,
   };
@@ -41,7 +66,7 @@ export function publicUser(user) {
 
 export async function findById(tenantId, id) {
   const { rows } = await query(
-    `SELECT ${COLUMNS} FROM users WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    `SELECT ${WITH_TEAM} FROM users WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
     [tenantId, id],
   );
   return camelKeys(rows[0]) ?? null;
@@ -67,7 +92,7 @@ export async function findByEntraOid(tenantId, oid) {
 
 export async function list(tenantId, { includeSuspended = true } = {}) {
   const { rows } = await query(
-    `SELECT ${COLUMNS} FROM users
+    `SELECT ${WITH_TEAM} FROM users
       WHERE tenant_id = $1 AND deleted_at IS NULL
         AND ($2::boolean OR status = 'active')
       ORDER BY lower(name)`,
@@ -113,7 +138,7 @@ export async function update(tenantId, id, version, patch) {
     `UPDATE users
         SET ${sets.join(', ')}, version = version + 1, updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
-      RETURNING ${COLUMNS}`,
+      RETURNING ${WITH_TEAM}`,
     params,
   );
   if (rows.length === 0) {
@@ -138,6 +163,51 @@ export async function recordLogin(tenantId, id, { method, entraOid = null }) {
     [tenantId, id, method, entraOid],
   );
   return camelKeys(rows[0]) ?? null;
+}
+
+// What the Halo agent sync writes. Deliberately not version checked, like
+// the sign in bookkeeping above: a sync and a person editing at the same
+// moment is not a conflict anybody can resolve by reloading. The version is
+// still bumped, so a browser holding the old copy is told when it next saves.
+//
+// `setsTeam` is a separate instruction from `teamId` on purpose. Recording
+// what Halo says about somebody and changing who they are accountable to are
+// two different acts, and the second one does not happen when an
+// administrator set the team by hand.
+export async function applyAgentMatch(tenantId, match) {
+  const {
+    userId, haloAgentId, haloTeamName = null, haloUpn = null,
+    jobTitle = null, teamId = null, setsTeam = false,
+  } = match;
+
+  return tx(async (client) => {
+    // One agent is one person. If an earlier run left this agent id on
+    // somebody else, that link is wrong now and is cleared rather than
+    // colliding with the unique index.
+    await client.query(
+      `UPDATE users SET halo_agent_id = NULL, updated_at = now()
+        WHERE tenant_id = $1 AND halo_agent_id = $2 AND id <> $3 AND deleted_at IS NULL`,
+      [tenantId, haloAgentId, userId],
+    );
+
+    const { rows } = await client.query(
+      `UPDATE users
+          SET halo_agent_id = $3,
+              halo_team_name = $4,
+              halo_upn = $5,
+              job_title = $6,
+              last_synced_at = now(),
+              team_id = CASE WHEN $7::boolean THEN $8 ELSE team_id END,
+              team_source = CASE WHEN $7::boolean THEN 'halo' ELSE team_source END,
+              version = version + 1,
+              updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+        RETURNING ${WITH_TEAM}`,
+      [tenantId, userId, haloAgentId, haloTeamName, haloUpn, jobTitle, setsTeam, teamId],
+    );
+    if (rows.length === 0) throw new NotFoundError('User not found');
+    return camelKeys(rows[0]);
+  });
 }
 
 // Nothing is hard deleted.
