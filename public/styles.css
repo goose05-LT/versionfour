@@ -1113,3 +1113,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   line-height: 1.25;
   max-width: 100%;
 }
+
+/* A checkbox that sits inline in a toolbar, beside the selects. */
+.toolbar label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+  margin-bottom: 0;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+.toolbar label.inline input { width: auto; margin: 0; }

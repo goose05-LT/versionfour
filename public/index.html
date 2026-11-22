@@ -125,13 +125,18 @@
           <option value="archived">Archived</option>
         </select>
         <select id="client-toplevel"><option value="">Every top level</option></select>
+        <select id="client-team"><option value="">Every team</option></select>
+        <select id="client-manager"><option value="">Every account manager</option></select>
+        <label class="inline" for="client-mine">
+          <input type="checkbox" id="client-mine"> Only mine
+        </label>
         <button class="small" type="button" id="client-apply-filters">Apply</button>
       </div>
       <div class="card flush">
         <table>
           <thead>
             <tr>
-              <th>Name</th><th>Top level</th><th>Sites</th><th>Assets</th><th>Status</th>
+              <th>Name</th><th>Looked after by</th><th>Top level</th><th>Sites</th><th>Assets</th><th>Status</th>
               <th>Last synced</th><th>From</th><th></th>
             </tr>
           </thead>
@@ -589,10 +594,18 @@
 
     <!-- Users -->
     <section id="view-users" hidden>
-      <div class="page-head"><h1>Users</h1></div>
+      <div class="page-head">
+        <h1>Users</h1>
+        <div class="head-actions">
+          <button class="small" type="button" id="teams-manage">Teams</button>
+          <button class="small" type="button" id="systems-manage">Systems</button>
+        </div>
+      </div>
       <p class="lede">
         Administrators create accounts here. Signing in with a Lindentech account
-        proves who somebody is; it does not give them an account.
+        proves who somebody is; it does not give them an account. Teams and systems
+        live here too: they are who does the work and where it happens, and every
+        other screen draws on the same two lists.
       </p>
       <div class="card">
         <h2>Create an account</h2>

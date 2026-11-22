@@ -654,6 +654,72 @@ outstanding, and the split by role.
 
 ---
 
+## Who is accountable, who is responsible, and in which system
+
+Added 22/11/2026, and it cuts across plans, standards, processes and
+onboarding, because the answer is the same shape in all four.
+
+| | |
+|---|---|
+| **Accountable** | Exactly one. A partial unique index, not a convention |
+| **Responsible** | As many as it takes, because work gets shared |
+| **The system** | Where the work actually happens |
+
+Glyn's two examples are the test cases:
+
+- **Monthly managed services report.** The Technical Account Manager is
+  accountable **and** responsible. The same team on both counts is the normal
+  case and the screen says so rather than treating it as a mistake
+- **Quarterly security review.** The TAM is accountable for delivery and the
+  Security team are responsible for doing it
+
+**One accountable is the rule that makes the model worth having.** If two
+people are accountable, nobody is. Setting a new one replaces the old one in
+the same transaction and the screen says whose place it takes before the
+change, not after.
+
+A **team** is the usual answer rather than a person, because people change
+and the work does not. A named person is allowed where one is genuinely
+named.
+
+### Teams
+
+Migration 013 created `onboarding_roles`, and it was already a list of teams
+rather than anything to do with onboarding. Now that plans and standards need
+the same list, an "onboarding" table answering "who owns the security review"
+would be a name nobody could read, so it became `teams`, keeping its ids so
+the onboarding steps still point at the same rows. **Technical Account
+Manager** was added: a TAM is not an account manager, one owns the
+relationship and the other owns the technical outcome.
+
+### Systems
+
+The tools the work happens in: Halo, NinjaRMM, Intune, Entra, Defender,
+Huntress, ECPPro, Unifi, Meraki, SharePoint, Xero. Seeded only with the ones
+named in Lindentech's own documents, and editable because the list changes
+every year.
+
+A link carries **what the system is used for here**, because the same system
+means different things in different places: Huntress is where EDR is
+implemented, and it is also the evidence for the managed EDR standard. With
+no purpose of its own, the system's general one is shown and the screen says
+it is the general one.
+
+### Who looks after a client
+
+A client has a **team**, an **account manager** and a **TAM**. An MSP's teams
+look after different clients, and without this every screen is 65 rows and
+everybody scrolls past the 60 that are not theirs.
+
+- **"Only mine" is resolved from the session**, never from the query string,
+  so one person cannot ask for another's list by editing a url
+- **"Nobody" is a filter in its own right.** The clients nobody has claimed
+  are the ones worth finding
+- **A Halo sync never touches any of it.** Halo does not know about
+  Lindentech's teams
+
+---
+
 ## Open questions
 
 - **The weight scale.** 1 to 5 is in. The seeded weights are a first pass and

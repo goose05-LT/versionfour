@@ -265,6 +265,11 @@ async function loadClients() {
   if (status) params.set('status', status);
   if (topLevel) params.set('topLevelId', topLevel);
   if (status === 'archived') params.set('includeArchived', 'true');
+  if ($('client-team').value) params.set('teamId', $('client-team').value);
+  if ($('client-manager').value) params.set('accountManagerId', $('client-manager').value);
+  // The server resolves "mine" from the session, so this is only a request
+  // to filter, never a claim about who somebody is.
+  if ($('client-mine').checked) params.set('mine', 'true');
 
   let result;
   try {
@@ -293,11 +298,39 @@ async function loadClients() {
     select.value = topLevel;
   }
 
+  // Who looks after whom, driven by what is actually set rather than a
+  // hardcoded list.
+  fillOwnershipFilter($('client-team'), 'Every team', result.ownership?.teams ?? [],
+    result.ownership?.noTeam ?? 0, 'with no team');
+  fillOwnershipFilter($('client-manager'), 'Every account manager',
+    result.ownership?.accountManagers ?? [], result.ownership?.noManager ?? 0, 'with nobody');
+
   const body = $('client-rows');
   body.replaceChildren();
   for (const client of result.clients) {
     const tr = document.createElement('tr');
     tr.append(text('td', client.name));
+
+    // Who looks after them. Unclaimed says so, because an MSP with 65
+    // clients and no owner on 60 of them is worth seeing.
+    const owner = document.createElement('td');
+    if (client.teamName || client.accountManagerName) {
+      if (client.teamName) owner.append(text('span', client.teamName, 'chip'));
+      if (client.accountManagerName) {
+        owner.append(text('div', client.accountManagerName, 'muted'));
+      }
+      if (client.tamName && client.tamName !== client.accountManagerName) {
+        owner.append(text('div', `TAM ${client.tamName}`, 'muted'));
+      }
+    } else {
+      owner.append(text('span', 'nobody', 'muted'));
+    }
+    if (state.user.role === 'admin') {
+      owner.classList.add('clickable');
+      owner.addEventListener('click', () => editClientOwnership(client));
+    }
+    tr.append(owner);
+
     tr.append(text('td', client.topLevelName ?? '', 'muted'));
     // 0 sites and sites never imported are different facts.
     tr.append(text('td', client.siteCount > 0 ? String(client.siteCount) : 'none', client.siteCount > 0 ? 'mono' : 'mono muted'));
@@ -1716,6 +1749,11 @@ $('audit-more').addEventListener('click', () => loadAudit());
 // --- users ------------------------------------------------------------------
 
 async function loadUsers() {
+  if (!state.usersWired) {
+    $('teams-manage').addEventListener('click', manageTeams);
+    $('systems-manage').addEventListener('click', manageSystems);
+    state.usersWired = true;
+  }
   const body = $('user-rows');
   let result;
   try {
@@ -2142,6 +2180,12 @@ async function openStandard(id) {
     linkBox.append(text('p', 'Nothing linked. A standard with no guide is an opinion.', 'muted'));
   }
   body.append(linkBox);
+
+  // Who owns it, who does it, and where the evidence lives.
+  body.append(text('h3', 'Who does it', 'sub'));
+  const raci = document.createElement('div');
+  body.append(raci);
+  queueMicrotask(() => renderAccountability(raci, 'standard', id));
 
   // The consequence before the change, not after it.
   const impactBox = document.createElement('div');
@@ -4158,6 +4202,13 @@ async function openInclusion(featureId) {
     body.append(add);
   }
 
+  // Who owns it, who does it, and where. Drawn after it is in the document
+  // so the block can redraw itself in place.
+  body.append(text('h3', 'Who does it', 'sub'));
+  const raci = document.createElement('div');
+  body.append(raci);
+  queueMicrotask(() => renderAccountability(raci, 'plan_feature', featureId));
+
   // Where the how-to lives.
   body.append(text('h3', 'Linked guidance', 'sub'));
   if (feature.standardTitle) {
@@ -5622,6 +5673,654 @@ async function managePlanGroups() {
   body.append(actions);
 
   openModal('Plan groups', body);
+}
+
+// --- who is accountable, who is responsible, and in which system -----------
+//
+// One block, used on a plan inclusion and on a standard, because the answer
+// is the same shape in both places and two nearly-identical screens is how
+// they drift apart.
+
+state.raci = { teams: null, systems: null };
+
+async function teamOptions() {
+  if (state.raci.teams) return state.raci.teams;
+  try {
+    state.raci.teams = (await api('/api/accountability/teams')).teams;
+  } catch {
+    state.raci.teams = [];
+  }
+  return state.raci.teams;
+}
+
+async function systemOptions() {
+  if (state.raci.systems) return state.raci.systems;
+  try {
+    state.raci.systems = (await api('/api/accountability/systems')).systems;
+  } catch {
+    state.raci.systems = [];
+  }
+  return state.raci.systems;
+}
+
+function whoLabel(entry) {
+  return entry.userName ?? entry.teamName ?? 'somebody who no longer exists';
+}
+
+// Draws into a container and reloads itself after a change, so the caller
+// does not have to know how any of it works.
+// The app has one modal, so a sub-dialog replaces whatever was open. After
+// saving, the subject is reopened rather than left closed with the block
+// redrawing into a node nobody can see.
+function reopenSubject(subjectType, subjectId) {
+  if (subjectType === 'plan_feature') return openInclusion(subjectId);
+  if (subjectType === 'standard') return openStandard(subjectId);
+  return null;
+}
+
+async function renderAccountability(holder, subjectType, subjectId, { onChange } = {}) {
+  holder.replaceChildren();
+  const admin = state.user?.role === 'admin';
+
+  let result;
+  try {
+    result = await api(`/api/accountability/${subjectType}/${subjectId}`);
+  } catch (err) {
+    holder.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const redraw = () => renderAccountability(holder, subjectType, subjectId, { onChange });
+
+  // --- accountable ---------------------------------------------------------
+  const block = document.createElement('div');
+  block.className = `section-block${result.accountable ? '' : ' is-empty'}`;
+
+  const head = document.createElement('div');
+  head.className = 'section-head';
+  head.append(text('b', 'Accountable'));
+  head.append(text('span', 'one, always', 'weight'));
+  if (admin) {
+    const set = text('button', result.accountable ? 'Change' : 'Name somebody');
+    set.type = 'button';
+    set.className = 'small';
+    set.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'accountable', result, onChange));
+    head.append(set);
+  }
+  block.append(head);
+
+  if (result.accountable) {
+    block.append(text('div', whoLabel(result.accountable), 'intro'));
+    if (result.accountable.note) block.append(text('div', result.accountable.note, 'muted'));
+  } else {
+    block.append(text('div',
+      'Nobody is accountable for this. Somebody being responsible is not the same thing.',
+      'unwritten'));
+  }
+  holder.append(block);
+
+  // --- responsible ---------------------------------------------------------
+  const rBlock = document.createElement('div');
+  rBlock.className = `section-block${result.responsible.length ? '' : ' is-empty'}`;
+
+  const rHead = document.createElement('div');
+  rHead.className = 'section-head';
+  rHead.append(text('b', 'Responsible'));
+  rHead.append(text('span', 'as many as it takes', 'weight'));
+  if (admin) {
+    const add = text('button', 'Add');
+    add.type = 'button';
+    add.className = 'small';
+    add.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'responsible', result, onChange));
+    rHead.append(add);
+  }
+  rBlock.append(rHead);
+
+  if (result.responsible.length) {
+    for (const entry of result.responsible) {
+      const row = document.createElement('div');
+      row.className = 'link-row';
+      row.append(text('span', entry.userId ? 'person' : 'team', 'kind'));
+      row.append(text('span', whoLabel(entry)));
+      if (entry.note) row.append(text('span', entry.note, 'muted'));
+      if (admin) {
+        const remove = text('button', 'Remove');
+        remove.type = 'button';
+        remove.className = 'small';
+        remove.addEventListener('click', async () => {
+          try {
+            await api(`/api/accountability/entries/${entry.id}`, { method: 'DELETE' });
+            await redraw();
+            if (onChange) onChange();
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        });
+        row.append(remove);
+      }
+      rBlock.append(row);
+    }
+    if (result.sameTeamBoth) {
+      rBlock.append(text('div',
+        'The same team on both counts, which is the normal case and not a mistake.',
+        'muted'));
+    }
+  } else {
+    rBlock.append(text('div', 'Nobody is doing it yet.', 'unwritten'));
+  }
+  holder.append(rBlock);
+
+  // --- systems -------------------------------------------------------------
+  const sBlock = document.createElement('div');
+  sBlock.className = `section-block${result.systems.length ? '' : ' is-empty'}`;
+  const sHead = document.createElement('div');
+  sHead.className = 'section-head';
+  sHead.append(text('b', 'Where the work happens'));
+  if (admin) {
+    const add = text('button', 'Name a system');
+    add.type = 'button';
+    add.className = 'small';
+    add.addEventListener('click', () => nameSystem(subjectType, subjectId, onChange));
+    sHead.append(add);
+  }
+  sBlock.append(sHead);
+
+  if (result.systems.length) {
+    for (const system of result.systems) {
+      const row = document.createElement('div');
+      row.className = 'link-row';
+      row.append(text('span', system.vendor ?? 'system', 'kind'));
+      const name = document.createElement('span');
+      name.append(text('strong', system.name));
+      if (system.retired) name.append(text('span', 'retired', 'flag'));
+      if (system.purpose) {
+        name.append(text('div', system.purpose,
+          system.purposeIsGeneral ? 'muted' : 'intro'));
+      }
+      row.append(name);
+      if (admin) {
+        const remove = text('button', 'Remove');
+        remove.type = 'button';
+        remove.className = 'small';
+        remove.addEventListener('click', async () => {
+          try {
+            await api(`/api/accountability/system-links/${system.id}`, { method: 'DELETE' });
+            await redraw();
+            if (onChange) onChange();
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        });
+        row.append(remove);
+      }
+      sBlock.append(row);
+    }
+  } else {
+    sBlock.append(text('div',
+      'No system named. Somebody picking this up has to ask where it is done.',
+      'unwritten'));
+  }
+  holder.append(sBlock);
+}
+
+async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
+  const [teams, users] = await Promise.all([
+    teamOptions(),
+    api('/api/users').then((r) => r.users ?? []).catch(() => []),
+  ]);
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  if (kind === 'accountable' && current.accountable) {
+    const note = document.createElement('div');
+    note.className = 'notice warn';
+    note.textContent = `${whoLabel(current.accountable)} is accountable now. Only one can be, so this replaces them.`;
+    body.append(note);
+  }
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'A team, or a named person'));
+  const select = document.createElement('select');
+  const none = text('option', 'Choose');
+  none.value = '';
+  select.append(none);
+
+  const teamGroup = document.createElement('optgroup');
+  teamGroup.label = 'Teams';
+  for (const team of teams) {
+    const option = document.createElement('option');
+    option.value = `team:${team.id}`;
+    option.textContent = team.name;
+    teamGroup.append(option);
+  }
+  select.append(teamGroup);
+
+  const userGroup = document.createElement('optgroup');
+  userGroup.label = 'People';
+  for (const user of users) {
+    const option = document.createElement('option');
+    option.value = `user:${user.id}`;
+    option.textContent = user.name;
+    userGroup.append(option);
+  }
+  select.append(userGroup);
+  wrap.append(select);
+
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'Why them, if it is not obvious'));
+  const note = document.createElement('input');
+  noteWrap.append(note);
+
+  body.append(wrap, noteWrap);
+  body.append(text('p',
+    'A team is usually the better answer. People change and the work does not.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!select.value) return toast('Choose a team or a person', 'bad');
+    const [what, id] = select.value.split(':');
+    try {
+      const result = await api(`/api/accountability/${subjectType}/${subjectId}`, {
+        method: 'POST',
+        body: {
+          kind,
+          teamId: what === 'team' ? id : null,
+          userId: what === 'user' ? id : null,
+          note: note.value.trim() || null,
+        },
+      });
+      closeModal();
+      if (result.change?.replaces) toast(result.change.text, 'warn');
+      else toast('Saved', 'ok');
+      if (onChange) onChange();
+      await reopenSubject(subjectType, subjectId);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(kind === 'accountable' ? 'Who is accountable' : 'Who is responsible', body);
+}
+
+async function nameSystem(subjectType, subjectId, onChange) {
+  const systems = await systemOptions();
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'System'));
+  const select = document.createElement('select');
+  for (const system of systems) {
+    const option = document.createElement('option');
+    option.value = system.id;
+    option.textContent = system.retiredAt ? `${system.name} (retired)` : system.name;
+    select.append(option);
+  }
+  wrap.append(select);
+
+  const purposeWrap = document.createElement('label');
+  purposeWrap.append(text('span', 'What it is used for here'));
+  const purpose = document.createElement('input');
+  purpose.placeholder = 'Where EDR is implemented, where the report comes from';
+  purposeWrap.append(purpose);
+
+  body.append(wrap, purposeWrap);
+  body.append(text('p',
+    'Left blank, the system\'s own purpose is shown and the screen says it is the general one.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Name it');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/accountability/${subjectType}/${subjectId}/systems`, {
+        method: 'POST',
+        body: { systemId: select.value, purpose: purpose.value.trim() || null },
+      });
+      closeModal();
+      if (onChange) onChange();
+      await reopenSubject(subjectType, subjectId);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal('Name a system', body);
+}
+
+// --- who looks after a client ----------------------------------------------
+
+// The options come from what is actually set, so a team nobody uses does not
+// clutter the filter and "nobody" only appears when there is a nobody.
+function fillOwnershipFilter(select, everyLabel, options, unclaimed, unclaimedLabel) {
+  const chosen = select.value;
+  select.replaceChildren();
+
+  const every = text('option', everyLabel);
+  every.value = '';
+  select.append(every);
+
+  for (const option of options) {
+    if (!option.n) continue;
+    const el = document.createElement('option');
+    el.value = option.id;
+    el.textContent = `${option.name} (${option.n})`;
+    select.append(el);
+  }
+
+  if (unclaimed) {
+    const none = text('option', `Nobody, ${unclaimed} ${unclaimedLabel}`);
+    none.value = 'none';
+    select.append(none);
+  }
+
+  select.value = chosen;
+}
+
+async function editClientOwnership(client) {
+  let teams;
+  let users;
+  try {
+    [teams, users] = await Promise.all([
+      teamOptions(),
+      api('/api/users').then((r) => r.users ?? []).catch(() => []),
+    ]);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.className = 'form';
+  body.append(text('p',
+    'Halo does not know about Lindentech\'s teams, so a sync never touches any of this.',
+    'muted'));
+
+  function picker(label, options, selected, { blank }) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const select = document.createElement('select');
+    const none = text('option', blank);
+    none.value = '';
+    select.append(none);
+    for (const option of options) {
+      const el = document.createElement('option');
+      el.value = option.id;
+      el.textContent = option.name;
+      if (selected && String(selected) === String(option.id)) el.selected = true;
+      select.append(el);
+    }
+    wrap.append(select);
+    body.append(wrap);
+    return select;
+  }
+
+  const team = picker('Team', teams, client.teamId, { blank: 'No team' });
+  const manager = picker('Account manager', users, client.accountManagerUserId,
+    { blank: 'Nobody' });
+  const tam = picker('Technical Account Manager', users, client.tamUserId,
+    { blank: 'Nobody' });
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    try {
+      // Every field is sent, including the empty ones, because clearing one
+      // is a decision and has to reach the server as one.
+      await api(`/api/clients/${client.id}/ownership`, {
+        method: 'PATCH',
+        body: {
+          version: client.version,
+          teamId: team.value || null,
+          accountManagerUserId: manager.value || null,
+          tamUserId: tam.value || null,
+        },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      loadClients();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(`Who looks after ${client.name}`, body);
+}
+
+// --- teams and systems ------------------------------------------------------
+//
+// One list of teams and one of systems, used by plans, standards, processes,
+// onboarding and the client list. They live beside Users because that is
+// where the rest of "who is who" already is.
+
+async function manageTeams() {
+  let teams;
+  try {
+    state.raci.teams = null;
+    teams = await teamOptions();
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const admin = state.user?.role === 'admin';
+  const body = document.createElement('div');
+  body.append(text('p',
+    'Who does the work. A team rather than a person, because people change and the work does not.',
+    'muted'));
+
+  for (const team of teams) {
+    const row = document.createElement('div');
+    row.className = 'section-block';
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    head.append(text('b', team.name));
+    head.append(text('span', `${team.clientCount} clients`, 'chip'));
+    head.append(text('span', `named on ${team.responsibilityCount} things`, 'chip'));
+
+    if (admin) {
+      const rename = text('button', 'Rename');
+      rename.type = 'button';
+      rename.className = 'small';
+      rename.addEventListener('click', async () => {
+        const name = window.prompt('Team name', team.name);
+        if (!name || !name.trim()) return;
+        try {
+          await api(`/api/accountability/teams/${team.id}`, {
+            method: 'PATCH', body: { version: team.version, name: name.trim() },
+          });
+          state.raci.teams = null;
+          manageTeams();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+
+      const remove = text('button', 'Delete');
+      remove.type = 'button';
+      remove.className = 'small';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`Delete "${team.name}"?`)) return;
+        try {
+          await api(`/api/accountability/teams/${team.id}`, { method: 'DELETE' });
+          state.raci.teams = null;
+          toast('Team deleted', 'ok');
+          manageTeams();
+        } catch (err) {
+          // A team somebody is still accountable to is not deleted out from
+          // under them, and the message says what is in the way.
+          toast(err.message, 'bad');
+        }
+      });
+
+      head.append(rename, remove);
+    }
+    row.append(head);
+    if (team.description) row.append(text('div', team.description, 'intro'));
+    body.append(row);
+  }
+
+  if (admin) {
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const add = text('button', 'New team');
+    add.type = 'button';
+    add.className = 'primary';
+    add.addEventListener('click', async () => {
+      const name = window.prompt('Name for the team', '');
+      if (!name || !name.trim()) return;
+      try {
+        await api('/api/accountability/teams', { method: 'POST', body: { name: name.trim() } });
+        state.raci.teams = null;
+        manageTeams();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    actions.append(add);
+    body.append(actions);
+  }
+
+  openModal('Teams', body);
+}
+
+async function manageSystems() {
+  let systems;
+  try {
+    state.raci.systems = null;
+    systems = await systemOptions();
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const admin = state.user?.role === 'admin';
+  const body = document.createElement('div');
+  body.append(text('p',
+    'Where the work actually happens. A standard that names its system can be checked by somebody who has never seen it before.',
+    'muted'));
+
+  for (const system of systems) {
+    const row = document.createElement('div');
+    row.className = `section-block${system.retiredAt ? ' is-empty' : ''}`;
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    head.append(text('b', system.name));
+    if (system.vendor) head.append(text('span', system.vendor, 'chip'));
+    head.append(text('span', `named on ${system.linkCount}`, 'chip'));
+    if (system.retiredAt) head.append(text('span', 'retired', 'chip warn'));
+
+    if (admin) {
+      const edit = text('button', 'Edit');
+      edit.type = 'button';
+      edit.className = 'small';
+      edit.addEventListener('click', () => editSystem(system));
+
+      const toggle = text('button', system.retiredAt ? 'Bring it back' : 'Retire');
+      toggle.type = 'button';
+      toggle.className = 'small';
+      toggle.addEventListener('click', async () => {
+        try {
+          await api(`/api/accountability/systems/${system.id}`, {
+            method: 'PATCH', body: { version: system.version, retired: !system.retiredAt },
+          });
+          state.raci.systems = null;
+          manageSystems();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      head.append(edit, toggle);
+    }
+    row.append(head);
+    if (system.purpose) row.append(text('div', system.purpose, 'intro'));
+    body.append(row);
+  }
+
+  if (admin) {
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const add = text('button', 'New system');
+    add.type = 'button';
+    add.className = 'primary';
+    add.addEventListener('click', () => editSystem(null));
+    actions.append(add);
+    body.append(actions);
+  }
+
+  openModal('Systems', body);
+}
+
+async function editSystem(system) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  const fields = {};
+  for (const [key, label, placeholder] of [
+    ['name', 'Name', 'Huntress'],
+    ['vendor', 'Vendor', 'Huntress'],
+    ['purpose', 'What it is for', 'Managed EDR and 24x7 SOC'],
+    ['url', 'Address', 'https://'],
+  ]) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const input = document.createElement('input');
+    input.value = system?.[key] ?? '';
+    input.placeholder = placeholder;
+    wrap.append(input);
+    body.append(wrap);
+    fields[key] = input;
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', system ? 'Save' : 'Add it');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    if (!fields.name.value.trim()) return toast('A system needs a name', 'bad');
+    const payload = {
+      name: fields.name.value.trim(),
+      vendor: fields.vendor.value.trim() || null,
+      purpose: fields.purpose.value.trim() || null,
+      url: fields.url.value.trim() || null,
+    };
+    try {
+      if (system) {
+        await api(`/api/accountability/systems/${system.id}`, {
+          method: 'PATCH', body: { ...payload, version: system.version },
+        });
+      } else {
+        await api('/api/accountability/systems', { method: 'POST', body: payload });
+      }
+      state.raci.systems = null;
+      closeModal();
+      manageSystems();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(system ? `Edit ${system.name}` : 'New system', body);
 }
 
 start();
