@@ -435,7 +435,7 @@ template or an assessment yet.
 Migration 021 applied on boot: teams, systems, who is accountable and who is
 responsible, and a team, account manager and TAM on every client.
 
-The one that needed care was turning  into . It
+The one that needed care was turning `onboarding_roles` into `teams`. It
 keeps the same ids, so the onboarding steps that point at them keep pointing
 at the same rows, and the old table is dropped. Safe because production had
 the same six seeded rows and no onboarding steps at all, which was checked
