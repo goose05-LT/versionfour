@@ -430,6 +430,23 @@ preview-then-apply way; and nobody has written a process, an onboarding
 template or an assessment yet.
 
 
+### Deployed 22/11/2026
+
+Migration 021 applied on boot: teams, systems, who is accountable and who is
+responsible, and a team, account manager and TAM on every client.
+
+The one that needed care was turning  into . It
+keeps the same ids, so the onboarding steps that point at them keep pointing
+at the same rows, and the old table is dropped. Safe because production had
+the same six seeded rows and no onboarding steps at all, which was checked
+rather than assumed.
+
+**Teams and systems arrive populated**, because the migration seeds them.
+Responsibilities and client ownership start empty, so for once there is
+nothing to copy up.
+
+---
+
 ### Deployed again 21/11/2026, afternoon
 
 Migrations 014 to 020 applied on boot. Everything the Plans screen grew
