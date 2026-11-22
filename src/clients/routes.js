@@ -38,14 +38,20 @@ router.get('/', async (req, res, next) => {
       topLevelId: req.query.topLevelId ? Number.parseInt(req.query.topLevelId, 10) : null,
       search: req.query.search || null,
       includeArchived: req.query.includeArchived === 'true',
+      teamId: req.query.teamId || null,
+      accountManagerId: req.query.accountManagerId || null,
+      // Mine is resolved from the session, never from the query, so one
+      // person cannot ask for another's list by editing a url.
+      mine: req.query.mine === 'true' ? req.user.id : null,
     };
-    const [clients, counts, topLevels, siteCounts, siteTotals, assetCounts] = await Promise.all([
+    const [clients, counts, topLevels, siteCounts, siteTotals, assetCounts, ownership] = await Promise.all([
       clientStore.list(tenantId, filters),
       clientStore.counts(tenantId),
       clientStore.topLevelsInUse(tenantId),
       siteStore.countsByClient(tenantId),
       siteStore.counts(tenantId),
       assetStore.countsByClient(tenantId),
+      clientStore.ownershipOptions(tenantId),
     ]);
 
     await req.audit({
@@ -60,7 +66,33 @@ router.get('/', async (req, res, next) => {
       counts,
       topLevels,
       siteCounts: siteTotals,
+      ownership,
     });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Who looks after a client. Kept apart from the Halo import on purpose: Halo
+// does not know about Lindentech's teams, so a sync must never clear this.
+router.patch('/:id/ownership', async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });
+
+    const client = await clientStore.setOwnership(
+      req.user.tenantId, req.params.id, req.body, version,
+    );
+    await req.audit({
+      action: Actions.CLIENT_OWNERSHIP_CHANGED, outcome: 'ok',
+      objectType: 'client', objectId: client.id,
+      detail: {
+        teamId: client.teamId ?? null,
+        accountManagerUserId: client.accountManagerUserId ?? null,
+        tamUserId: client.tamUserId ?? null,
+      },
+    });
+    return res.json({ client });
   } catch (err) {
     return handle(err, res, next);
   }

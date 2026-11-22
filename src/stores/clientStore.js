@@ -8,6 +8,7 @@ const COLUMNS = `
   status, archived_at, archived_by, halo_inactive, stopped, is_vip, is_account,
   itglue_id, xero_id, xero_tenant_id, accounts_id,
   customer_type, customer_type_name,
+  team_id, account_manager_user_id, tam_user_id,
   body, source, last_synced_at,
   version, created_at, updated_at, deleted_at
 `;
@@ -35,11 +36,18 @@ export async function list(tenantId, filters = {}) {
     topLevelId = null,
     search = null,
     includeArchived = false,
+    teamId = null,
+    accountManagerId = null,
+    mine = null,
     limit = 500,
     offset = 0,
   } = filters;
 
-  const where = ['tenant_id = $1', 'deleted_at IS NULL'];
+  // Every column is written with its table. The query joins teams and users,
+  // and both of those have a `status` and a `name` of their own, so an
+  // unqualified column is an ambiguous-column error waiting for whoever adds
+  // the next join.
+  const where = ['c.tenant_id = $1', 'c.deleted_at IS NULL'];
   const params = [tenantId];
   // replaceAll, not replace: a clause that uses the same parameter twice,
   // such as the search below, would otherwise leave a literal $N behind.
@@ -48,23 +56,108 @@ export async function list(tenantId, filters = {}) {
     where.push(clause.replaceAll('$N', '$' + params.length));
   };
 
-  if (status) add('status = $N', status);
-  else if (!includeArchived) where.push(`status <> 'archived'`);
+  if (status) add('c.status = $N', status);
+  else if (!includeArchived) where.push(`c.status <> 'archived'`);
 
-  if (topLevelId !== null) add('top_level_id = $N', topLevelId);
-  if (search) add(`(name ILIKE '%' || $N || '%' OR accounts_id ILIKE '%' || $N || '%')`, search);
+  if (topLevelId !== null) add('c.top_level_id = $N', topLevelId);
+  if (search) add(`(c.name ILIKE '%' || $N || '%' OR c.accounts_id ILIKE '%' || $N || '%')`, search);
+
+  // An MSP's teams look after different clients. Without these the screen is
+  // 65 rows and everybody scrolls past the 60 that are not theirs.
+  //
+  // 'none' is a real filter, not a missing one: the clients nobody has taken
+  // responsibility for are the ones worth finding.
+  if (teamId === 'none') where.push('c.team_id IS NULL');
+  else if (teamId) add('c.team_id = $N', teamId);
+
+  if (accountManagerId === 'none') where.push('c.account_manager_user_id IS NULL');
+  else if (accountManagerId) add('c.account_manager_user_id = $N', accountManagerId);
+
+  // Mine means any of the ways somebody is attached to a client, not only
+  // the one the screen happens to be showing.
+  if (mine) add('(c.account_manager_user_id = $N OR c.tam_user_id = $N)', mine);
 
   params.push(Math.min(Math.max(Number(limit) || 500, 1), 2000));
   params.push(Math.max(Number(offset) || 0, 0));
 
   const { rows } = await query(
-    `SELECT ${COLUMNS} FROM clients
+    `SELECT ${COLUMNS.trim().split(/\s*,\s*/).map((c) => `c.${c}`).join(', ')},
+            t.name AS team_name,
+            am.name AS account_manager_name,
+            tam.name AS tam_name
+       FROM clients c
+       LEFT JOIN teams t ON t.id = c.team_id AND t.deleted_at IS NULL
+       LEFT JOIN users am ON am.id = c.account_manager_user_id
+       LEFT JOIN users tam ON tam.id = c.tam_user_id
       WHERE ${where.join(' AND ')}
-      ORDER BY status, lower(name)
+      ORDER BY c.status, lower(c.name)
       LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   );
   return rows.map(camelKeys);
+}
+
+// Who looks after whom, for the filter bar and for a count of the clients
+// nobody has claimed.
+export async function ownershipOptions(tenantId) {
+  const { rows: teams } = await query(
+    `SELECT t.id, t.name, count(c.id)::integer AS n
+       FROM teams t
+       LEFT JOIN clients c ON c.team_id = t.id AND c.deleted_at IS NULL
+                          AND c.status <> 'archived'
+      WHERE t.tenant_id = $1 AND t.deleted_at IS NULL
+      GROUP BY t.id, t.name, t.position
+      ORDER BY t.position, lower(t.name)`,
+    [tenantId],
+  );
+
+  const { rows: managers } = await query(
+    `SELECT u.id, u.name, count(c.id)::integer AS n
+       FROM users u
+       JOIN clients c ON c.account_manager_user_id = u.id AND c.deleted_at IS NULL
+                     AND c.status <> 'archived'
+      WHERE u.tenant_id = $1 AND u.deleted_at IS NULL
+      GROUP BY u.id, u.name
+      ORDER BY lower(u.name)`,
+    [tenantId],
+  );
+
+  const { rows: unclaimed } = await query(
+    `SELECT count(*) FILTER (WHERE team_id IS NULL)::integer AS no_team,
+            count(*) FILTER (WHERE account_manager_user_id IS NULL)::integer AS no_manager
+       FROM clients
+      WHERE tenant_id = $1 AND deleted_at IS NULL AND status <> 'archived'`,
+    [tenantId],
+  );
+
+  return {
+    teams: teams.map(camelKeys),
+    accountManagers: managers.map(camelKeys),
+    ...camelKeys(unclaimed[0]),
+  };
+}
+
+// Who looks after this client. Separate from the import, which must never
+// overwrite it: Halo does not know about Lindentech's teams.
+export async function setOwnership(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE clients
+        SET team_id = CASE WHEN $4::boolean THEN $5::uuid ELSE team_id END,
+            account_manager_user_id = CASE WHEN $6::boolean THEN $7::uuid ELSE account_manager_user_id END,
+            tam_user_id = CASE WHEN $8::boolean THEN $9::uuid ELSE tam_user_id END,
+            version = version + 1,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${COLUMNS}`,
+    [
+      tenantId, id, version,
+      Object.prototype.hasOwnProperty.call(data, 'teamId'), data.teamId ?? null,
+      Object.prototype.hasOwnProperty.call(data, 'accountManagerUserId'), data.accountManagerUserId ?? null,
+      Object.prototype.hasOwnProperty.call(data, 'tamUserId'), data.tamUserId ?? null,
+    ],
+  );
+  if (!rows[0]) throw new ConflictError('client changed since you loaded it');
+  return camelKeys(rows[0]);
 }
 
 export async function counts(tenantId) {

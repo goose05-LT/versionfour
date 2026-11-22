@@ -26,6 +26,7 @@ import standardRoutes from './standards/routes.js';
 import assessmentRoutes from './standards/assessmentRoutes.js';
 import planRoutes from './plans/routes.js';
 import onboardingRoutes from './onboarding/routes.js';
+import accountabilityRoutes from './accountability/routes.js';
 import * as assetService from './assets/assetService.js';
 import * as scheduler from './sync/scheduler.js';
 import * as tenantStore from './stores/tenantStore.js';
@@ -115,6 +116,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/assessments', assessmentRoutes);
   app.use('/api/plans', planRoutes);
   app.use('/api/onboarding', onboardingRoutes);
+  app.use('/api/accountability', accountabilityRoutes);
 
   app.use(express.static(PUBLIC_DIR, {
     index: 'index.html',

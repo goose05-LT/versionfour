@@ -1,0 +1,290 @@
+// Teams, systems, who is accountable and responsible, and which systems the
+// work happens in. The only place with SQL for any of them.
+//
+// One store rather than four, because the answer is the same shape against a
+// plan inclusion, a standard, a process and an onboarding step.
+
+import { query, tx, camelKeys, NotFoundError, ConflictError } from '../db.js';
+
+const TEAM_COLUMNS = `
+  id, tenant_id, key, name, description, position,
+  version, created_at, updated_at, deleted_at
+`;
+
+const SYSTEM_COLUMNS = `
+  id, tenant_id, key, name, vendor, purpose, url, position, retired_at,
+  version, created_at, updated_at, deleted_at
+`;
+
+const RESPONSIBILITY_COLUMNS = `
+  id, tenant_id, subject_type, subject_id, kind, team_id, user_id, note,
+  created_by, version, created_at, updated_at, deleted_at
+`;
+
+function prefixed(columns, alias) {
+  return columns.trim().split(/\s*,\s*/).map((c) => `${alias}.${c}`).join(', ');
+}
+
+// --- teams ------------------------------------------------------------------
+
+export async function listTeams(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(TEAM_COLUMNS, 't')},
+            (SELECT count(*)::integer FROM clients c
+              WHERE c.team_id = t.id AND c.deleted_at IS NULL) AS client_count,
+            (SELECT count(*)::integer FROM responsibilities r
+              WHERE r.team_id = t.id AND r.deleted_at IS NULL) AS responsibility_count
+       FROM teams t
+      WHERE t.tenant_id = $1 AND t.deleted_at IS NULL
+      ORDER BY t.position, lower(t.name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createTeam(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO teams (tenant_id, key, name, description, position)
+     VALUES ($1, $2, $3, $4,
+             COALESCE($5, (SELECT COALESCE(max(position), 0) + 10
+                             FROM teams WHERE tenant_id = $1 AND deleted_at IS NULL)))
+     RETURNING ${TEAM_COLUMNS}`,
+    [tenantId, data.key, data.name, data.description ?? null, data.position ?? null],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updateTeam(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE teams
+        SET name = COALESCE($4, name),
+            description = COALESCE($5, description),
+            position = COALESCE($6, position),
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${TEAM_COLUMNS}`,
+    [tenantId, id, version, data.name ?? null, data.description ?? null, data.position ?? null],
+  );
+  if (!rows[0]) throw new ConflictError('team changed since you loaded it');
+  return camelKeys(rows[0]);
+}
+
+// A team somebody is still accountable to, or a team clients are filed under,
+// is not deleted out from under them.
+export async function deleteTeam(tenantId, id) {
+  return tx(async (client) => {
+    const { rows: used } = await client.query(
+      `SELECT (SELECT count(*)::integer FROM clients
+                WHERE team_id = $2 AND deleted_at IS NULL) AS clients,
+              (SELECT count(*)::integer FROM responsibilities
+                WHERE team_id = $2 AND deleted_at IS NULL) AS responsibilities`,
+      [tenantId, id],
+    );
+    const { clients, responsibilities } = used[0];
+    if (clients > 0 || responsibilities > 0) {
+      const parts = [];
+      if (clients) parts.push(`${clients} clients`);
+      if (responsibilities) parts.push(`${responsibilities} things they are named on`);
+      const err = new Error(`That team still has ${parts.join(' and ')}.`);
+      err.status = 409;
+      throw err;
+    }
+    const { rows } = await client.query(
+      `UPDATE teams SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('team not found');
+    return { ok: true };
+  });
+}
+
+// --- systems ----------------------------------------------------------------
+
+export async function listSystems(tenantId, { includeRetired = true } = {}) {
+  const { rows } = await query(
+    `SELECT ${prefixed(SYSTEM_COLUMNS, 's')},
+            (SELECT count(*)::integer FROM subject_systems x
+              WHERE x.system_id = s.id AND x.deleted_at IS NULL) AS link_count
+       FROM systems s
+      WHERE s.tenant_id = $1 AND s.deleted_at IS NULL
+        AND ($2::boolean OR s.retired_at IS NULL)
+      ORDER BY s.position, lower(s.name)`,
+    [tenantId, includeRetired],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createSystem(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO systems (tenant_id, key, name, vendor, purpose, url, position)
+     VALUES ($1, $2, $3, $4, $5, $6,
+             COALESCE($7, (SELECT COALESCE(max(position), 0) + 10
+                             FROM systems WHERE tenant_id = $1 AND deleted_at IS NULL)))
+     RETURNING ${SYSTEM_COLUMNS}`,
+    [
+      tenantId, data.key, data.name, data.vendor ?? null,
+      data.purpose ?? null, data.url ?? null, data.position ?? null,
+    ],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updateSystem(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE systems
+        SET name = COALESCE($4, name),
+            vendor = COALESCE($5, vendor),
+            purpose = COALESCE($6, purpose),
+            url = COALESCE($7, url),
+            position = COALESCE($8, position),
+            retired_at = CASE WHEN $9::boolean IS NULL THEN retired_at
+                              WHEN $9::boolean THEN COALESCE(retired_at, now())
+                              ELSE NULL END,
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${SYSTEM_COLUMNS}`,
+    [
+      tenantId, id, version, data.name ?? null, data.vendor ?? null,
+      data.purpose ?? null, data.url ?? null, data.position ?? null,
+      data.retired === undefined ? null : Boolean(data.retired),
+    ],
+  );
+  if (!rows[0]) throw new ConflictError('system changed since you loaded it');
+  return camelKeys(rows[0]);
+}
+
+// --- who is accountable and responsible -------------------------------------
+
+export async function listFor(tenantId, subjectType, subjectId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
+            t.name AS team_name, t.key AS team_key, u.name AS user_name
+       FROM responsibilities r
+       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = r.user_id
+      WHERE r.tenant_id = $1 AND r.subject_type = $2 AND r.subject_id = $3
+        AND r.deleted_at IS NULL`,
+    [tenantId, subjectType, subjectId],
+  );
+  return rows.map(camelKeys);
+}
+
+// Every subject of a type at once, so a list screen does one query rather
+// than one per row.
+export async function listForMany(tenantId, subjectType, subjectIds = []) {
+  if (!subjectIds.length) return new Map();
+  const { rows } = await query(
+    `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
+            t.name AS team_name, t.key AS team_key, u.name AS user_name
+       FROM responsibilities r
+       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = r.user_id
+      WHERE r.tenant_id = $1 AND r.subject_type = $2
+        AND r.subject_id = ANY($3::uuid[]) AND r.deleted_at IS NULL`,
+    [tenantId, subjectType, subjectIds],
+  );
+  const bySubject = new Map();
+  for (const row of rows.map(camelKeys)) {
+    const key = String(row.subjectId);
+    if (!bySubject.has(key)) bySubject.set(key, []);
+    bySubject.get(key).push(row);
+  }
+  return bySubject;
+}
+
+// Setting accountable replaces whoever held it, in one transaction, because
+// there is only ever one. Responsible is added alongside the others.
+export async function set(tenantId, { subjectType, subjectId, kind, teamId, userId, note, createdBy }) {
+  return tx(async (client) => {
+    let replaced = null;
+    if (kind === 'accountable') {
+      const { rows } = await client.query(
+        `UPDATE responsibilities SET deleted_at = now(), updated_at = now()
+          WHERE tenant_id = $1 AND subject_type = $2 AND subject_id = $3
+            AND kind = 'accountable' AND deleted_at IS NULL
+          RETURNING team_id, user_id`,
+        [tenantId, subjectType, subjectId],
+      );
+      replaced = rows[0] ? camelKeys(rows[0]) : null;
+    }
+
+    const { rows } = await client.query(
+      `INSERT INTO responsibilities
+         (tenant_id, subject_type, subject_id, kind, team_id, user_id, note, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING ${RESPONSIBILITY_COLUMNS}`,
+      [tenantId, subjectType, subjectId, kind, teamId ?? null, userId ?? null, note ?? null, createdBy ?? null],
+    );
+    return { entry: camelKeys(rows[0]), replaced };
+  });
+}
+
+export async function remove(tenantId, id) {
+  const { rows } = await query(
+    `UPDATE responsibilities SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+    [tenantId, id],
+  );
+  if (!rows[0]) throw new NotFoundError('that was not there');
+  return { ok: true };
+}
+
+// --- which systems the work happens in --------------------------------------
+
+export async function systemsFor(tenantId, subjectType, subjectId) {
+  const { rows } = await query(
+    `SELECT x.id, x.subject_type, x.subject_id, x.system_id, x.purpose, x.deleted_at,
+            s.name AS system_name, s.vendor, s.url, s.retired_at
+       FROM subject_systems x
+       JOIN systems s ON s.id = x.system_id AND s.deleted_at IS NULL
+      WHERE x.tenant_id = $1 AND x.subject_type = $2 AND x.subject_id = $3
+        AND x.deleted_at IS NULL
+      ORDER BY lower(s.name)`,
+    [tenantId, subjectType, subjectId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function systemsForMany(tenantId, subjectType, subjectIds = []) {
+  if (!subjectIds.length) return new Map();
+  const { rows } = await query(
+    `SELECT x.id, x.subject_id, x.system_id, x.purpose,
+            s.name AS system_name, s.vendor, s.url, s.retired_at
+       FROM subject_systems x
+       JOIN systems s ON s.id = x.system_id AND s.deleted_at IS NULL
+      WHERE x.tenant_id = $1 AND x.subject_type = $2
+        AND x.subject_id = ANY($3::uuid[]) AND x.deleted_at IS NULL
+      ORDER BY lower(s.name)`,
+    [tenantId, subjectType, subjectIds],
+  );
+  const bySubject = new Map();
+  for (const row of rows.map(camelKeys)) {
+    const key = String(row.subjectId);
+    if (!bySubject.has(key)) bySubject.set(key, []);
+    bySubject.get(key).push(row);
+  }
+  return bySubject;
+}
+
+export async function linkSystem(tenantId, { subjectType, subjectId, systemId, purpose, createdBy }) {
+  const { rows } = await query(
+    `INSERT INTO subject_systems (tenant_id, subject_type, subject_id, system_id, purpose, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (subject_type, subject_id, system_id) WHERE deleted_at IS NULL
+     DO UPDATE SET purpose = EXCLUDED.purpose
+     RETURNING id, subject_type, subject_id, system_id, purpose`,
+    [tenantId, subjectType, subjectId, systemId, purpose ?? null, createdBy ?? null],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function unlinkSystem(tenantId, id) {
+  const { rows } = await query(
+    `UPDATE subject_systems SET deleted_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+    [tenantId, id],
+  );
+  if (!rows[0]) throw new NotFoundError('that link was not there');
+  return { ok: true };
+}
