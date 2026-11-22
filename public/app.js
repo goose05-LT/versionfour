@@ -1953,13 +1953,14 @@ async function loadAgentSync() {
   const counts = document.createElement('div');
   counts.className = 'stat-row';
   counts.append(
-    stat(preview.agentCount, 'agents in Halo'),
+    stat(preview.liveAgentCount ?? preview.agentCount, 'agents still here'),
+    stat(preview.leaverCount ?? 0, 'disabled in Halo'),
     stat(preview.matched, 'matched to an account here', preview.matched ? 'ok' : 'warn'),
     stat(preview.willSet.length, 'teams this would set',
       preview.willSet.length ? 'ok' : ''),
     stat(preview.conflicts.length, 'set by hand, left alone',
       preview.conflicts.length ? 'warn' : ''),
-    stat(preview.agentsWithoutUser.length, 'agents with no account here'),
+    stat(preview.agentsWithoutUser.length, 'with no account here'),
   );
   holder.append(counts);
 
@@ -2044,16 +2045,26 @@ async function loadAgentSync() {
     (row) => `${row.name}: ours says ${row.currentTeamName}, Halo says ${row.haloTeamName} which maps to ${row.haloMapsTo}`,
     null);
 
-  agentSyncList(holder, 'Agents with no account here', preview.agentsWithoutUser,
-    (row) => `${row.name ?? 'unnamed'} ${row.email ? `(${row.email})` : 'with no address in Halo'}${row.disabled ? ', disabled in Halo' : ''}`,
+  agentSyncList(holder, 'Agents here with no VersionFour account', preview.agentsWithoutUser,
+    (row) => `${row.name ?? 'unnamed'} ${row.email ? `(${row.email})` : 'with no address in Halo'}${row.haloTeamName ? `, ${row.haloTeamName}` : ''}`,
     null);
+  if (preview.leaversWithoutUser) {
+    holder.append(text('p',
+      `${preview.leaversWithoutUser} agents disabled in Halo have no account here either, which is years of leavers rather than a job. They are not listed.`,
+      'muted'));
+  }
 
   agentSyncList(holder, 'Accounts here that are not a Halo agent', preview.usersWithoutAgent,
     (row) => `${row.name} (${row.email})`,
     null);
 
-  agentSyncList(holder, 'Still has an account here but is disabled in Halo', preview.disabledInHalo,
-    (row) => `${row.name} (${row.email})`,
+  agentSyncList(holder, 'Disabled in Halo but still has an account here',
+    preview.disabledInHalo,
+    (row) => `${row.name} (${row.email}). Their team is not read from a disabled agent.`,
+    null);
+
+  agentSyncList(holder, 'Matched to more than one agent record', preview.duplicates ?? [],
+    (row) => `${row.name} also has agent ${row.haloAgentId}${row.disabled ? ', disabled' : ''}. The live record won.`,
     null);
 
   const actions = document.createElement('div');

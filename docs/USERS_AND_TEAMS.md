@@ -115,20 +115,55 @@ when it cannot.
 
 ---
 
-## The permission this needs, which it does not have yet
+## The permission, and why it is not called what you would expect
 
-**As of 22/11/2026 the VersionFour application in Halo cannot read agents.**
-`GET /Agent` answers, with one row: the "Unassigned" placeholder. The same
-call through a different Lindentech credential returns 37.
+**There is no `read:agents` scope in Halo.** Agents come under **`all:teams`**,
+which is the scope that also carries `/Team`. Looking for an agent tick box
+on the application's permission list is looking for something that is not
+there.
 
-So the credentials are good and the permission is not. The screen says so in
-those words rather than drawing an empty list, because an empty list reads as
-"there is nobody there".
+The VersionFour application's token comes back with:
 
-**What to do:** in Halo, Configuration, Integrations, Halo API, find the
-VersionFour application and give it permission to read agents. Nothing in
-VersionFour changes. The sync starts working the next time somebody opens the
-panel.
+```
+openid email profile offline_access roles
+read:customers read:software read:softwarelicensing read:assets all:teams
+```
+
+With `all:teams` granted, `GET /Agent` returns 89 records. Without it, one:
+the "Unassigned" placeholder. An earlier run of this code saw exactly that,
+which is where the "no permission" message on the screen came from. The
+message stays, because an empty list that reads as "there is nobody there"
+is the failure this product exists to avoid.
+
+Note what is **not** granted and does not need to be: `all`, `admin`,
+`read:tickets`, `read:contracts`, `read:invoices`. VersionFour reads
+customers, assets, software and agents, and nothing else.
+
+### The numbers, read on 22/11/2026
+
+| | |
+|---|---|
+| Agents still here | 36 |
+| Disabled in Halo | 53 |
+| Halo team names in live use | 14 |
+
+Halo keeps more leavers than staff, which is the ordinary state of an
+instance with years of history in it. Two rules fall out of that, and both
+are tested:
+
+- **A disabled agent never sets a live person's team.** A leaver's team is
+  whatever it was the day they went, and letting that decide somebody's
+  accountability turns a stale fact into a current one
+- **Leavers with no account here are counted, not listed.** Fifty three rows
+  of noise sitting on top of the one list that is actually a job
+
+Asking Halo for disabled agents as well turns fourteen live team names into
+twenty four, four of which carry "(Retired)" in the name. Those are kept off
+the mapping screen: a decision that cannot change anything is not a decision
+worth asking for.
+
+Somebody who left and came back has two agent records. The live one wins,
+and the duplicate is said out loud rather than quietly overwriting the link.
 
 ---
 

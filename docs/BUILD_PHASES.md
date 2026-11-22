@@ -139,7 +139,7 @@ it works once, and a client either follows that or is a documented exception.
 | Processes | Screens built. **Nothing written yet** |
 | Onboarding | Screens built. **No template yet** |
 | Accountability | Screens built, teams and systems seeded. **Nobody assigned yet** |
-| People | Teams on users built. **Nobody on a team yet**, and the Halo sync is waiting on a permission: the VersionFour application in Halo cannot read agents |
+| People | Teams on users built, and the Halo sync reads 36 live agents. **Nobody on a team yet**, and the 14 Halo team names are unmapped |
 | Client documentation | **Not built.** Moved to stage 3, where it belongs |
 | Network information | **Not built.** Moved to stage 3 |
 

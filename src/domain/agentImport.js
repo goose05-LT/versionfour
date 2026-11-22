@@ -87,9 +87,15 @@ export function normaliseAgents(rows) {
 // Primary teams only, because the primary is the only one the sync reads. A
 // Halo team that exists but is nobody's primary cannot change anybody's team
 // here, and offering it to be mapped would imply otherwise.
+// Agents who have left are not counted. Halo keeps them with the team they
+// were on, including teams nobody is in any more: asking with disabled
+// agents included turns sixteen live team names into twenty four, four of
+// which are marked Retired in their own name. Offering those to be mapped
+// would be offering a decision that cannot change anything.
 export function haloTeamsInUse(agents) {
   const byKey = new Map();
   for (const agent of agents) {
+    if (agent.disabled) continue;
     if (!agent.haloTeamName) continue;
     const key = agent.haloTeamName.toLowerCase();
     if (!byKey.has(key)) {
@@ -149,17 +155,45 @@ export function planAgentSync(agents, users, mappings, teamNames = new Map()) {
   const noTeamInHalo = [];
   const disabledInHalo = [];
   const agentsWithoutUser = [];
+  const duplicates = [];
   const matchedUserIds = new Set();
+  let leaversWithoutUser = 0;
   let unchanged = 0;
 
-  for (const agent of agents) {
+  // Agents who are still here go first. Halo keeps 53 disabled agents
+  // alongside 37 live ones, and somebody who left and came back has two
+  // records: the live one has to win, not whichever Halo returns first.
+  const inOrder = [...agents].sort((a, b) => Number(a.disabled) - Number(b.disabled));
+
+  for (const agent of inOrder) {
     const user = userForAgent(agent, byEmail);
     if (!user) {
+      // An agent who has left and has no account here is not a job. It is
+      // the ordinary state of a Halo instance with years of history in it,
+      // so it is counted rather than listed.
+      if (agent.disabled) {
+        leaversWithoutUser += 1;
+        continue;
+      }
       agentsWithoutUser.push({
         haloAgentId: agent.haloAgentId,
         name: agent.name,
         email: agent.email,
         haloTeamName: agent.haloTeamName,
+        disabled: agent.disabled,
+      });
+      continue;
+    }
+
+    // A second agent record for somebody already matched. The first one won
+    // because it is the live one, and this is said out loud rather than
+    // quietly overwriting the link.
+    if (matchedUserIds.has(user.id)) {
+      duplicates.push({
+        userId: user.id,
+        name: user.name,
+        email: user.email,
+        haloAgentId: agent.haloAgentId,
         disabled: agent.disabled,
       });
       continue;
@@ -178,8 +212,20 @@ export function planAgentSync(agents, users, mappings, teamNames = new Map()) {
       jobTitle: agent.jobTitle,
     };
 
+    // Somebody disabled in Halo who still has an account here. This is the
+    // most useful line the sync produces, and it is a report rather than an
+    // action because suspending an account is a decision.
+    //
+    // Their team is never read. A leaver's team record is whatever it was on
+    // the day they went, and letting that set a live person's accountability
+    // is how a stale fact becomes a current one.
     if (agent.disabled) {
-      disabledInHalo.push({ userId: user.id, name: user.name, email: user.email });
+      disabledInHalo.push({
+        userId: user.id, name: user.name, email: user.email,
+        haloTeamName: agent.haloTeamName,
+      });
+      changes.push({ ...record, teamId: user.teamId ?? null, setsTeam: false });
+      continue;
     }
 
     if (!agent.haloTeamName) {
@@ -247,7 +293,12 @@ export function planAgentSync(agents, users, mappings, teamNames = new Map()) {
     mappedToNothing,
     noTeamInHalo,
     disabledInHalo,
+    duplicates,
     agentsWithoutUser,
+    // Counted, not listed: years of leavers is the ordinary state of a Halo
+    // instance, and a list of them is noise sitting on top of the one list
+    // that is a job.
+    leaversWithoutUser,
     usersWithoutAgent,
     unchanged,
     matched: matchedUserIds.size,

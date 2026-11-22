@@ -217,6 +217,62 @@ test('somebody who has left Halo but still has an account here is reported', () 
   assert.equal(plan.disabledInHalo[0].name, 'Glyn Wilks');
 });
 
+test('a disabled agent never sets a live person\'s team', () => {
+  // A leaver's team is whatever it was the day they went. Letting that set
+  // somebody's accountability turns a stale fact into a current one.
+  const plan = planAgentSync(
+    [agent({ isdisabled: true, team: 'Triage' })],
+    [user()],
+    [{ haloTeamName: 'Triage', teamId: 'team-sd' }],
+    TEAM_NAMES,
+  );
+  assert.equal(plan.willSet.length, 0);
+  assert.equal(plan.disabledInHalo.length, 1);
+  assert.equal(plan.changes[0].setsTeam, false);
+});
+
+test('leavers with no account here are counted rather than listed', () => {
+  // Halo keeps 53 disabled agents beside 37 live ones. A list of them is
+  // noise sitting on top of the one list that is actually a job.
+  const agents = normaliseAgents([
+    { id: 1, name: 'Still here', email: 'here@x.example', team: 'Triage' },
+    { id: 2, name: 'Long gone', email: 'gone@x.example', team: 'Triage', isdisabled: true },
+    { id: 3, name: 'Also gone', email: 'gone2@x.example', team: 'Triage', isdisabled: true },
+  ]);
+  const plan = planAgentSync(agents, [], [], TEAM_NAMES);
+  assert.equal(plan.agentsWithoutUser.length, 1);
+  assert.equal(plan.agentsWithoutUser[0].name, 'Still here');
+  assert.equal(plan.leaversWithoutUser, 2);
+});
+
+test('a retired team nobody live is on is not offered to be mapped', () => {
+  const agents = normaliseAgents([
+    { id: 1, name: 'Here', email: 'here@x.example', team: 'Triage' },
+    { id: 2, name: 'Gone', email: 'gone@x.example', team: 'Red Team - Level 1 (Retired)', isdisabled: true },
+  ]);
+  assert.deepEqual(haloTeamsInUse(agents).map((t) => t.name), ['Triage']);
+});
+
+test('somebody who left and came back is matched to the live record', () => {
+  const agents = normaliseAgents([
+    { id: 11, name: 'Old record', email: 'glyn@lindentech.com.au', team: 'Triage', isdisabled: true },
+    { id: 12, name: 'Glyn Wilks', email: 'glyn@lindentech.com.au', team: 'Triage' },
+  ]);
+  const plan = planAgentSync(
+    agents,
+    [user()],
+    [{ haloTeamName: 'Triage', teamId: 'team-sd' }],
+    TEAM_NAMES,
+  );
+  assert.equal(plan.matched, 1);
+  assert.equal(plan.willSet.length, 1);
+  assert.equal(plan.willSet[0].haloAgentId, 12);
+  // Said out loud rather than quietly overwriting the link.
+  assert.equal(plan.duplicates.length, 1);
+  assert.equal(plan.duplicates[0].haloAgentId, 11);
+  assert.equal(plan.disabledInHalo.length, 0);
+});
+
 test('an agent already on the right team is unchanged rather than rewritten', () => {
   const plan = planAgentSync(
     [agent({ team: 'Triage' })],

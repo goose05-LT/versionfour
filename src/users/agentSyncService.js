@@ -48,8 +48,14 @@ export async function preview(tenantId) {
   const { agents, teams, mappings, plan } = await readEverything(tenantId);
   const mapped = new Set(mappings.map((m) => m.haloTeamName.toLowerCase()));
 
+  const live = agents.filter((agent) => !agent.disabled);
+
   return {
     agentCount: agents.length,
+    // Still here and long gone are different numbers, and the screen says
+    // both rather than one big one.
+    liveAgentCount: live.length,
+    leaverCount: agents.length - live.length,
     // Every Halo team an agent is actually in, whether or not it is mapped,
     // so the screen is the list of decisions rather than a list of errors.
     haloTeams: haloTeamsInUse(agents).map((row) => {
@@ -73,7 +79,9 @@ export async function preview(tenantId) {
     mappedToNothing: plan.mappedToNothing.length,
     noTeamInHalo: plan.noTeamInHalo.length,
     disabledInHalo: plan.disabledInHalo,
+    duplicates: plan.duplicates,
     agentsWithoutUser: plan.agentsWithoutUser,
+    leaversWithoutUser: plan.leaversWithoutUser,
     usersWithoutAgent: plan.usersWithoutAgent,
     unchanged: plan.unchanged,
     matched: plan.matched,
