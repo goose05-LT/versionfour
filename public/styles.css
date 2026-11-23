@@ -1180,6 +1180,33 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   border-radius: var(--radius-sm);
 }
 
+/* A handful of facts about one thing: label above value, in as many
+   columns as the card has room for. Not a table. A table spreads two
+   columns across whatever width it is given, which put the label 959px
+   from its own value. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px 24px;
+  margin: 0;
+}
+
+.fact { min-width: 0; }
+
+.facts dt {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin-bottom: 2px;
+}
+
+.facts dd {
+  margin: 0;
+  /* A url or a long address wraps rather than pushing the grid wider. */
+  overflow-wrap: anywhere;
+}
+
 .client-head { display: grid; gap: 2px; }
 .client-head h1 { margin: 0; }
 .client-head .link { justify-self: start; padding: 0; font-size: 13px; }
@@ -1262,6 +1289,28 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 .client-pane { display: grid; gap: var(--gap); min-width: 0; }
+
+/* The overview is a handful of short cards. Stacked, each one was a strip
+   of text across a screen and a half of nothing. Side by side where there
+   is room, and `start` so a short card does not stretch to match a tall
+   one next to it. */
+.client-pane.is-overview {
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  align-items: start;
+}
+
+/* What they get, what they have, the detail, where it came from. Detail is
+   the column that grows, because it is the one that will carry a sentence.
+   Left alone, the inclusion name took half the table and everything worth
+   reading was pushed to the right of it. */
+.inclusion-table th:nth-child(1),
+.inclusion-table td:nth-child(1) { width: 26%; }
+.inclusion-table th:nth-child(2),
+.inclusion-table td:nth-child(2) { width: 14%; }
+.inclusion-table th:nth-child(4),
+.inclusion-table td:nth-child(4) { width: 12%; }
+.inclusion-table th:nth-child(5),
+.inclusion-table td:nth-child(5) { width: 1%; white-space: nowrap; }
 
 @media (max-width: 860px) {
   .client-layout { grid-template-columns: minmax(0, 1fr); }

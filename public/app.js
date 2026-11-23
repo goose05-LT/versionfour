@@ -3925,6 +3925,9 @@ async function openClientPlan(clientId, into = undefined) {
   const card = document.createElement('div');
   card.className = 'card flush';
   const table = document.createElement('table');
+  // Detail is the column that grows. Without this the inclusion name took
+  // half the table and everything that mattered was pushed to the right.
+  table.className = 'inclusion-table';
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
   for (const h of ['What they get', 'They have', 'Detail', 'From', '']) hr.append(text('th', h));
@@ -7683,17 +7686,24 @@ function cpCard(title) {
   return el;
 }
 
+// Label above value, in a grid that uses the width it is given.
+//
+// This was a two column table, and in a card 1293px wide the label cell
+// took 959 of them: "Team" on the far left and "nobody" most of a screen
+// away, with nothing in between. A table is for rows that are the same
+// shape as each other. A handful of facts about one thing is not that.
 function cpFacts(rows) {
-  const table = document.createElement('table');
-  const body = document.createElement('tbody');
+  const list = document.createElement('dl');
+  list.className = 'facts';
   for (const [label, value, className] of rows) {
     if (value === undefined) continue;
-    const tr = document.createElement('tr');
-    tr.append(text('th', label), text('td', value, className));
-    body.append(tr);
+    const item = document.createElement('div');
+    item.className = 'fact';
+    item.append(text('dt', label));
+    item.append(text('dd', value, className));
+    list.append(item);
   }
-  table.append(body);
-  return table;
+  return list;
 }
 
 function cpEmpty(title, detail) {
@@ -7794,6 +7804,9 @@ async function showClientSection(key) {
   drawClientNav();
   const pane = $('cp-pane');
   pane.replaceChildren();
+  // The overview is short cards that read better side by side. Every other
+  // section is one thing at a time.
+  pane.classList.toggle('is-overview', key === 'overview');
   const { data } = state.client;
 
   switch (key) {
