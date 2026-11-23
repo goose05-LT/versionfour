@@ -348,6 +348,40 @@ written down before any code.
 
 ---
 
+## Deliberately deferred: the Overview page
+
+**Not started, and not to be started yet.** Raised 23/11/2026.
+
+The first screen anybody sees still says "Phase 1 is in place: sign in and
+the audit log. Clients, documents and the connectors come next", which has
+been wrong for weeks. It carries no useful information at all.
+
+**What it needs:** the things somebody should know before they are asked.
+Numbers, gauges, visuals. Expiring domains, a client snapshot, what is out
+of alignment, what has not been synced, what nobody is accountable for.
+
+**Why it waits.** Deciding what goes on it now would be guessing. A
+dashboard is a claim about what matters, and this product does not yet know:
+no assessment has been run, no documentation has been written, nothing is
+read from Ninja or Unifi, and nobody is on a team. Every one of those
+produces a number that belongs here, and picking the numbers before the data
+exists means building panels for figures nobody will look at and leaving out
+the one somebody actually opens the app for.
+
+The honest test is the same one the rest of this document uses: **Glyn stops
+opening something else to find out what is going on.** That cannot be
+designed from here, it has to be noticed.
+
+**One rule it inherits.** Every figure on it says where it came from and
+when it was last read. A dashboard is exactly where "not synced" quietly
+becomes "zero", and a gauge reading zero because nobody fetched anything is
+the worst version of the thing this product exists to avoid.
+
+Until then the page says what it is rather than pretending. The lede being
+three weeks out of date is its own small example of the problem.
+
+---
+
 ## Deploy history
 
 **19/11/2026.** Foundation, sign in, the audit log, clients, sites and the

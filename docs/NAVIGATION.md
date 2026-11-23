@@ -235,6 +235,8 @@ standard, and nothing else yet.
   not answer it
 - **Where client contacts go**, beyond "a section on the client page". The
   shape of that is stage 5, when Microsoft 365 starts supplying them
-- **Whether Overview earns its place** in the top bar. It is the first thing
-  anybody sees and it currently says phase 1 is in place, which has been
-  wrong for three weeks
+- **What goes on Overview.** It earns its place, but it carries nothing
+  useful: numbers, gauges, expiring domains, a client snapshot, what is out
+  of alignment. Deliberately deferred rather than forgotten, because a
+  dashboard is a claim about what matters and this product does not yet know
+  what that is. See the Overview section in `docs/BUILD_PHASES.md`
