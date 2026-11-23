@@ -228,6 +228,33 @@ router.patch('/systems/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
+// What is pointing at this system, named rather than counted, so somebody
+// can go and move those before deleting it.
+router.get('/systems/:id/usage', async (req, res, next) => {
+  try {
+    return res.json({ usage: await store.systemUsage(req.user.tenantId, req.params.id) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Only when nothing points at it. Anything else is a retirement: a system
+// that was the evidence for a standard is part of why that standard says
+// what it says.
+router.delete('/systems/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const result = await store.deleteSystem(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.SYSTEM_CHANGED, outcome: 'ok',
+      objectType: 'system', objectId: req.params.id,
+      detail: { change: 'deleted', name: result.name },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 // --- who is accountable and responsible, for anything -----------------------
 
 router.get('/:subjectType/:subjectId', async (req, res, next) => {

@@ -342,6 +342,63 @@ export async function updateSystem(tenantId, id, data, version) {
   return camelKeys(rows[0]);
 }
 
+// What is pointing at a system, named rather than counted. A count tells
+// somebody they cannot delete it; this tells them where to go and change it.
+export async function systemUsage(tenantId, systemId) {
+  const { rows } = await query(
+    `SELECT x.id, x.subject_type, x.subject_id, x.purpose,
+            COALESCE(f.name, st.title, pt.name, pts.title, ots.title, c.name)
+              AS subject_name
+       FROM subject_systems x
+       LEFT JOIN plan_features f
+         ON x.subject_type = 'plan_feature' AND f.id = x.subject_id AND f.deleted_at IS NULL
+       LEFT JOIN standards st
+         ON x.subject_type = 'standard' AND st.id = x.subject_id AND st.deleted_at IS NULL
+       LEFT JOIN process_templates pt
+         ON x.subject_type = 'process_template' AND pt.id = x.subject_id AND pt.deleted_at IS NULL
+       LEFT JOIN process_template_steps pts
+         ON x.subject_type = 'process_template_step' AND pts.id = x.subject_id AND pts.deleted_at IS NULL
+       LEFT JOIN onboarding_template_steps ots
+         ON x.subject_type = 'onboarding_template_step' AND ots.id = x.subject_id AND ots.deleted_at IS NULL
+       LEFT JOIN clients c
+         ON x.subject_type = 'client' AND c.id = x.subject_id AND c.deleted_at IS NULL
+      WHERE x.tenant_id = $1 AND x.system_id = $2 AND x.deleted_at IS NULL
+      ORDER BY x.subject_type, lower(COALESCE(f.name, st.title, pt.name, pts.title, ots.title, c.name, ''))`,
+    [tenantId, systemId],
+  );
+  return rows.map(camelKeys);
+}
+
+// Deleting a system is only allowed when nothing points at it. Anything
+// else is a retirement: a system that was the evidence for a standard last
+// year is part of why that standard says what it says, and removing it
+// would leave the standard pointing at nothing with no trace of what it
+// used to point at.
+//
+// Nothing is hard deleted here either. `deleted_at` keeps the row, and the
+// unique index on key is qualified, so the same key can be used again.
+export async function deleteSystem(tenantId, id) {
+  return tx(async (client) => {
+    const { rows: used } = await client.query(
+      `SELECT count(*)::integer AS n FROM subject_systems
+        WHERE tenant_id = $1 AND system_id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    if (used[0].n > 0) {
+      throw new ConflictError(
+        `That system is named on ${used[0].n} thing${used[0].n === 1 ? '' : 's'}. Move those to another system first, or retire it instead.`,
+      );
+    }
+    const { rows } = await client.query(
+      `UPDATE systems SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id, name`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('system not found');
+    return { ok: true, name: rows[0].name };
+  });
+}
+
 // --- who is accountable and responsible -------------------------------------
 
 export async function listFor(tenantId, subjectType, subjectId) {

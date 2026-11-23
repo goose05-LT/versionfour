@@ -150,10 +150,30 @@ a { color: var(--brand-dark); }
 .identity .who { font-weight: 600; }
 .identity .how { color: var(--ink-faint); }
 
+/* The application shell uses the window.
+ *
+ * This was a 1040px column centred in the viewport, which is the right
+ * shape for a documentation site and the wrong one for an application: on
+ * a 1900px screen it left 430px of nothing down each side and pushed the
+ * section navigation into the middle of the page. Every SaaS application
+ * worth copying pins its navigation to an edge and lets tables use the
+ * width, because a table is read across and a paragraph is read down.
+ *
+ * So the shell is full width and the prose is capped instead. Line length
+ * still matters: .lede and the explanatory paragraphs stay at 64 to 80
+ * characters, which is where reading speed stops improving.
+ */
 main {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 24px 16px 64px;
+  max-width: none;
+  margin: 0;
+  padding: 24px 28px 64px;
+}
+
+/* Read down, so capped. Tables and grids are read across, so they are not. */
+main > p,
+.client-pane > p,
+.card > p {
+  max-width: 80ch;
 }
 
 .page-head {
@@ -326,6 +346,10 @@ input[type="checkbox"] {
 
 /* A name and the chip saying whether it is a team, a role or a person. */
 .who-line { display: flex; align-items: center; gap: 8px; }
+
+/* A retired system is kept and shown, because it is part of why a standard
+   says what it says. It is just not the first thing the eye lands on. */
+tr.is-retired td { opacity: 0.6; }
 
 @media (min-width: 900px) {
   .modal.wide .modal-columns {
@@ -1160,11 +1184,21 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .client-head h1 { margin: 0; }
 .client-head .link { justify-self: start; padding: 0; font-size: 13px; }
 
+/* The section navigation sits against the left edge of the content, and
+   the pane takes the rest. A wider rail than 200px, because "Technical
+   Account Manager" and "Clients and sites" were both wrapping. */
 .client-layout {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: var(--gap);
   align-items: start;
+}
+
+/* On a very wide screen the pane stops growing rather than stretching a
+   two-column table across a metre of glass. The nav stays left either way,
+   which is the thing that was wrong. */
+@media (min-width: 1700px) {
+  .client-layout { grid-template-columns: 220px minmax(0, 1440px); }
 }
 
 .client-nav {

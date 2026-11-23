@@ -7228,29 +7228,78 @@ async function renderSystems() {
 
   const admin = state.user?.role === 'admin';
   const body = document.createElement('div');
+  body.append(text('h2', 'Systems'));
   body.append(text('p',
     'Where the work actually happens. A standard that names its system can be checked by somebody who has never seen it before.',
     'muted'));
 
-  for (const system of systems) {
-    const row = document.createElement('div');
-    row.className = `section-block${system.retiredAt ? ' is-empty' : ''}`;
-    const head = document.createElement('div');
-    head.className = 'section-head';
-    head.append(text('b', system.name));
-    if (system.vendor) head.append(text('span', system.vendor, 'chip'));
-    head.append(text('span', `named on ${system.linkCount}`, 'chip'));
-    if (system.retiredAt) head.append(text('span', 'retired', 'chip warn'));
+  if (!systems.length) {
+    body.append(cpEmpty('No systems yet',
+      'Nothing has been typed here, which is not the same as the work happening nowhere.'));
+  }
 
+  // A table rather than a row of chips. A vendor is a column, not a tag:
+  // reading down one column answers "what do we have from Microsoft", and
+  // the chips made every field look like the same kind of thing.
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const heading of ['System', 'Vendor', 'Named on', '']) hr.append(text('th', heading));
+  thead.append(hr);
+  table.append(thead);
+  const tbody = document.createElement('tbody');
+
+  for (const system of systems) {
+    const tr = document.createElement('tr');
+    if (system.retiredAt) tr.className = 'is-retired';
+
+    const nameCell = document.createElement('td');
+    const title = document.createElement('div');
+    title.className = 'who-line';
+    title.append(text('strong', system.name));
+    if (system.retiredAt) title.append(text('span', 'retired', 'chip warn'));
+    nameCell.append(title);
+    // What it is for, and where it is. Both are facts about the system
+    // rather than labels on it.
+    if (system.purpose) nameCell.append(text('div', system.purpose, 'muted'));
+    if (system.url) {
+      const link = document.createElement('a');
+      link.href = system.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = system.url.replace(/^https?:\/\//, '');
+      link.className = 'mono';
+      const wrap = document.createElement('div');
+      wrap.append(link);
+      nameCell.append(wrap);
+    }
+    tr.append(nameCell);
+
+    tr.append(text('td', system.vendor ?? 'none recorded', system.vendor ? '' : 'muted'));
+
+    // The count is the thing that decides whether it can be deleted, so it
+    // opens the list rather than just stating a number.
+    const usedCell = document.createElement('td');
+    if (system.linkCount > 0) {
+      const open = text('button', String(system.linkCount), 'row-open');
+      open.type = 'button';
+      open.addEventListener('click', () => showSystemUsage(system));
+      usedCell.append(open);
+    } else {
+      usedCell.append(text('span', 'nothing', 'muted'));
+    }
+    tr.append(usedCell);
+
+    const actions = document.createElement('td');
     if (admin) {
-      const edit = text('button', 'Edit');
+      const edit = text('button', 'Edit', 'small');
       edit.type = 'button';
-      edit.className = 'small';
       edit.addEventListener('click', () => editSystem(system));
 
-      const toggle = text('button', system.retiredAt ? 'Bring it back' : 'Retire');
+      const toggle = text('button', system.retiredAt ? 'Bring it back' : 'Retire', 'small');
       toggle.type = 'button';
-      toggle.className = 'small';
       toggle.addEventListener('click', async () => {
         try {
           await api(`/api/accountability/systems/${system.id}`, {
@@ -7262,25 +7311,106 @@ async function renderSystems() {
           toast(err.message, 'bad');
         }
       });
-      head.append(edit, toggle);
+      actions.append(edit, toggle);
+
+      // Delete is only offered when nothing points at it. Where something
+      // does, the way out is to move those first, which is what the count
+      // opens. A system that was the evidence for a standard is part of
+      // why that standard says what it says.
+      if (system.linkCount === 0) {
+        const remove = text('button', 'Delete', 'small');
+        remove.type = 'button';
+        remove.addEventListener('click', async () => {
+          if (!window.confirm(`Delete "${system.name}"? Nothing points at it.`)) return;
+          try {
+            await api(`/api/accountability/systems/${system.id}`, { method: 'DELETE' });
+            state.raci.systems = null;
+            toast('System deleted', 'ok');
+            renderSystems();
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        });
+        actions.append(remove);
+      }
     }
-    row.append(head);
-    if (system.purpose) row.append(text('div', system.purpose, 'intro'));
-    body.append(row);
+    tr.append(actions);
+    tbody.append(tr);
   }
 
+  table.append(tbody);
+  card.append(table);
+  if (systems.length) body.append(card);
+
   if (admin) {
-    const actions = document.createElement('div');
-    actions.className = 'modal-actions';
-    const add = text('button', 'New system');
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    const add = text('button', 'New system', 'primary');
     add.type = 'button';
-    add.className = 'primary';
     add.addEventListener('click', () => editSystem(null));
-    actions.append(add);
-    body.append(actions);
+    bar.append(add);
+    body.append(bar);
   }
 
   holder.replaceChildren(body);
+}
+
+// What is pointing at a system, named rather than counted, so somebody can
+// go and move those before deleting it.
+async function showSystemUsage(system) {
+  const body = document.createElement('div');
+  body.append(text('p', 'Reading...', 'muted'));
+  openModal(system.name, body);
+
+  let usage;
+  try {
+    usage = (await api(`/api/accountability/systems/${system.id}/usage`)).usage;
+  } catch (err) {
+    return toast(err.message, 'bad');
+  }
+
+  body.replaceChildren();
+  body.append(text('p',
+    `${usage.length} thing${usage.length === 1 ? ' names' : 's name'} this system. It cannot be deleted until none do, because removing it would leave each of these pointing at nothing with no trace of what it used to point at. Retiring it keeps the record and stops it being offered again.`,
+    'muted'));
+
+  const WHAT = {
+    plan_feature: 'plan inclusion',
+    standard: 'standard',
+    process_template: 'process',
+    process_template_step: 'process step',
+    onboarding_template_step: 'onboarding step',
+    client: 'client',
+  };
+
+  for (const row of usage) {
+    const line = document.createElement('div');
+    line.className = 'link-row';
+    line.append(text('span', WHAT[row.subjectType] ?? row.subjectType, 'kind'));
+    // A subject that has since been deleted still holds the link, and
+    // saying so beats a blank row.
+    line.append(text('span', row.subjectName ?? 'something that no longer exists'));
+    if (row.purpose) line.append(text('span', row.purpose, 'muted'));
+
+    const open = openSubjectButton(row.subjectType, row.subjectId);
+    if (open) line.append(open);
+    body.append(line);
+  }
+}
+
+// Not every subject type has a screen that opens one directly. Where there
+// is one, offer it; where there is not, say nothing rather than offering a
+// button that does nothing.
+function openSubjectButton(subjectType, subjectId) {
+  const go = {
+    plan_feature: () => { closeModal(); showView('plans'); openInclusion(subjectId); },
+    standard: () => { closeModal(); showView('standards'); openStandard(subjectId); },
+  }[subjectType];
+  if (!go) return null;
+  const button = text('button', 'Open it', 'small');
+  button.type = 'button';
+  button.addEventListener('click', go);
+  return button;
 }
 
 async function editSystem(system) {

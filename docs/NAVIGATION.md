@@ -166,6 +166,55 @@ showing one of six is the same lie as a stale page that looks fresh.
 
 ---
 
+## Width, and why the shell is not a centred column
+
+Changed 23/11/2026. `main` was `max-width: 1040px; margin: 0 auto`, which on
+a 1900px screen left **430px of nothing down each side** and pushed the
+section navigation into the middle of the page.
+
+That is the right shape for a documentation site and the wrong one for an
+application. The rules worth following:
+
+- **An application shell uses the window.** Every SaaS product worth copying
+  pins its navigation to an edge: Linear, Stripe, GitHub, Notion. A centred
+  column is for something you read, and this is something you work in
+- **Line length still matters, for prose only.** Paragraphs are capped at 64
+  to 80 characters, which is where reading speed stops improving. A table is
+  read across rather than down, so it is not capped
+- **Navigation goes against an edge and stays there.** A nav that moves when
+  the window resizes is a nav people hunt for
+- **A ceiling, not a cap.** The content pane stops growing past 1440px on a
+  very wide screen, so a three column table does not stretch across a metre
+  of glass. The nav stays left either way, which was the thing that was wrong
+
+So: full bleed shell, 28px gutters, a 220px nav rail hard left, prose capped,
+tables free, pane ceiling at 1440.
+
+---
+
+## Systems: delete or retire
+
+**Delete is offered only when nothing points at the system.** Where
+something does, the count in the list is a button that names what: the
+standards, plan inclusions, processes and onboarding steps holding it, each
+with a way to open it and change it.
+
+The reason is not referential integrity, which a soft delete would satisfy
+anyway. It is that **a system that was the evidence for a standard is part
+of why that standard says what it says.** Removing it leaves the standard
+pointing at nothing with no trace of what it used to point at, which is the
+failure this product exists to avoid.
+
+Retiring keeps the record and stops it being offered again. That is the
+right answer for a system Lindentech has stopped using. Delete is for
+something that was never a system: a licence SKU typed into the wrong list.
+
+The list is a table, with vendor as a column and the URL under the name. It
+was a row of chips, which made the vendor, the count and the status all look
+like the same kind of thing, and none of them look like a setting.
+
+---
+
 ## Dialog width
 
 One modal, two widths. A question gets 520px. A dialog that is really a
