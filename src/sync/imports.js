@@ -1,0 +1,99 @@
+// What VersionFour reads from the systems that already know, one entry per
+// import rather than one import with a schedule bolted to it.
+//
+// Until now there was a single schedule called "the sync", and it meant the
+// client import. Assets were a button somebody had to remember to press and
+// agents were a button that did not exist yet. Three different things read
+// on three different rhythms: clients change weekly, assets change daily,
+// and the staff list changes when somebody joins.
+//
+// So an import is a row here with its own schedule, its own run history and
+// its own connector. Adding the Ninja one later is a row and a runner.
+
+import * as clientImportService from '../clients/clientImportService.js';
+import * as assetService from '../assets/assetService.js';
+import * as agentSyncService from '../users/agentSyncService.js';
+
+// The integrations an import can belong to. The name is what the screen
+// calls it; the connector is what has to be configured for it to run.
+export const INTEGRATIONS = [
+  {
+    key: 'halo',
+    name: 'HaloPSA',
+    connector: { kind: 'psa', provider: 'halo' },
+    purpose: 'The system of record for who the clients are, what they are on, and who works here.',
+  },
+  {
+    key: 'ninja',
+    name: 'NinjaRMM',
+    connector: { kind: 'rmm', provider: 'ninja' },
+    purpose: 'Devices, their patch state and what is actually installed on them.',
+  },
+  {
+    key: 'unifi',
+    name: 'Unifi',
+    connector: { kind: 'network', provider: 'unifi' },
+    purpose: 'Networks, wifi and the security settings a controller can report.',
+  },
+];
+
+export const IMPORTS = [
+  {
+    key: 'clients',
+    integration: 'halo',
+    name: 'Clients and sites',
+    // `kind` is the value in sync_runs, and `scheduleKey` is the settings
+    // row. Both keep the names they have had since migration 006, because
+    // renaming them would orphan every run already recorded and the
+    // schedule somebody set in production.
+    kind: 'client_import',
+    scheduleKey: 'client_import_schedule',
+    reads: 'Every client Halo has ever billed, filtered down to the ones VersionFour manages, and the sites underneath them.',
+    // The client import writes and finishes its own run row, because the
+    // preview and apply path has done that since before there was a
+    // scheduler. The others are wrapped.
+    ownsRunRow: true,
+    run: (tenantId, { auditor, runRow }) => clientImportService.apply(auditor, tenantId, { runRow }),
+  },
+  {
+    key: 'assets',
+    integration: 'halo',
+    name: 'Assets',
+    kind: 'asset_import',
+    scheduleKey: 'asset_import_schedule',
+    reads: 'Every asset against a managed client, mapped onto Lindentech\'s own asset types. An asset whose type nobody has mapped still comes in.',
+    ownsRunRow: false,
+    run: async (tenantId, { auditor }) => {
+      const result = await assetService.apply(auditor, tenantId);
+      return {
+        created: result.applied?.created ?? 0,
+        updated: result.applied?.updated ?? 0,
+        missing: result.applied?.notTouched?.missing ?? 0,
+      };
+    },
+  },
+  {
+    key: 'agents',
+    integration: 'halo',
+    name: 'Agents',
+    kind: 'agent_import',
+    scheduleKey: 'agent_import_schedule',
+    reads: 'Lindentech\'s own staff, matched to the accounts that already exist here. It never creates an account.',
+    // Writes and finishes its own run row, the same way the client import
+    // does, because it records a partial failure that the generic wrapper
+    // could not describe.
+    ownsRunRow: true,
+    run: async (tenantId, { auditor, runRow }) => agentSyncService.apply(tenantId, { auditor, runRow }),
+  },
+];
+
+export const IMPORTS_BY_KEY = new Map(IMPORTS.map((row) => [row.key, row]));
+export const IMPORTS_BY_KIND = new Map(IMPORTS.map((row) => [row.kind, row]));
+
+export function importsFor(integrationKey) {
+  return IMPORTS.filter((row) => row.integration === integrationKey);
+}
+
+export function connectorFor(importRow) {
+  return INTEGRATIONS.find((i) => i.key === importRow.integration)?.connector ?? null;
+}

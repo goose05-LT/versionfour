@@ -76,7 +76,10 @@ they came first and why they were allowed to take their time.
   rule was still honoured: a real run was applied and looked at first. The
   database enforces once per day rather than the code, a missed window runs
   late rather than skipping, every run writes a row including the failures,
-  and **it is off in production until somebody turns it on**
+  and **it is off in production until somebody turns it on**. Split on
+  23/11/2026 into one schedule per import: clients, assets and agents each
+  have their own, their own run history and their own connector check,
+  because they change on different rhythms. The new ones default to off
 
 **The one gap: 7,939 assets are sitting in a local database and not in
 production.** The import has to be run against production from the Import

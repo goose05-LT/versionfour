@@ -54,14 +54,52 @@ and the first thing to drift is always the wording of an empty state.
 screen. They are lists that other screens depend on, not dialogs, and a list
 behind a button that looks like a tag is a list nobody finds.
 
+### Import is a side nav of its own
+
+```
+Import
+  HaloPSA
+    Clients and sites   every client Halo has billed, filtered, plus their sites
+    Assets              assets against a managed client, through the type map
+    Agents              Lindentech's own staff, matched to existing accounts
+  NinjaRMM              nothing reads from it yet
+  Unifi                 nothing reads from it yet
+```
+
+**Each import has its own schedule.** There used to be one, called "the
+sync", and it meant the client import: assets were a button somebody had to
+remember to press and agents were a button that did not exist. Clients
+change weekly, assets daily, and the staff list changes when somebody joins.
+One schedule could not say that.
+
+Each also has its own run history, keyed on its own `sync_runs.kind`, and
+its own connector check. One import being switched off, or its connector not
+being configured, has nothing to do with the others.
+
+**An integration with nothing under it is still listed**, saying so. The
+connector seam exists before the import does, and "we have not built that"
+and "that does not exist" are different facts.
+
+The client import keeps `client_import` and `client_import_schedule` as its
+names. Renaming either would orphan every run already recorded and the
+schedule somebody set in production.
+
+**New schedules default to off.** The client one defaults to on in
+production, because it has since before the others existed and a setting
+that must be remembered in production is a setting that will be forgotten.
+Turning on a nightly job that writes to every client's records is a decision
+somebody takes, not one they inherit from a deploy.
+
 ### Where the mappings live
 
-The Halo team map is under People, and the asset type map and the agreement
-map are under Import. That is not quite consistent and it is deliberate: a
-mapping belongs with the screen that is useless without it rather than with
-the credential that happens to fetch it. Configuring the Halo connection and
-deciding that "Service Desk | Level 2" means "Service Desk" here are
-different jobs done by different people on different days.
+**With the import that is useless without them.** The asset type map is on
+the Assets import, the Halo team map is on the Agents import. Both used to
+be somewhere else: the type map was on the Assets screen, which is now just
+what Lindentech has, and the team map was on People.
+
+Configuring the Halo credential and deciding that "Service Desk | Level 2"
+means "Service Desk" here are different jobs, done by different people, on
+different days. The credential is Integrations. The decision is Import.
 
 ---
 

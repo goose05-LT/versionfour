@@ -10,6 +10,7 @@ import * as syncRunStore from '../stores/syncRunStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { record, Actions } from '../audit/auditService.js';
 import { apply } from '../clients/clientImportService.js';
+import { IMPORTS, connectorFor } from './imports.js';
 import {
   DEFAULT_SCHEDULE,
   describeNext,
@@ -17,6 +18,8 @@ import {
   shouldAttempt,
 } from '../domain/syncSchedule.js';
 
+// Kept so anything still importing them keeps working. The client import is
+// one of several now, and the list is in imports.js.
 export const KIND = 'client_import';
 export const SCHEDULE_KEY = 'client_import_schedule';
 
@@ -27,24 +30,36 @@ const TICK_MS = 60_000;
 let timer = null;
 let ticking = false;
 
-export async function getSchedule(tenantId) {
-  const row = await settingsStore.get(tenantId, SCHEDULE_KEY);
+// An import nobody has configured has no schedule rather than a default
+// one that silently runs. The client import is the exception, and only
+// because it has had one since before the others existed: its off switch
+// defaults to on in production, because a setting that has to be remembered
+// in production is a setting that will be forgotten.
+//
+// For the newer imports the default is off. Turning on a nightly job that
+// writes to every client's records is a decision somebody takes, not one
+// they inherit from a deploy.
+function defaultFor(scheduleKey) {
   return {
-    schedule: normaliseSchedule(row?.value ?? {
-      ...DEFAULT_SCHEDULE,
-      // The off switch defaults to on in production and off locally. A
-      // setting that must be remembered in production is a setting that
-      // will be forgotten.
-      enabled: config.syncEnabled,
-    }),
+    ...DEFAULT_SCHEDULE,
+    enabled: scheduleKey === SCHEDULE_KEY ? config.syncEnabled : false,
+  };
+}
+
+export async function getSchedule(tenantId, scheduleKey = SCHEDULE_KEY) {
+  const row = await settingsStore.get(tenantId, scheduleKey);
+  return {
+    schedule: normaliseSchedule(row?.value ?? defaultFor(scheduleKey)),
     version: row?.version ?? null,
+    // Absent is not empty: never configured and configured-to-the-default
+    // are different facts, and the screen shows which.
     isDefault: !row,
   };
 }
 
-export async function saveSchedule(tenantId, schedule, { version = null } = {}) {
+export async function saveSchedule(tenantId, schedule, { version = null, scheduleKey = SCHEDULE_KEY } = {}) {
   const cleaned = normaliseSchedule(schedule);
-  const row = await settingsStore.put(tenantId, SCHEDULE_KEY, cleaned, { version });
+  const row = await settingsStore.put(tenantId, scheduleKey, cleaned, { version });
   return { schedule: cleaned, version: row.version, isDefault: false };
 }
 
@@ -97,9 +112,38 @@ export async function runImport(tenantId, { runRow = null, auditor, log = consol
   }
 }
 
-export async function tick(tenantId, { now = Date.now(), log = console } = {}) {
-  const { schedule } = await getSchedule(tenantId);
+// One import, scheduled or pressed. The run row is finished here unless the
+// import writes its own, which the client and agent ones do because they
+// record a shape the generic wrapper could not describe. A failure is
+// recorded against the row and the audit log rather than thrown at a tick
+// that would then die.
+export async function runOne(tenantId, importRow, { runRow, auditor, log = console }) {
+  try {
+    const detail = await importRow.run(tenantId, { auditor, runRow });
+    if (!importRow.ownsRunRow) {
+      await syncRunStore.finish(runRow.id, { outcome: 'ok', detail: detail ?? {} });
+    }
+    log.info(`[sync] ${importRow.key} ok`);
+    return { ok: true, detail };
+  } catch (err) {
+    if (!importRow.ownsRunRow) {
+      await syncRunStore.finish(runRow.id, { outcome: 'error', error: err.message });
+    }
+    await record({
+      tenantId,
+      action: Actions.SYNC_FAILED,
+      outcome: 'error',
+      actorLabel: 'scheduler',
+      objectType: 'sync_run',
+      objectId: runRow.id,
+      detail: { reason: err.message, trigger: 'schedule', import: importRow.key },
+    }).catch(() => {});
+    log.error(`[sync] ${importRow.key} FAILED: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+}
 
+export async function tick(tenantId, { now = Date.now(), log = console } = {}) {
   // A row stuck in "running" means a process died partway. Left alone it
   // holds that day's claim forever and the sync stops without a sound.
   const stale = await syncRunStore.releaseStale(tenantId);
@@ -108,29 +152,50 @@ export async function tick(tenantId, { now = Date.now(), log = console } = {}) {
     if (row.runDate) await syncRunStore.releaseAbandonedDate(tenantId, row.kind, row.runDate);
   }
 
-  const decision = shouldAttempt(now, schedule);
-  if (!decision.attempt) return { ran: false, reason: decision.reason };
+  // Each import decides for itself. One of them being switched off, or its
+  // connector not being configured, has nothing to do with the others.
+  const outcomes = [];
+  for (const importRow of IMPORTS) {
+    const { schedule } = await getSchedule(tenantId, importRow.scheduleKey);
+    const decision = shouldAttempt(now, schedule);
+    if (!decision.attempt) {
+      outcomes.push({ key: importRow.key, ran: false, reason: decision.reason });
+      continue;
+    }
 
-  // Nothing to sync against, and failing once an hour forever is noise
-  // rather than information.
-  const connector = await connectorStore.findForUse(tenantId, 'psa', 'halo');
-  if (!connector || !connector.enabled) {
-    return { ran: false, reason: 'Halo is not connected' };
+    // Nothing to sync against, and failing once an hour forever is noise
+    // rather than information.
+    const needs = connectorFor(importRow);
+    const connector = needs
+      ? await connectorStore.findForUse(tenantId, needs.kind, needs.provider)
+      : null;
+    if (!connector || !connector.enabled) {
+      outcomes.push({ key: importRow.key, ran: false, reason: `${needs?.provider ?? 'the connector'} is not connected` });
+      continue;
+    }
+
+    const runRow = await syncRunStore.claimScheduledRun(tenantId, importRow.kind, decision.runDate);
+    if (!runRow) {
+      // Another instance holds today. Correct, not an error.
+      outcomes.push({ key: importRow.key, ran: false, reason: 'today is already claimed' });
+      continue;
+    }
+
+    log.info(`[sync] claimed ${importRow.key} for ${decision.runDate}: ${decision.reason}`);
+    const result = await runOne(tenantId, importRow, {
+      runRow, auditor: schedulerAuditor(runRow.id), log,
+    });
+    outcomes.push({ key: importRow.key, ran: true, ...result });
   }
 
-  const runRow = await syncRunStore.claimScheduledRun(tenantId, KIND, decision.runDate);
-  if (!runRow) {
-    // Another instance holds today. Correct, not an error.
-    return { ran: false, reason: 'today is already claimed' };
-  }
-
-  log.info(`[sync] claimed ${decision.runDate}: ${decision.reason}`);
-  const result = await runImport(tenantId, {
-    runRow,
-    auditor: schedulerAuditor(runRow.id),
-    log,
-  });
-  return { ran: true, ...result };
+  const ran = outcomes.filter((o) => o.ran);
+  // The shape the single-import version returned, so anything reading it
+  // still reads the same thing, with the per-import detail beside it.
+  return {
+    ran: ran.length > 0,
+    reason: ran.length ? undefined : outcomes.map((o) => `${o.key}: ${o.reason}`).join('; '),
+    imports: outcomes,
+  };
 }
 
 export function start(tenantId, { log = console } = {}) {

@@ -216,7 +216,7 @@ function showView(name, { load = true } = {}) {
   if (name === 'standards') loadStandards();
   if (name === 'plans') loadPlans();
   if (name === 'onboarding') loadOnboarding();
-  if (name === 'import') { loadSync(); loadImportFilter(); }
+  if (name === 'import') loadSync();
   if (name === 'connectors') loadConnectors();
 }
 
@@ -1480,9 +1480,27 @@ $('accept-suggestions').addEventListener('click', async (event) => {
 $('asset-preview').addEventListener('click', () => runAssetImport(false));
 $('asset-apply').addEventListener('click', () => runAssetImport(true));
 
-// --- schedule and run history -----------------------------------------------
+// --- the import module ------------------------------------------------------
+//
+// One screen per import rather than one screen called "the sync" that meant
+// the client import. The integrations are down the left, the imports under
+// them, and each one carries its own schedule, its own run history and the
+// configuration it needs. Clients change weekly, assets daily, staff when
+// somebody joins, and one schedule could not say that.
+
+state.import = { key: 'clients', adopted: false, versions: {} };
+
+// The asset type map lives with the asset import rather than on the Assets
+// screen. Moved rather than rebuilt, so it keeps its markup and its wiring.
+function adoptImportConfig() {
+  if (state.import.adopted) return;
+  const assets = $('import-config-assets');
+  assets.append($('asset-map-card'), $('map-table-card'));
+  state.import.adopted = true;
+}
 
 async function loadSync() {
+  adoptImportConfig();
   let result;
   try {
     result = await api('/api/sync');
@@ -1490,104 +1508,335 @@ async function loadSync() {
     toast(err.message, 'bad');
     return;
   }
-  state.scheduleVersion = result.version;
+  state.import.integrations = result.integrations;
+  drawImportNav();
+  return showImport(state.import.key);
+}
 
-  const chip = $('schedule-state');
-  if (!result.schedule.enabled) {
-    chip.textContent = 'off';
-    chip.className = 'chip warn';
-  } else {
-    chip.textContent = result.isDefault ? 'on, never saved' : 'on';
-    chip.className = 'chip ok';
-  }
-  $('schedule-next').textContent = result.nextRun;
-  $('schedule-enabled').checked = result.schedule.enabled;
-  $('schedule-tz').textContent = `Times are ${result.schedule.timezone}.`;
-
-  const hours = $('schedule-hour');
-  if (hours.options.length === 0) {
-    for (let h = 0; h < 24; h += 1) {
-      const option = document.createElement('option');
-      option.value = String(h);
-      option.textContent = `${String(h).padStart(2, '0')}:00`;
-      hours.append(option);
+function drawImportNav() {
+  const nav = $('import-nav');
+  nav.replaceChildren();
+  for (const integration of state.import.integrations ?? []) {
+    const head = text('div', integration.name, 'nav-group');
+    nav.append(head);
+    // An integration the connector seam knows about but nothing reads from
+    // yet. Listed rather than left out, because "we have not built that"
+    // and "that does not exist" are different facts.
+    if (!integration.imports.length) {
+      nav.append(text('div', 'nothing reads from it yet', 'nav-note'));
+      continue;
+    }
+    for (const row of integration.imports) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-current', String(row.key === state.import.key));
+      button.append(text('span', row.name));
+      // An integration nobody has given credentials to cannot import
+      // anything, and saying so beats a screen that looks ready.
+      if (!integration.connected) button.append(text('span', 'not connected', 'n'));
+      button.addEventListener('click', () => showImport(row.key));
+      nav.append(button);
     }
   }
-  hours.value = String(result.schedule.hour);
+}
 
-  $('sync-run-now').disabled = result.running;
-  $('sync-run-now').textContent = result.running ? 'A sync is running' : 'Run now';
+async function showImport(key) {
+  state.import.key = key;
+  drawImportNav();
 
-  const body = $('sync-runs');
-  body.replaceChildren();
-  for (const run of result.runs) {
+  for (const which of ['clients', 'assets', 'agents']) {
+    $(`import-config-${which}`).hidden = which !== key;
+  }
+
+  const head = $('import-head');
+  head.replaceChildren(text('p', 'Reading...', 'muted'));
+  $('import-schedule').replaceChildren();
+  $('import-runs').replaceChildren();
+
+  let detail;
+  try {
+    detail = await api(`/api/sync/imports/${key}`);
+  } catch (err) {
+    head.replaceChildren();
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', err.message));
+    head.append(block);
+    return;
+  }
+
+  state.import.versions[key] = detail.version;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.append(text('h2', detail.name));
+  card.append(text('p', detail.reads, 'muted'));
+  if (!detail.connected) {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.textContent = 'The connector this reads from is not set up, so nothing can run. Integrations is the screen next door.';
+    card.append(warn);
+  }
+  head.replaceChildren(card);
+
+  drawImportSchedule(detail);
+  drawImportRuns(detail);
+
+  // The configuration each import needs is filled by the screen that owns
+  // it, so there is one of each rather than two that nearly agree.
+  if (key === 'clients') loadImportFilter();
+  if (key === 'assets') loadAssets();
+  if (key === 'agents') loadAgentMap();
+}
+
+function drawImportSchedule(detail) {
+  const holder = $('import-schedule');
+  const card = document.createElement('div');
+  card.className = 'card';
+
+  const h = document.createElement('h2');
+  h.append(text('span', 'Schedule '));
+  // Off, on but never saved, and on are three different facts.
+  const chip = detail.schedule.enabled
+    ? text('span', detail.isDefault ? 'on, never saved' : 'on', 'chip ok')
+    : text('span', detail.isDefault ? 'off, never set up' : 'off', 'chip warn');
+  h.append(chip);
+  card.append(h);
+  card.append(text('p', detail.nextRun, 'muted hint'));
+
+  const enabledWrap = document.createElement('label');
+  enabledWrap.className = 'inline';
+  const enabled = document.createElement('input');
+  enabled.type = 'checkbox';
+  enabled.checked = detail.schedule.enabled;
+  enabledWrap.append(enabled, text('span', ` Run ${detail.name.toLowerCase()} automatically, once a day`));
+  card.append(enabledWrap);
+
+  const hourLabel = document.createElement('label');
+  hourLabel.append(text('span', 'Hour, local time'));
+  const hours = document.createElement('select');
+  for (let h24 = 0; h24 < 24; h24 += 1) {
+    const option = document.createElement('option');
+    option.value = String(h24);
+    option.textContent = `${String(h24).padStart(2, '0')}:00`;
+    if (h24 === detail.schedule.hour) option.selected = true;
+    hours.append(option);
+  }
+  hourLabel.append(hours);
+  card.append(hourLabel);
+  card.append(text('p', `Times are ${detail.schedule.timezone}.`, 'muted hint'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+
+  const save = text('button', 'Save schedule', 'small');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      const saved = await api(`/api/sync/imports/${detail.key}/schedule`, {
+        method: 'PUT',
+        body: {
+          schedule: { enabled: enabled.checked, hour: Number.parseInt(hours.value, 10) },
+          version: state.import.versions[detail.key],
+        },
+      });
+      state.import.versions[detail.key] = saved.version;
+      toast('Schedule saved');
+      showImport(detail.key);
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+
+  const run = text('button', detail.running ? 'It is running' : 'Run now', 'small');
+  run.type = 'button';
+  run.disabled = detail.running || !detail.connected;
+  run.addEventListener('click', async () => {
+    run.disabled = true;
+    run.textContent = 'Running...';
+    try {
+      const result = await api(`/api/sync/imports/${detail.key}/run`, { method: 'POST' });
+      toast(result.ok ? `${detail.name} done` : `Run failed: ${result.error}`, result.ok ? 'ok' : 'bad');
+    } catch (err) {
+      toast(err.payload?.error ?? err.message, 'bad');
+    } finally {
+      showImport(detail.key);
+      if (detail.key === 'clients') loadClients();
+    }
+  });
+
+  bar.append(save, run);
+  card.append(bar);
+  holder.replaceChildren(card);
+}
+
+// What a run did, in that run's own words. A failed run says why, because
+// that row is the only witness at 3am.
+function describeRun(run) {
+  if (run.error) return run.error;
+  if (run.outcome === 'running') return 'in progress';
+  const d = run.detail ?? {};
+  if (run.kind === 'client_import') {
+    return `${d.clientsCreated ?? 0} clients created, ${d.clientsUpdated ?? 0} updated, ${d.sitesCreated ?? 0} sites created`;
+  }
+  if (run.kind === 'asset_import') {
+    return `${d.created ?? 0} created, ${d.updated ?? 0} updated, ${d.missing ?? 0} no longer in Halo`;
+  }
+  if (run.kind === 'agent_import') {
+    return `${d.agentsMatched ?? 0} matched, ${d.teamsSet ?? 0} teams set, ${d.leftAlone ?? 0} left alone`;
+  }
+  const bits = Object.entries(d).map(([k, v]) => `${k} ${v}`);
+  return bits.length ? bits.join(', ') : 'nothing recorded';
+}
+
+function drawImportRuns(detail) {
+  const holder = $('import-runs');
+  const card = document.createElement('div');
+  card.className = 'card flush';
+
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const heading of ['Run', 'Started', 'Outcome', 'What it did']) hr.append(text('th', heading));
+  thead.append(hr);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const run of detail.runs) {
     const tr = document.createElement('tr');
     tr.append(text('td', run.trigger === 'schedule' ? `scheduled ${run.runDate}` : 'manual'));
     tr.append(text('td', when(run.startedAt) ?? '', 'when'));
 
     const outcome = document.createElement('td');
-    const kind = run.outcome === 'ok' ? 'ok' : (run.outcome === 'running' ? '' : 'bad');
-    outcome.append(text('span', run.outcome, `chip ${kind}`.trim()));
+    const tone = run.outcome === 'ok' ? 'ok' : (run.outcome === 'running' ? '' : 'bad');
+    outcome.append(text('span', run.outcome, `chip ${tone}`.trim()));
     tr.append(outcome);
 
-    // A failed run says why. That row is the only witness at 3am.
-    const d = run.detail ?? {};
-    const summary = run.error
-      ? run.error
-      : (run.outcome === 'running'
-        ? 'in progress'
-        : `${d.clientsCreated ?? 0} clients created, ${d.clientsUpdated ?? 0} updated, ${d.sitesCreated ?? 0} sites created`);
-    tr.append(text('td', summary, run.error ? 'mono' : 'mono muted'));
-    body.append(tr);
+    tr.append(text('td', describeRun(run), run.error ? 'mono' : 'mono muted'));
+    tbody.append(tr);
   }
+  table.append(tbody);
+  card.append(table);
 
-  const empty = $('sync-runs-empty');
-  if (result.runs.length === 0) {
-    emptyState(empty, 'Nothing has run yet',
-      'Every run is recorded here, including the ones that fail.');
-  } else {
-    empty.hidden = true;
+  if (detail.runs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    emptyState(empty, 'This has never run',
+      'Which is not the same as it having run and found nothing. Every run is recorded here, including the ones that fail.');
+    card.append(empty);
   }
+  holder.replaceChildren(card);
 }
 
-$('schedule-save').addEventListener('click', async () => {
-  try {
-    const saved = await api('/api/sync/schedule', {
-      method: 'PUT',
-      body: {
-        schedule: {
-          enabled: $('schedule-enabled').checked,
-          hour: Number.parseInt($('schedule-hour').value, 10),
-        },
-        version: state.scheduleVersion,
-      },
-    });
-    state.scheduleVersion = saved.version;
-    toast('Schedule saved');
-    loadSync();
-  } catch (err) {
-    toast(err.message, 'bad');
-  }
-});
+// The Halo team map, shown with the agent import because it is the decision
+// that import is useless without.
+async function loadAgentMap() {
+  const holder = $('import-config-agents');
+  holder.replaceChildren(text('p', 'Reading Halo...', 'muted'));
 
-$('sync-run-now').addEventListener('click', async (event) => {
-  const button = event.target;
-  button.disabled = true;
-  button.textContent = 'Running...';
+  let preview;
   try {
-    const result = await api('/api/sync/run', { method: 'POST' });
-    toast(result.ok
-      ? `${result.detail.clientsCreated} clients created, ${result.detail.sitesCreated} sites created`
-      : `Run failed: ${result.error}`, result.ok ? '' : 'bad');
+    preview = await api('/api/users/agent-sync');
   } catch (err) {
-    toast(err.payload?.error ?? err.message, 'bad');
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Run now';
-    loadSync();
-    loadClients();
+    holder.replaceChildren();
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', err.message));
+    holder.append(block);
+    return;
   }
-});
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.append(text('h2', 'What Halo calls a team, and what we call it'));
+  card.append(text('p',
+    'Halo routes tickets, our teams say who is accountable, and they are not the same list. Nothing is mapped until somebody decides it, and an unmapped team changes nobody.',
+    'muted'));
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(preview.liveAgentCount ?? preview.agentCount, 'agents still here'),
+    stat(preview.matched, 'matched to an account here', preview.matched ? 'ok' : 'warn'),
+    stat(preview.willSet.length, 'teams this would set', preview.willSet.length ? 'ok' : ''),
+    stat(preview.haloTeams.filter((t) => !t.decided).length, 'teams undecided',
+      preview.haloTeams.some((t) => !t.decided) ? 'warn' : ''),
+  );
+  card.append(counts);
+
+  for (const row of preview.haloTeams) {
+    const line = document.createElement('div');
+    line.className = 'map-row';
+
+    const left = document.createElement('div');
+    left.append(text('strong', row.name));
+    left.append(text('div',
+      `${row.agents} agent${row.agents === 1 ? '' : 's'}${row.sample.length ? `: ${row.sample.join(', ')}` : ''}`,
+      'muted'));
+    if (!row.decided) left.append(text('div', 'Nobody has decided this one', 'unwritten'));
+    else if (!row.teamId) left.append(text('div', 'Deliberately mapped to nothing', 'muted'));
+    line.append(left);
+
+    const select = document.createElement('select');
+    const none = text('option', 'Maps to nothing');
+    none.value = '';
+    select.append(none);
+    for (const team of preview.teams) {
+      const option = document.createElement('option');
+      option.value = team.id;
+      option.textContent = team.name;
+      if (row.teamId === team.id) option.selected = true;
+      select.append(option);
+    }
+    line.append(select);
+
+    const right = document.createElement('div');
+    right.className = 'head-actions';
+    const save = text('button', 'Save', 'small');
+    save.type = 'button';
+    save.addEventListener('click', async () => {
+      try {
+        await api('/api/users/halo-teams', {
+          method: 'PUT',
+          body: { haloTeamName: row.name, teamId: select.value || null },
+        });
+        toast('Mapping saved', 'ok');
+        loadAgentMap();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    right.append(save);
+    if (row.mappingId) {
+      const clear = text('button', 'Undecide', 'small');
+      clear.type = 'button';
+      clear.addEventListener('click', async () => {
+        try {
+          await api(`/api/users/halo-teams/${row.mappingId}`, { method: 'DELETE' });
+          loadAgentMap();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      right.append(clear);
+    }
+    line.append(right);
+    card.append(line);
+  }
+
+  if (!preview.teams.length) {
+    card.append(text('p',
+      'There are no teams to map onto yet. Admin, Teams is where they are typed.',
+      'unwritten'));
+  }
+  if (!preview.haloTeams.length) {
+    card.append(text('p',
+      'No agent still at Lindentech has a team on their Halo record.',
+      'unwritten'));
+  }
+
+  holder.replaceChildren(card);
+}
 
 // --- connectors -------------------------------------------------------------
 
@@ -6635,7 +6884,7 @@ function showAdminSection(key) {
   if (key === 'roles') renderRoles();
   if (key === 'systems') renderSystems();
   if (key === 'integrations') loadConnectors();
-  if (key === 'import') { loadSync(); loadImportFilter(); }
+  if (key === 'import') loadSync();
   if (key === 'audit') loadAudit({ reset: true });
 }
 

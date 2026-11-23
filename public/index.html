@@ -412,9 +412,9 @@
         <span id="asset-counts"></span>
       </div>
       <p class="lede">
-        Halo's asset types are mapped onto Lindentech's own. An asset whose
-        type nobody has mapped still comes in, and shows up here until
-        somebody decides what it is.
+        What Lindentech has, by its own asset types rather than Halo's. The
+        type map and the import itself are under Admin, Import, with the
+        other things read from Halo.
       </p>
 
       <div class="card" id="asset-map-card" hidden>
@@ -449,38 +449,33 @@
     <!-- Import -->
     <section id="view-import" hidden>
       <div class="page-head">
-        <h1>Import clients from Halo</h1>
-        <span class="chip" id="import-filter-state"></span>
+        <h1>Import</h1>
       </div>
       <p class="lede">
-        Halo holds every client Lindentech has ever billed. The filter is what
-        makes this list usable. Nothing is written until you press Apply.
+        What VersionFour reads from the systems that already know, and how
+        often. Each one has its own schedule, because clients, assets and
+        staff change on different rhythms. Nothing is written until a run
+        happens, and every run is recorded.
       </p>
 
-      <div class="card">
-        <h2>Schedule <span class="chip" id="schedule-state"></span></h2>
-        <p class="muted hint" id="schedule-next">Loading.</p>
-        <label class="inline">
-          <input type="checkbox" id="schedule-enabled">
-          Run the import automatically, once a day
-        </label>
-        <label for="schedule-hour">Hour, local time</label>
-        <select id="schedule-hour"></select>
-        <p class="muted hint" id="schedule-tz"></p>
-        <div class="toolbar">
-          <button class="small" type="button" id="schedule-save">Save schedule</button>
-          <button class="small" type="button" id="sync-run-now">Run now</button>
-        </div>
-      </div>
+      <div class="client-layout">
+        <nav class="client-nav" id="import-nav" aria-label="Imports"></nav>
+        <div class="client-pane" id="import-pane">
+          <div id="import-head"></div>
+          <div id="import-schedule"></div>
+          <div id="import-runs"></div>
 
-      <div class="card flush" id="sync-runs-card">
-        <table>
-          <thead>
-            <tr><th>Run</th><th>Started</th><th>Outcome</th><th>What it did</th></tr>
-          </thead>
-          <tbody id="sync-runs"></tbody>
-        </table>
-        <div id="sync-runs-empty" class="empty" hidden></div>
+          <!-- The configuration each import needs, shown with that import.
+               The asset type map is moved in here by app.js at startup. -->
+          <div id="import-config-assets" hidden></div>
+          <div id="import-config-agents" hidden></div>
+          <div id="import-config-clients" hidden>
+      <div class="card">
+        <h2>Which clients come in <span class="chip" id="import-filter-state"></span></h2>
+        <p class="muted hint">
+          Halo holds every client Lindentech has ever billed. The filter is
+          what makes that list usable.
+        </p>
       </div>
 
       <div class="card">
@@ -576,6 +571,9 @@
             <thead><tr><th>Reason</th><th>How many</th></tr></thead>
             <tbody id="preview-excluded"></tbody>
           </table>
+        </div>
+      </div>
+          </div>
         </div>
       </div>
     </section>

@@ -91,8 +91,11 @@ export async function preview(tenantId) {
 
 // The apply path works the plan out again here rather than taking the one
 // the browser was shown. Never trust a computed value from the client.
-export async function apply(tenantId, { actorUserId = null, auditor = null } = {}) {
-  const run = await syncRunStore.startManualRun(tenantId, SYNC_KIND, actorUserId);
+// `runRow` is passed by the scheduler, which has already claimed the day.
+// Without one this is somebody pressing the button, and the run is recorded
+// the same way either way so the two cannot drift apart.
+export async function apply(tenantId, { actorUserId = null, auditor = null, runRow = null } = {}) {
+  const run = runRow ?? await syncRunStore.startManualRun(tenantId, SYNC_KIND, actorUserId);
 
   try {
     const { plan } = await readEverything(tenantId);
