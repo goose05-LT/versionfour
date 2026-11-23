@@ -4,9 +4,17 @@ What to build, in what order, and how you know a thing is finished.
 
 ## How to read this
 
-**Six stages**, each a block of work that is worth something on its own. The
-old phase numbers are kept inside them, because they are what the commit
-messages and the deploy notes refer to and renaming history helps nobody.
+**Nine modules, in the order Lindentech will fill them in.** One at a time,
+finished, before the next starts. This replaced six stages on 23/11/2026,
+which had replaced twelve phases on 22/11/2026. The old numbers are not
+carried forward this time: they were a build order, and this is a working
+order, so pretending they are the same list would be the confusing thing.
+Commit messages before 23/11/2026 refer to the old numbering and the deploy
+history below still uses it.
+
+**Finished means finished.** A module is not done because its screens
+exist. It is done when Lindentech is using it for real work and has
+stopped using whatever it replaced.
 
 **A stage is done when the thing works end to end in production and somebody
 has looked at it.** Not when the code exists. Runway's nightly sync exposed a
@@ -21,326 +29,350 @@ is built and, separately, what is actually in it.
 
 ---
 
-## Where we are today, 22/11/2026
+## Where we are today, 23/11/2026
 
-| Stage | | Code | Content |
+Reordered on 23/11/2026 around how Lindentech wants to work: **one module
+at a time, finished, before the next one starts.** The exception is a thing
+in another module that has to exist for the current one to be finishable,
+and those are named in each stage rather than discovered halfway through.
+
+| | Module | Code | Content |
 |---|---|---|---|
-| 1 | The spine | Done, deployed | Clients and sites real. **Assets still local only** |
-| 2 | The way Lindentech works | Done, deployed | **Plans nearly there. The rest is empty** |
-| 3 | The client page | Done, deployed 22/11/2026 | Nothing written yet |
-| 4 | Judgement and the client roadmap | Part built | Nothing assessed yet |
-| 5 | Live truth from the systems | Not started | |
-| 6 | Switching ITGlue off | Not started | |
+| | **Underneath everything** | Done, deployed | Clients and sites real |
+| 1 | **The client area** | Built, being worked on now | Nothing written yet |
+| 2 | Processes | Screens built | **Nothing written** |
+| 3 | Documentation | Screens built | **Nothing written** |
+| 4 | Standards | Screens built | **31 of 109 written** |
+| 5 | Onboarding | Screens built | **No template yet** |
+| 6 | Assessments | Engine built, never run | Nothing assessed |
+| 7 | Client offboarding | Not started | |
+| 8 | The integrations | Halo only | |
+| 9 | MCP, reporting and Claude | Not started | |
 
-**You are in stage 2, and the work left in it is mostly yours rather than
-mine.** The screens are built. What they need now is Lindentech's actual
-content: the rest of the standards, the processes written down, an onboarding
-template, and the last of the plan detail.
+**The pattern in that table is the point.** Almost every module's screens
+are built and almost every module is empty. That is not a backlog of code,
+it is a backlog of decisions and writing, and the order below is the order
+Lindentech will fill them in rather than the order they were built.
 
-**Stage 3 is live as of 22/11/2026.** Open a client and everything about them
-is down the left: plan, standards, documents, networks, processes, assets,
-sites, onboarding and roadmap. Every section is honestly empty, which is the
-point and also the job.
+### What is in the database, locally, 23/11/2026
 
-**Stage 4 is further along than it looks.** The assessment engine is built,
-tested against the Bourkes numbers and deployed. Nobody has run one. The
-recommendations and roadmap part of it is new and is not built.
-
----
-
-## Stage 1: The spine
-
-**Done. In production.** Phases 0, 1, 2, 3 and 8.
-
-Everything else in this document hangs off these four tables, which is why
-they came first and why they were allowed to take their time.
-
-- **Phase 0, foundation.** Express, `pg`, `config.js`, `db.js`, `migrate.js`,
-  `secretbox.js`. Migrations run on boot, before `app.listen()`, and refuse
-  to start if an applied file changed on disk
-- **Phase 1, sign in and the audit log.** Entra OIDC with a certificate
-  client assertion, server side sessions, administrator pre-created users and
-  no just-in-time provisioning, TOTP on the password break-glass path. **The
-  audit log records reads as well as writes**, and it went in here rather
-  than at the end on purpose: adding it later means walking every read path
-  and hoping none were missed, and it means the first months of real use have
-  no trail
-- **Phase 2, clients and sites.** 65 clients and 193 sites live, imported
-  from Halo through the connector seam and checked by a person. The import
-  filter is a pure domain module with its own tests, and nothing applies
-  before a preview screen has shown what would change
-- **Phase 3, assets and the type map.** VersionFour owns its own asset types
-  and every connector maps into them. No silent auto-mapping: a person
-  confirms every type, and an unmapped type still imports and says so
-- **Phase 8, scheduled sync.** Built early because it was asked for. Its own
-  rule was still honoured: a real run was applied and looked at first. The
-  database enforces once per day rather than the code, a missed window runs
-  late rather than skipping, every run writes a row including the failures,
-  and **it is off in production until somebody turns it on**. Split on
-  23/11/2026 into one schedule per import: clients, assets and agents each
-  have their own, their own run history and their own connector check,
-  because they change on different rhythms. The new ones default to off
-
-**The one gap: 7,939 assets are sitting in a local database and not in
-production.** The import has to be run against production from the Import
-screen, the same preview-then-apply way it was run locally. Deferred by Glyn
-on 21/11/2026, not forgotten.
-
----
-
-## Stage 2: The way Lindentech works
-
-**Built and deployed. Being filled in. This is where we are.**
-
-Phases 4 and 5. Six features that are really one idea: Lindentech decides how
-it works once, and a client either follows that or is a documented exception.
-
-### What is built
-
-- **Processes and checklists**, with inheritance. A client that follows the
-  standard exactly stores nothing, so an edit to a standard step reaches
-  everybody who inherits it and leaves alone anybody who already decided
-  otherwise. Every difference carries a reason and an author. A removed step
-  still shows, struck through, because deliberately not doing something is
-  worth seeing. A checklist run snapshots its steps when it starts
-- **The fourteen technology domains**, seeded, with their boundaries written
-  into each description. They are how documentation gets filed, not only how
-  standards get grouped, which is why they went in before any document did
-- **The standards library.** A standard carries the **why** in our words, the
-  **how to assess** naming the system the evidence lives in, a **link** to a
-  KB article or a process, and a **weight**. Client level exceptions use the
-  same inheritance as processes
-- **Plans and the matrix.** Inclusions down the side, plans across the top.
-  Ticks, crosses, optional, add-on, pay as you go and quoted project. Plan
-  groups so current and legacy plans keep their own grids, the staircase sort
-  so the ticks line up, client level overrides, CSV import, and the Halo
-  agreement type and subtype mapping that applies a plan automatically.
-  **A blank cell is undecided, and undecided is never a cross**
-- **Client onboarding.** A template, a run that snapshots its steps, pending,
-  done, skipped and blocked with a reason required for the last two, and a
-  completion report whose useful part is what was deliberately not done and
-  why. **Complete means every required step is settled, not every box ticked**
-- **Teams, systems, accountable and responsible.** Exactly one accountable,
-  enforced by the database rather than by the code, many responsible, and the
-  system the work is actually done in named against it. On plan inclusions,
-  standards, processes, process steps and onboarding steps. Clients carry a
-  team, an account manager and a TAM, so people can filter to their own
-  clients instead of all the noise
-- **Teams and roles are different lists**, separated 23/11/2026. A team is a
-  group of people, a role is a job somebody holds, and Technical Account
-  Manager was never a team. Anything accountable can now be a team, a role
-  or a person, and the screen says which. Both lists started empty because
-  nothing referenced the seven seeded rows, so a guess would have been
-  indistinguishable later from a decision. See `docs/NAVIGATION.md`
-- **People carry a team too**, added 22/11/2026, set by hand or read from the
-  agent record in HaloPSA, and the screen always says which. Halo's team
-  names are mapped to ours by a decision somebody records rather than a guess
-  in a migration. The sync never creates an account. See
-  `docs/USERS_AND_TEAMS.md`, which also holds the three honest options for
-  the Microsoft 365 sync and why that one starts with a decision
-
-### What this stage still needs, and most of it is content
-
-| | State |
+| | |
 |---|---|
-| Plans | 7 plans, 42 inclusions, 150 cells, live. **Links, detail and out of scope text still to write** |
-| Standards | **31 of 109 written down.** The other 78 are still only in the assessment tool |
-| Processes | Screens built. **Nothing written yet** |
-| Onboarding | Screens built. **No template yet** |
-| Accountability | Screens built, teams and systems seeded. **Nobody assigned yet** |
-| People | Teams, roles and the Halo sync built, reading 36 live agents. **Both lists are empty, nobody is on either, and the 14 Halo team names are unmapped.** This is what the plans are waiting on |
-| Client documentation | **Not built.** Moved to stage 3, where it belongs |
-| Network information | **Not built.** Moved to stage 3 |
+| Clients | 65 |
+| Sites | 193, of which 39 are inactive in Halo |
+| Assets | 7,939 |
+| Plans | 7, with 42 inclusions and 150 decided cells |
+| Standards | 31 of 109 |
+| Systems | 12 |
+| Processes, documents, networks, onboarding templates, assessments | **0 of each** |
+| Teams, roles, people on either | **0** |
 
-**Done when:** Glyn stops opening the old tool to answer a question any of
-these screens could have answered.
-
----
-
-## Stage 3: The client page
-
-**Built 22/11/2026. Not deployed yet.** See `docs/CLIENT_PAGE.md` for the
-design and the decisions worth arguing with.
-
-Asked for by Glyn on 21/11/2026 and deliberately deferred until plans were
-finished. Everything built so far is organised by feature: a Plans screen, a
-Standards screen, a Processes screen. **That is the wrong way round for the
-person who actually uses it**, who starts from a client and wants everything
-about them.
-
-- **The client opened**, with its sections down the left: plans, standards,
-  processes, assets, sites, documents, the roadmap, and who looks after them
-- **Client documentation.** Free-form records filed by technology domain,
-  header columns for what you filter and sort on and a JSONB body for the
-  rich content. This is the ITGlue replacement proper
-- **Network information.** VLANs, subnets, wifi. Either pulled live from
-  Unifi or typed by hand, and **the screen must always say which**. A VLAN
-  somebody typed and a VLAN Unifi reported are different facts with different
-  trust, and rendering them the same is lying by omission
-- **Search across clients**, for a person entitled to see them
-- **Version history**, because the question is always what it said last week
-- **Hand-written content is never silently overwritten by an import.** A
-  disagreement raises a conflict for a person
-
-This absorbs what was phase 7 and the unbuilt half of phase 4. They were the
-same feature described twice.
-
-### What is built, 22/11/2026
-
-Migration 022. 46 new pure domain tests, 508 in the suite, all passing.
-Verified end to end against a real client through the HTTP API, then looked
-at in a browser, then every test row deleted.
-
-- **The client page**, with ten sections down the left: overview, plan,
-  standards, documents, networks, processes, assets, sites, onboarding and
-  roadmap. The plan and the standards are drawn by the Plans and Standards
-  screens' own renderers, handed this pane, rather than by copies
-- **Documents**, filed by domain, with sections of plain text, a review date,
-  and a status of draft, current or superseded
-- **Version history**, written on every edit, saying what changed rather than
-  that something did, and with any version able to be put back
-- **Network information**: VLANs, subnets, wifi, WAN and VPN, structured
-  rather than prose so stage 5 can compare it against what Unifi reports.
-  **There is nowhere to put a wifi key, on purpose**, and a passphrase typed
-  into the notes is refused with the reason
-- **Conflicts**, which are documentation errors rather than network errors:
-  the same VLAN id twice at one site, a subnet written down twice, two
-  subnets that overlap
-- **Search** across clients, sites, assets, documents and networks, recorded
-  in the audit log like any other read, and saying when a list is capped
-  rather than letting a partial answer look complete
-
-**Still to build in this stage:** linking a document to the standard or
-process it supports, attachments, and the conflict path for when an import
-disagrees with something hand-written. The `source` column is the groundwork
-for the last of those, but nothing imports a document yet, so there is
-nothing for it to disagree with.
-
-**Done when:** a technician at 2am opens a client in VersionFour and does not
-need a second tab.
+**Production holds less than this.** The assets are local only, and so is
+anything entered since the last copy up. A deploy carries files and not
+rows, and that has caught us twice.
 
 ---
 
-## Stage 4: Judgement, recommendations and the client roadmap
+## Underneath everything
 
-**Part built.** The assessment engine is done and deployed. The
-recommendations and roadmap half is new, asked for by Glyn on 22/11/2026, and
-is not built.
+**Done. In production.** The old phases 0, 1, 2, 3 and 8, plus the shell
+work from 22 and 23 November. Everything below hangs off it.
 
-This is the stage that replaces a vCIO platform, and the point of it is that
-**it is not a separate platform**. The technician who noticed the problem and
-the TAM who takes it to the client are looking at the same record.
-
-### Assessments: built, never run
-
-- One assessment per client per point in time, **snapshotting the standard as
-  it was on the day**, so editing a standard in January does not rewrite what
-  November said
-- **Two numbers, never one.** The alignment score, and how much of the
-  standard was actually assessed. Bourkes reads 56.3% aligned on 26%
-  assessed, and a product that shows only the first is lying by omission
-- Not assessed lowers coverage and leaves the score alone. Not applicable
-  leaves the standard out of the sum entirely. An assessment nobody has
-  started has no score rather than zero
-- **The weighting is the fix for a real flaw in the current report**,
-  verified rather than assumed: today's overall figure is the mean of the
-  scored domain percentages, not of the items, so a domain assessed on two
-  items carries the same quarter of the headline as one assessed on nine
-
-### Recommendations: the new part
-
-A technician closes a ticket and notices the backup has been failing for a
-fortnight, or the switch is unmanaged, or the server is out of warranty.
-Today that observation dies in the ticket.
-
-- **Anyone can raise a recommendation against a client**, from an assessment
-  finding, a standard, an asset, a ticket, or just from having been there
-- **A recommendation carries its evidence.** One raised out of thin air is a
-  sales idea. One that carries its finding is a recommendation, and the
-  difference is whether the TAM can defend it in the room
-- **A TAM or a manager reviews it.** Accept, decline, or send it back. The
-  review is a decision with an author and a reason, the same shape as every
-  other override in this product
-- **A declined recommendation is kept, with the reason.** The question in six
-  months is never what we did, it is why we did not
-- **Accepted means it goes to the client**, not that it has been agreed. Those
-  are different states and collapsing them is how a roadmap fills up with
-  things nobody has actually said yes to
-
-### The client roadmap
-
-- Agreed recommendations get a horizon and sit on the client's roadmap
-- **The roadmap is a view of the same records, not a second list.** Nothing is
-  copied, so nothing can drift
-- Techs and TAMs see the same roadmap. The tech who raised it finds out what
-  happened to it, which is the thing that decides whether anybody raises a
-  second one
-- **Client visibility is a flag, not a guess.** A recommendation under review
-  is internal. A roadmap item has been discussed. The screen never has to
-  infer which
-- Then it is quotable in Quotory without anybody retyping it, which is the
-  hook that already exists on the record and not an integration yet
-
-**The design call, and it is worth stating because it could easily go the
-other way:** a recommendation and an initiative are **one table, not two**.
-They are the same object at different points in its life. Two tables means
-copying on approval, which means losing the author, the evidence and the
-thread, and it means two screens that drift apart. See `docs/STANDARDS.md`.
-
-**Done when:** a technician raises a recommendation from a client page, a TAM
-reviews it that week, and it appears on the client's roadmap without anybody
-retyping it or opening another product.
+- **Foundation.** Express, `pg`, `config.js`, `db.js`, `migrate.js`,
+  `secretbox.js`. Migrations run on boot, before `app.listen()`, and the
+  runner refuses to start if an applied file changed on disk
+- **Sign in and the audit log.** Entra OIDC with a certificate client
+  assertion, server side sessions, administrator pre-created users, no
+  just-in-time provisioning, TOTP on the password break-glass path. **The
+  audit log records reads as well as writes**
+- **Clients and sites from Halo**, with the filter that makes the list
+  usable, a preview before anything is written, and a schedule per import
+- **Assets**, with Halo's types mapped onto Lindentech's own
+- **Plans and the matrix.** The one screen that has done real work
+- **Teams, roles, systems and accountability.** Anything can be accountable
+  to a team, a role or a person
+- **The shell.** One Admin section, a side nav per area, full width, and
+  an IP allow list in front of the whole thing
 
 ---
 
-## Stage 5: Live truth from the systems
+## 1. The client area
 
-**Not started.** The part that makes this better than ITGlue rather than a
-copy of it.
+**Where the work is now.** Built 22/11/2026, deployed, and being reworked.
 
-- **Identity across systems first, and it deserves its own place rather than
-  being smuggled into a connector.** A client is a client in Halo, an
-  organisation in Ninja, a site under a console in Unifi and an organisation
-  in Meraki. The names do not match and never fully will. Suggested links,
-  scored, with the reasoning shown, and **a person confirms every one**.
-  **Unmatched is visible, not hidden**: a Ninja organisation nobody has
-  linked is either a client missing from VersionFour or a system nobody is
-  watching
-- Devices from NinjaRMM. Networks, wifi and security from Unifi.
-  Organisations and appliances from Meraki
+Open a client and everything about them is down the left: overview, plan,
+standards, documents, networks, processes, assets, sites, onboarding and
+roadmap. The plan and the standards are not drawn twice; the existing
+renderers take the pane as an argument.
+
+### What it still needs
+
+- **Layout.** The reason this stage is open again. The shell changed on
+  23/11/2026 and the client page has not been looked at since
+- **Client contacts.** A client's own people, as a section beside Sites.
+  Never accounts: a client contact cannot sign in. Blocked on nothing, but
+  better after the Microsoft 365 question in stage 8
+- **Linking a document to the standard or process it supports.** The link
+  table exists now and is generic, so this is a screen rather than a schema
+- **The conflict path** for an import disagreeing with hand-written
+  content. Groundwork is in the `source` column; nothing imports a document
+  yet, so there is nothing to disagree with
+
+**Done when:** Glyn opens a client at 2am and does not need the old tool.
+
+---
+
+## 2. Processes
+
+**Screens built, nothing written.** This is the first module whose content
+is the whole job.
+
+Inheritance already works: a client that follows the standard exactly
+stores nothing, so an edit to a standard step reaches everybody who
+inherits it and leaves alone anybody who already decided otherwise. Every
+difference carries a reason and an author. A removed step still shows,
+struck through, because deliberately not doing something is worth seeing.
+
+### What it needs
+
+- **The processes themselves.** Zero exist
+- **Accountability on each**, which needs teams and roles to exist first.
+  Both lists are empty as of 23/11/2026
+- **A system against each step**, so somebody picking it up knows where the
+  work happens
+
+**Done when:** a technician follows a process out of VersionFour rather
+than asking somebody.
+
+---
+
+## 3. Documentation
+
+**Screens built 22/11/2026, nothing written.** The ITGlue replacement
+proper.
+
+Documents are filed by technology domain, hold plain text sections rather
+than HTML, carry draft, current and superseded, and keep a version history
+that says what changed and who changed it. Networks are structured columns
+rather than prose, so stage 8 can compare them against what a controller
+says. There is deliberately nowhere to put a wifi key.
+
+### What it needs
+
+- **Documents written**, which is the content job
+- **A document linked to the standard or process it supports**
+- **Attachments.** No files, no images, and at some point somebody will
+  want a network diagram
+
+**Done when:** a client's documentation in here is better than the same
+client's in ITGlue.
+
+---
+
+## 4. Standards
+
+**31 of 109 written.** The library exists, the inheritance works, client
+exceptions work.
+
+A standard carries why we hold it in our words, how to assess it naming the
+system the evidence lives in, a link to the guidance, and a weight.
+
+### What it needs
+
+- **The other 78 standards.** They exist in the assessment tool and not
+  here
+- **A system named on each**, which is what makes a standard checkable by
+  somebody who has never seen the client
+- **Accountability on each**
+
+**Done when:** every standard Lindentech holds a client to is written down
+here, in Lindentech's words.
+
+---
+
+## 5. Onboarding
+
+**Screens built, no template.** A template, a run that snapshots its steps
+so a template edit halfway through cannot change what somebody signed off,
+and a completion report whose useful part is what was deliberately not done
+and why.
+
+Steps now carry a team or a role, after the two were separated on
+23/11/2026.
+
+### What it needs
+
+- **The template.** One good one beats five arguments about five
+- **A run against a real client**
+
+**Done when:** a client is onboarded out of VersionFour and the completion
+report is the thing that gets filed.
+
+---
+
+## 6. Assessments
+
+**The engine is built, tested against the Bourkes numbers, deployed, and
+has never been run.** It scores a client against the standards by domain
+and by weight.
+
+### Assessing against our standards is the first kind, not the only kind
+
+The shape generalises: a security assessment, a cyber insurance
+questionnaire, an Essential Eight review. Each is a set of questions with
+evidence and a score. The thing to avoid is building the second one as a
+copy of the first.
+
+### What a plan should and should not tell an assessment
+
+Glyn's idea, 23/11/2026: a client on Complete gets EDR, so the Endpoint
+Protection standard is met automatically.
+
+**The idea is right and the word "met" is wrong, and the difference is the
+whole product.** A plan inclusion is a commercial promise. It says
+Lindentech sells them EDR. It does not say EDR is installed on every
+machine, and a green tick that means "we sold it to them" is exactly the
+kind of thing somebody relies on at 2am and should not.
+
+So three states, never rendered the same:
+
+| | Where it comes from | What it means |
+|---|---|---|
+| **Expected** | The plan they are on | This should be true, because we sell it to them |
+| **Assessed** | A person, with a date | Somebody looked and said it is true |
+| **Verified** | A connector | A system reports it is true, and when it last checked |
+
+An assessment then starts **pre-filled from the plan** rather than blank,
+which is most of the value Glyn is after: a Complete client's assessment
+opens with thirty standards already marked expected, and the assessor
+confirms or contradicts rather than typing. **A gap between expected and
+assessed is the single most interesting number this product can produce**,
+because it is the list of things Lindentech is being paid for and not
+doing.
+
+The link from an inclusion to the standard it is meant to satisfy already
+has somewhere to live: `subject_links` with kind `standard`.
+
+### What it needs
+
+- The other 78 standards, so an assessment is not 30% of the picture
+- The inclusion to standard links
+- One assessment run against a real client
+
+**Done when:** an assessment is run, and the expected-versus-assessed gap
+is a list somebody acts on.
+
+---
+
+## 7. Client offboarding
+
+**Not started.** New on 23/11/2026, and it belongs here rather than at the
+end: a client leaving is a thing that happens whether or not the software
+is ready.
+
+Two halves:
+
+- **The export.** Everything documented about a client, in a form their
+  next provider can read. This is the single largest deliberate data egress
+  this product will ever perform, so it is audited, it says exactly what
+  went out, and it is somebody's decision rather than a button anybody can
+  press. **It is also the honest test of whether the documentation is any
+  good**, because it will be read by somebody with no context
+- **The offboarding checklist.** What has to happen: licences, tenancies,
+  admin accounts handed over, agents removed, credentials rotated,
+  monitoring stopped, the last invoice. Same machinery as onboarding, which
+  is why it goes after it
+
+**Done when:** a client leaves and nothing is forgotten, and the handover
+pack is something Lindentech would be happy to be judged on.
+
+---
+
+## 8. The integrations
+
+**Halo only today.** The part that makes this better than ITGlue rather
+than a copy of it. NinjaRMM, Unifi, Huntress, ECPPro and whatever else
+earns its place.
+
+- **Identity across systems first, and it deserves its own place rather
+  than being smuggled into a connector.** A client is a client in Halo, an
+  organisation in Ninja, a site under a console in Unifi. The names do not
+  match and never fully will. Suggested links, scored, with the reasoning
+  shown, and **a person confirms every one**. **Unmatched is visible, not
+  hidden**
+- Devices and patch state from Ninja. Networks, wifi and security from
+  Unifi. EDR coverage from Huntress
+- **This is what turns "expected" into "verified"** on an assessment, which
+  is why stage 6 comes first and this one makes it worth having
+- **The Microsoft 365 user sync**, and the decision it waits on. See
+  `docs/USERS_AND_TEAMS.md`
 - **Every record stamped with when it was fetched, shown on screen**
 - **Read-only.** VersionFour documents infrastructure, it does not change it
 
-Assets already carry `ninjarmm_id`, `auvik_device_id` and `datto_id`, so this
-stage inherits a populated join rather than starting from names.
+Assets already carry `ninjarmm_id`, `auvik_device_id` and `datto_id`, and
+the import module already has a side nav with Ninja and Unifi listed saying
+nothing reads from them yet, so this stage inherits a populated join and a
+place to put the screens.
 
-**The people half of this is already here.** The Halo agent sync built in
-stage 2 is the first thing that reads a person from a vendor, and it set the
-pattern the rest will follow: match on a stable key, never on a name, write
-the source beside the value, and report a disagreement rather than resolving
-it. **The Microsoft 365 user sync belongs in this stage**, and
-`docs/USERS_AND_TEAMS.md` holds the decision it waits on.
-
-**Done when:** a client page shows real devices, and a stale page says it is
-stale rather than looking fresh.
+**Done when:** a client page shows real devices, and a stale page says it
+is stale rather than looking fresh.
 
 ---
 
-## Stage 6: Switching ITGlue off
+## 9. MCP, reporting, and Claude in the platform
 
-**Not started.** Last, and the one stage that cannot be hurried.
+**Not started, and last on purpose.** An AI that assesses clients is only
+as good as what it can read, and until stages 1 to 8 are full it would be
+reading an empty database and inventing the rest.
 
-- **The ITGlue migration.** `itglue_id` is already populated on Halo clients,
-  so the join is an id rather than a name match. That is worth a great deal
-  and is the reason this is tractable at all
+- **Reporting.** The client-facing output: alignment, roadmap, what changed
+  this quarter
+- **MCP.** A server over VersionFour's own data, so Claude can answer
+  questions about a client in a conversation. Note the house rule this does
+  not contradict: syncs call vendor REST APIs directly, because a job that
+  runs at 3am with nobody watching needs the error handling, paging and
+  rate limits to be ours. **MCP is for conversations, and this is one**
+- **Assessment assistance.** Draft an assessment from what the connectors
+  report, for a person to confirm. Never an assessment nobody signed
+
+**Done when:** somebody asks Claude a question about a client and gets an
+answer they would put in front of that client.
+
+---
+
+## Still to place: recommendations and the client roadmap
+
+Designed in `docs/STANDARDS.md` on 22/11/2026 and not built. A technician
+raises a recommendation, a TAM or a manager reviews it, and it becomes an
+initiative on the client's roadmap. Both techs and TAMs see the same
+roadmap, instead of a separate vCIO platform.
+
+It is not in the numbered list above because Glyn did not place it, and it
+fits in two places: it is the natural output of **stage 6**, since an
+assessment that finds a gap should be able to raise one, and it is the
+natural input to the **reporting** in stage 9.
+
+**One table, not two.** A recommendation and an initiative are the same
+object at different points in its life, and copying on approval loses the
+author, the evidence and the thread. Now is the cheap time: there are no
+initiative rows anywhere.
+
+---
+
+## Still to place: credentials, and switching ITGlue off
+
+The last thing, and the one that cannot be hurried.
+
+- **The ITGlue migration.** `itglue_id` is populated on Halo clients, so
+  the join is an id rather than a name match
 - **Credentials and secrets.** Be honest about the consequence: **ITGlue
-  cannot be switched off until this exists**, because its password manager is
-  the part people use every day. So this is not optional, it is deferred, and
-  the two are different
+  cannot be switched off until this exists**, because its password manager
+  is the part people use every day. So this is not optional, it is
+  deferred, and the two are different
 
 The credentials work starts with a decision rather than a build: whether
-client credentials belong in VersionFour at all, or in a dedicated vault that
-VersionFour links to. Building a password field because it is easy and
+client credentials belong in VersionFour at all, or in a dedicated vault
+that VersionFour links to. Building a password field because it is easy and
 hardening it afterwards is how this product becomes the worst security
 incident Lindentech has had. Whatever is decided needs its own encryption
 key, an audit entry on every reveal, a break-glass path, and a threat model
@@ -461,6 +493,12 @@ because there are no onboarding templates to open yet.
 - **Whether the asset type list is right.** `MAC` against `Macbook`,
   `ProjectService`, `Security Products` and `Sim Cards` need somebody who
   knows what Lindentech puts in them. See `docs/ASSETS.md`
+- **Where recommendations and the client roadmap sit** in the nine. They
+  are the output of an assessment and the input to reporting, and Glyn did
+  not place them when the order was set on 23/11/2026
+- **What an offboarding export contains**, and who can press it. The
+  format, whether it includes credentials, and whether a departing client
+  gets everything or everything-except-our-opinions
 
 ### Closed
 
