@@ -107,8 +107,29 @@ renderers take the pane as an argument.
 
 ### What it still needs
 
-- **Layout.** The reason this stage is open again. The shell changed on
-  23/11/2026 and the client page has not been looked at since
+- ~~Layout.~~ Done 23/11/2026. The rail groups close and remember, the
+  group headings read as headings in both themes, and the header carries
+  Plan, Team and Account manager wherever you are on the client. See
+  `docs/NAVIGATION.md`
+- ~~Domains, Internet, VPN, Voice, Backups, Applications.~~ Done
+  23/11/2026, and none of them is a new table: every one was already an
+  asset type, so a section is the asset list asked a narrower question
+- **Asset types and their fields, owned on screen.** The sections above
+  follow the type list, which makes this the thing that decides whether
+  VersionFour works for a company that is not Lindentech. The types are
+  already editable. The **fields** are not: an asset carries header
+  columns plus a JSONB `body`, and nothing yet says which fields a
+  Backup Information record should have, or renders them. That is the
+  next piece of this module. The hard part is not the schema, it is
+  keeping it simple enough that somebody adds a type without being
+  walked through it
+- **Linking an asset to a process.** `subject_links` already exists and
+  already carries six kinds; `'asset'` is not one of the subjects, and
+  an asset has no detail page to put the block on. Both are small and
+  neither is useful until the fields above exist
+- **The Assets section is everything.** The typed sections are the same
+  rows asked a narrower question, so an asset appears in both. That is
+  deliberate: Assets is the index and nothing is hidden from it
 - ~~Client contacts.~~ Built 23/11/2026. 2,507 brought in across all 65
   clients, 2,406 of them carrying an Entra object id. Filtered on the way
   in, typed by hand where Halo does not know, and never accounts. See
@@ -261,6 +282,16 @@ doing.
 
 The link from an inclusion to the standard it is meant to satisfy already
 has somewhere to live: `subject_links` with kind `standard`.
+
+**Restated 23/11/2026: "applying Complete auto adds Ninja backups and
+Huntress EDR".** Same idea one step further on, and the same caution.
+Putting a Ninja Backup and a Huntress EDR row into the client's assets
+because of the plan would be inventing infrastructure: VersionFour would
+be asserting those products are there, having never looked. What the
+plan may do is create them as **expected**, drawn as expected, waiting
+for a connector or a person to turn them into something observed. A row
+that came from a contract and a row that came from the Ninja API must
+never render the same, which is the `source` column's whole job.
 
 ### What it needs
 
