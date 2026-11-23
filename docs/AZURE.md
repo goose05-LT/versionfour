@@ -125,6 +125,12 @@ az webapp deploy -g versionfour-rg -n versionfour-lindentech --src-path app.zip 
 Migrations apply on boot, so there is no separate migrate step. Check
 `/healthz` after every deploy.
 
+**No need to ask first**, as of 23/11/2026, once the work is actually
+finished. See the house rules in `CLAUDE.md` for what finished means and
+for the things that still need asking: an import against production,
+anything that writes to the production database, a push, and turning a
+schedule on.
+
 **Deploy from the office or from home.** Kudu is behind the same IP allow
 list as the site, so a deploy from anywhere else fails on the upload rather
 than on the build. If `az` asks you to sign in again first, that is

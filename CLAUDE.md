@@ -248,3 +248,19 @@ person reads, including commit messages.
 
 **Do not push or open a pull request unless asked.** Do not run
 `npm audit fix --force`.
+
+**Deploy without asking, once it is actually finished.** Glyn, 23/11/2026.
+Finished means: `npm run check` passes, `node --test` passes, the thing has
+been driven in a browser rather than assumed, and any rows created while
+testing have been removed. Then `git archive` and `az webapp deploy`, read
+the boot log for the migration, check `/healthz` and the routes, and say
+what went up.
+
+This covers deploying and nothing else. **Still ask first** before running
+an import against production, before anything that writes to the production
+database, before pushing or opening a pull request, and before turning a
+schedule on. Those change Lindentech's data; a deploy changes the code that
+is already agreed.
+
+If something is half done, say so and do not deploy it. "I am not happy
+with this yet" is always available and is never the wrong answer.
