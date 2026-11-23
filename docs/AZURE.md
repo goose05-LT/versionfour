@@ -64,6 +64,48 @@ App Service settings: **Always On**, HTTP/2, startup command
 
 ---
 
+## Who can reach it at all
+
+Locked down on 23/11/2026. **Two IP addresses, and everybody else gets a
+403 before the application sees the request.**
+
+| | |
+|---|---|
+| `14.203.189.66/32` | Lindentech office, priority 100 |
+| `202.52.54.223/32` | Glyn's home, priority 110 |
+| everything else | Deny all, added automatically by Azure |
+
+**Kudu inherits the same list** (`scmIpSecurityRestrictionsUseMain: true`),
+so deploys, log streaming and the Kudu console only work from those two
+places as well. One list, so the two cannot drift apart.
+
+This sits in front of sign in rather than replacing it. Entra, the sessions
+and the audit log are unchanged, and a request from an allowed IP still has
+to sign in like any other.
+
+```bash
+az webapp config access-restriction show -g versionfour-rg -n versionfour-lindentech
+```
+
+```bash
+az webapp config access-restriction add -g versionfour-rg -n versionfour-lindentech --rule-name "Somewhere" --action Allow --ip-address 1.2.3.4/32 --priority 120
+```
+
+Three things to know before this bites somebody.
+
+- **The home address is residential and will change.** When it does, the
+  site stops answering from there and nothing will say why. The symptom is a
+  bare Azure 403 page rather than a VersionFour screen
+- **The way back in is the management plane, which this does not touch.**
+  The Azure portal, the Azure mobile app and `az` keep working from
+  anywhere, so a wrong rule is always fixable from a phone
+- **Nothing else needed an exception.** The connectors are outbound only,
+  there are no inbound webhooks, the nightly sync runs inside the app, and
+  Always On and platform health checks come from inside App Service and are
+  not affected. No health check path is configured
+
+---
+
 ## Deploy
 
 ```bash
@@ -76,6 +118,12 @@ az webapp deploy -g versionfour-rg -n versionfour-lindentech --src-path app.zip 
 
 Migrations apply on boot, so there is no separate migrate step. Check
 `/healthz` after every deploy.
+
+**Deploy from the office or from home.** Kudu is behind the same IP allow
+list as the site, so a deploy from anywhere else fails on the upload rather
+than on the build. If `az` asks you to sign in again first, that is
+conditional access expiring the CLI token and not the allow list:
+`az login --tenant b431d9eb-f158-4a6a-a09d-dab4f79db809`.
 
 `git archive` deploys **committed** work only. An uncommitted fix is not in
 the zip, and the deploy will succeed while shipping the old code.
