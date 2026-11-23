@@ -112,8 +112,9 @@ renderers take the pane as an argument.
 - **Client contacts.** A client's own people, as a section beside Sites.
   Never accounts: a client contact cannot sign in. Blocked on nothing, but
   better after the Microsoft 365 question in stage 8
-- **Linking a document to the standard or process it supports.** The link
-  table exists now and is generic, so this is a screen rather than a schema
+- ~~Linking a document to the standard or process it supports.~~ Done
+  23/11/2026. A document carries a What this supports block, pointing at a
+  standard or a process
 - **The conflict path** for an import disagreeing with hand-written
   content. Groundwork is in the `source` column; nothing imports a document
   yet, so there is nothing to disagree with

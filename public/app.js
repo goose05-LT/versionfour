@@ -7381,11 +7381,15 @@ async function openSystemLinks(system) {
   openModal(system.name, body, { wide: true });
   await drawLinks(body, 'system', system.id, {
     intro: 'How Lindentech uses this, and where that is written down. A link into VersionFour cannot rot; a link out can, so it carries a label in our words rather than the title of whatever it points at today.',
+    empty: cpEmpty('Nothing written down',
+      'Which is not the same as there being nothing to say. Somebody knows how this works, and right now only they do.'),
     onChange: () => { state.raci.systems = null; renderSystems(); },
   });
 }
 
-async function drawLinks(holder, subjectType, subjectId, { intro = null, onChange = null } = {}) {
+async function drawLinks(holder, subjectType, subjectId, {
+  intro = null, onChange = null, empty = null,
+} = {}) {
   holder.replaceChildren();
   const admin = state.user?.role === 'admin';
 
@@ -7400,13 +7404,15 @@ async function drawLinks(holder, subjectType, subjectId, { intro = null, onChang
   if (intro) holder.append(text('p', intro, 'muted'));
 
   const redraw = () => {
-    drawLinks(holder, subjectType, subjectId, { intro, onChange });
+    drawLinks(holder, subjectType, subjectId, { intro, onChange, empty });
     if (onChange) onChange();
   };
 
+  // Each place says its own thing. A borrowed empty state is how two
+  // screens start quietly meaning the same thing when they do not.
   if (!links.length) {
-    holder.append(cpEmpty('Nothing written down',
-      'Which is not the same as there being nothing to say. Somebody knows how this works, and right now only they do.'));
+    holder.append(empty ?? cpEmpty('Nothing linked',
+      'Which is not the same as there being nothing to link to.'));
   }
 
   const WHERE = {
@@ -8094,6 +8100,19 @@ async function openDocument(id) {
     body.append(block);
   }
   pane.append(body);
+
+  // What this document is the evidence for. Being filed under a technology
+  // domain says roughly what it is about; this says what it supports, and
+  // it is the half that makes a standard checkable from the other end.
+  const links = cpCard('What this supports');
+  pane.append(links);
+  const holder = document.createElement('div');
+  links.append(holder);
+  drawLinks(holder, 'document', doc.id, {
+    intro: 'The standard or the process this document is the how-to for. A standard with a document behind it can be checked by somebody who has never seen this client.',
+    empty: cpEmpty('Not linked to anything',
+      'Being filed under a technology domain says roughly what this is about. It does not say what it is the evidence for, and that is the half somebody needs when they are checking a standard.'),
+  });
 }
 
 async function editDocumentDetails(doc) {

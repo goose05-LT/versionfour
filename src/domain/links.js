@@ -11,6 +11,10 @@ export const SUBJECTS = [
   'standard',
   'plan_feature',
   'system',
+  // A document says which standard or process it supports. Being filed by
+  // technology domain says roughly what it is about, which is not the same
+  // thing as saying what it is the evidence for.
+  'document',
   'process_template',
   'process_template_step',
   'onboarding_template_step',
