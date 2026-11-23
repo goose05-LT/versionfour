@@ -6,6 +6,10 @@
 :root {
   --brand: #9FCF67;
   --brand-dark: #5B9B25;
+  /* Brand green used as text. The dark one is too dark on a dark surface
+     and the light one too light on white, so it is a variable rather than
+     a judgement made at each call site. */
+  --brand-text: #5B9B25;
 
   --ink: #1b2016;
   --ink-soft: #5a6354;
@@ -48,6 +52,7 @@
   --d-warn-bg: #2a2416;
   --d-bad-bg: #2a1a17;
   --d-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --d-brand-text: #9FCF67;
 }
 
 /* Dark because the machine is set that way, unless somebody chose light. */
@@ -68,6 +73,7 @@
     --warn-bg: var(--d-warn-bg);
     --bad-bg: var(--d-bad-bg);
     --shadow: var(--d-shadow);
+    --brand-text: var(--d-brand-text);
   }
 }
 
@@ -88,6 +94,7 @@
   --warn-bg: var(--d-warn-bg);
   --bad-bg: var(--d-bad-bg);
   --shadow: var(--d-shadow);
+  --brand-text: var(--d-brand-text);
 }
 
 * { box-sizing: border-box; }
@@ -1222,6 +1229,40 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* The section navigation sits against the left edge of the content, and
    the pane takes the rest. A wider rail than 200px, because "Technical
    Account Manager" and "Clients and sites" were both wrapping. */
+/* The facts that are true wherever you are on this client. They were a
+   run-on line of "Managed Services - Corporate Clients - Managed Services
+   - Premium - Halo 43", which is four different kinds of fact with no
+   labels, so nobody could tell which was the plan. Labelled, and only the
+   three somebody needs at 2am: who to call, what they bought, who owns
+   the relationship. Where the client came from moved to Overview, which
+   is where you go when you are asking that question. */
+.client-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.client-facts > div { display: grid; gap: 1px; }
+
+.client-facts dt {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.client-facts dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+/* Nobody assigned is a fact worth reading as one, rather than a blank that
+   could mean the screen failed to load it. */
+.client-facts dd.none { font-weight: 400; color: var(--ink-faint); }
+
 .client-layout {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -1288,6 +1329,53 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 10px 10px 4px;
 }
 .nav-group:first-child { padding-top: 4px; }
+
+/* A group on the client rail, which is a heading you can also close.
+   The flat version read as more items rather than as structure: at
+   --ink-faint on --surface it was the quietest thing in the rail, so in
+   both themes the eye found fifteen links and no sections. It now has a
+   rule above it, the page ink, and a chevron that says it opens. */
+.client-nav .nav-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  margin-top: 6px;
+  padding: 10px 8px 6px;
+  color: var(--ink-soft);
+  /* Repeated because .client-nav button sets 14px and sits ahead of the
+     plain .nav-group rule on specificity. */
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+}
+.client-nav .nav-group:first-child {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 6px;
+}
+.client-nav .nav-group:hover { color: var(--ink); }
+.client-nav .nav-group .chev {
+  font-size: 10px;
+  color: var(--ink-faint);
+  transition: transform 120ms ease;
+}
+.client-nav .nav-group[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+/* A closed group holding the section you are on would hide where you are,
+   so the group says it instead. */
+.client-nav .nav-group .here {
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-weight: 600;
+  color: var(--brand-text);
+}
 
 /* A section that is planned rather than built. Visible, because hiding it
    makes the page look finished, and quiet, because it is not where the

@@ -31,7 +31,7 @@ export async function listForImport(tenantId) {
 export async function listForClient(tenantId, clientId, { includeArchived = false } = {}) {
   const { rows } = await query(
     `SELECT a.${COLUMNS.trim().split(/\s*,\s*/).join(', a.')},
-            t.name AS type_name, t.kind AS type_kind,
+            t.name AS type_name, t.kind AS type_kind, t.key AS type_key,
             s.name AS site_name
        FROM assets a
        LEFT JOIN asset_types t ON t.id = a.asset_type_id AND t.deleted_at IS NULL

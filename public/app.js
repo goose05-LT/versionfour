@@ -8139,11 +8139,29 @@ const CLIENT_GROUPS = [
     sections: [
       { key: 'assets', name: 'Assets' },
       { key: 'networks', name: 'Networks' },
+      // Everything below is the asset list filtered by type. Not new
+      // tables: a domain, a backup and an internet service are already
+      // asset types, so a section here is a question asked of the assets
+      // rather than a second place the same thing can be recorded. Which
+      // also means these sections follow the type list, so a company that
+      // is not Lindentech gets its own.
+      { key: 'domains', name: 'Domains', types: ['domain', 'website'] },
+      { key: 'internet', name: 'Internet', types: ['internet_isp'] },
+      { key: 'vpn', name: 'VPN', types: ['vpn'] },
+      { key: 'voice', name: 'Voice', types: ['voice_information', 'ip_phone', 'sim_card'] },
+      { key: 'backups', name: 'Backups', types: ['backup_information'] },
       { key: 'racks', name: 'Rack diagrams', soon: {
         what: 'What is in the rack, in which U, and what it is plugged into.',
         how: 'Built here rather than drawn in Visio and forgotten, so it is beside the assets it describes and can be checked against them.',
-        when: 'Module 1, after users.',
+        when: 'Module 1, after the asset fields are editable.',
       } },
+    ],
+  },
+  {
+    name: 'Applications',
+    sections: [
+      { key: 'client_apps', name: 'Client applications', types: ['client_application'] },
+      { key: 'saas_apps', name: 'SaaS applications', types: ['saas_product'] },
     ],
   },
   {
@@ -8161,6 +8179,15 @@ const CLIENT_GROUPS = [
 
 // Flat, for everything that just wants to look a section up.
 const CLIENT_SECTIONS = CLIENT_GROUPS.flatMap((group) => group.sections);
+
+// An asset belongs to a typed section when somebody has confirmed its
+// VersionFour type. Halo's own type is never enough: an unmapped asset is
+// shown in Assets with the vendor's word for it, and is deliberately not
+// counted as a domain on the strength of a string nobody has agreed to.
+function assetsOfTypes(assets, types) {
+  const wanted = new Set(types);
+  return (assets ?? []).filter((a) => a.typeKey && wanted.has(a.typeKey));
+}
 
 async function openClient(id, section = 'overview') {
   let data;
@@ -8180,6 +8207,13 @@ async function openClient(id, section = 'overview') {
     counts: {
       assets: data.assets.length,
       sites: data.sites.filter((s) => s.status === 'active').length,
+      // The typed sections are the same assets asked a narrower question,
+      // so their counts are exact the moment the client loads. A nought
+      // here is a real nought rather than a count nobody has taken.
+      ...Object.fromEntries(
+        CLIENT_SECTIONS.filter((s) => s.types)
+          .map((s) => [s.key, assetsOfTypes(data.assets, s.types).length]),
+      ),
     },
     showInactiveSites: false,
   };
@@ -8189,33 +8223,109 @@ async function openClient(id, section = 'overview') {
   showClientSection(section);
 }
 
+// The header is what stays true wherever you are on this client, so it
+// carries the three facts somebody needs before they do anything: who
+// looks after them, what they bought, and who owns the relationship.
+//
+// It used to carry the top level, the customer type and the Halo id run
+// together with dots, which is four kinds of fact with no labels. Where a
+// client came from and when it last synced are Overview's job: they are
+// what you want when you are asking about the record, not about the
+// client.
 function drawClientHead() {
-  const { client } = state.client.data;
+  const { client, plans } = state.client.data;
   $('cp-name').textContent = client.name;
 
-  const bits = [];
-  if (client.topLevelName) bits.push(client.topLevelName);
-  if (client.customerTypeName) bits.push(client.customerTypeName);
-  // Hand entered and pulled from Halo are different facts about where this
-  // client came from, and the screen says which.
-  bits.push(client.haloId ? `Halo ${client.haloId}` : 'entered by hand');
-  $('cp-sub').textContent = bits.join(' · ');
+  const facts = $('cp-facts-bar');
+  facts.replaceChildren();
+  const fact = (label, value, missing) => {
+    const wrap = document.createElement('div');
+    wrap.append(text('dt', label));
+    const dd = text('dd', value ?? missing);
+    if (!value) dd.className = 'none';
+    wrap.append(dd);
+    facts.append(wrap);
+  };
+
+  // A client can hold more than one plan. All of the current ones, because
+  // showing the first and hiding the rest is how somebody quotes the wrong
+  // entitlement.
+  const current = (plans ?? []).filter((p) => !p.endedOn);
+  fact('Plan', current.length ? current.map((p) => p.planName).join(' + ') : null,
+    'not on a plan');
+  fact('Team', client.teamName, 'nobody');
+  fact('Account manager', client.accountManagerName, 'nobody');
 
   const chips = $('cp-chips');
   chips.replaceChildren(statusChip(client.status));
-  if (client.teamName) chips.append(text('span', client.teamName, 'chip'));
-  // Never synced and synced a long time ago are different facts, and a stale
-  // page that looks fresh is worse than no page at all.
-  chips.append(text('span',
-    client.lastSyncedAt ? `synced ${when(client.lastSyncedAt)}` : 'never synced',
-    client.lastSyncedAt ? 'chip' : 'chip warn'));
+  // Only when this client is actually joined to Halo. A link that goes
+  // nowhere is worse than no link, and a tenant with no Halo connected
+  // should not see one at all.
+  if (client.haloUrl) chips.append(haloLink(client.haloUrl, 'Open in Halo'));
+}
+
+// Which groups are open, remembered per browser the same way the theme
+// is. Closed is the default: with the infrastructure and application
+// sections the rail is twenty entries, and twenty entries is a list
+// rather than a structure. The group holding the section you are on is
+// always open, because a rail that hides where you are is worse than a
+// long one.
+const NAV_OPEN_KEY = 'v4.client.nav.open';
+
+function openGroups() {
+  if (state.clientNavOpen) return state.clientNavOpen;
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(NAV_OPEN_KEY) ?? 'null');
+  } catch {
+    saved = null;
+  }
+  // Never chosen and chosen-nothing are different, and the first gets the
+  // group somebody is most likely to want.
+  state.clientNavOpen = new Set(Array.isArray(saved) ? saved : ['The client']);
+  return state.clientNavOpen;
+}
+
+function toggleGroup(name) {
+  const open = openGroups();
+  if (open.has(name)) open.delete(name);
+  else open.add(name);
+  try {
+    localStorage.setItem(NAV_OPEN_KEY, JSON.stringify([...open]));
+  } catch {
+    // A browser refusing storage is not a reason to refuse the click.
+  }
+  drawClientNav();
 }
 
 function drawClientNav() {
   const nav = $('cp-nav');
   nav.replaceChildren();
+  const open = openGroups();
+
   for (const group of CLIENT_GROUPS) {
-    nav.append(text('div', group.name, 'nav-group'));
+    const here = group.sections.some((s) => s.key === state.client.section);
+    // A group can be closed even when you are inside it. Forcing it open
+    // would make the one control somebody is most likely to press do
+    // nothing, so it closes and says "here" instead.
+    const expanded = open.has(group.name);
+
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'nav-group';
+    head.setAttribute('aria-expanded', String(expanded));
+    head.append(text('span', group.name));
+    const right = document.createElement('span');
+    // A closed group that holds the current section says so, so closing
+    // one never loses where you are.
+    if (here && !expanded) right.append(text('span', 'here', 'here'));
+    right.append(text('span', '▾', 'chev'));
+    head.append(right);
+    head.addEventListener('click', () => toggleGroup(group.name));
+    nav.append(head);
+
+    if (!expanded) continue;
+
     for (const section of group.sections) {
       const button = document.createElement('button');
       button.type = 'button';
@@ -8259,6 +8369,7 @@ async function showClientSection(key) {
 
   const section = CLIENT_SECTIONS.find((s) => s.key === key);
   if (section?.soon) return renderSoon(pane, section);
+  if (section?.types) return renderTypedAssets(pane, data, section);
 
   switch (key) {
     case 'overview': return renderClientOverview(pane, data);
@@ -9123,6 +9234,108 @@ async function renderClientProcesses(pane, data) {
     list.append(el);
   }
   pane.append(list);
+}
+
+// Domains, Internet, VPN, Voice, Backups and the two application
+// sections. All the same screen: the asset list, filtered to the types
+// that section is about.
+//
+// Three empty states, because they are three different facts and a
+// documentation platform that renders them the same has told a lie. No
+// assets imported at all is a gap in what we have pulled. Assets imported
+// but none of this type is a statement about the client. Assets whose
+// type nobody has mapped are neither, and they are named, because a
+// domain sitting in an unmapped Halo type is exactly the thing somebody
+// would otherwise swear was missing.
+async function renderTypedAssets(pane, data, section) {
+  await ensureAssetTypes();
+  const rows = assetsOfTypes(data.assets, section.types);
+  const unmapped = (data.assets ?? []).filter((a) => !a.typeKey);
+
+  const head = cpCard(null);
+  head.append(text('h2', section.name));
+  head.append(text('p',
+    `The assets recorded against this client whose type is ${section.types.length > 1 ? 'one of' : ''} ${section.types.map(typeLabel).join(', ')}. Not a separate list: the same assets, asked a narrower question, so nothing has to be recorded twice.`,
+    'muted'));
+  pane.append(head);
+
+  if (!data.assets.length) {
+    pane.append(cpEmpty(
+      'Nothing has been imported for this client yet',
+      'No assets of any kind have been pulled in, so this says nothing about whether they have any. The Assets import under Admin is where that starts.',
+    ));
+    return;
+  }
+
+  if (!rows.length) {
+    pane.append(cpEmpty(
+      `No ${section.name.toLowerCase()} recorded`,
+      `${data.assets.length} assets are recorded against this client and none of them is of this type.`,
+    ));
+  } else {
+    const card = cpCard(null);
+    card.className = 'card flush';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const heading of ['Name', 'Type', 'Site', 'Status', 'Last synced', 'In Halo']) {
+      hr.append(text('th', heading));
+    }
+    thead.append(hr);
+    table.append(thead);
+    const tbody = document.createElement('tbody');
+    for (const asset of rows) {
+      const tr = document.createElement('tr');
+      tr.append(text('td', asset.name));
+      tr.append(text('td', asset.typeName ?? 'unmapped'));
+      tr.append(text('td', asset.siteName ?? 'no site', asset.siteName ? '' : 'muted'));
+      const status = document.createElement('td');
+      status.append(statusChip(asset.status));
+      tr.append(status);
+      tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
+      const inHalo = document.createElement('td');
+      if (asset.haloUrl) inHalo.append(haloLink(asset.haloUrl, 'Open in Halo'));
+      else inHalo.append(text('span', 'not from Halo', 'muted'));
+      tr.append(inHalo);
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    card.append(table);
+    pane.append(card);
+  }
+
+  if (unmapped.length) {
+    const note = cpCard(null);
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.append(text('div',
+      `${unmapped.length} of this client's assets have a Halo type nobody has mapped yet, so they are in Assets and cannot be in here.`));
+    warn.append(text('div',
+      'The type map is on the Assets import under Admin. Until a type is mapped, this section can only be honest about what it does not know.',
+      'muted'));
+    note.append(warn);
+    pane.append(note);
+  }
+}
+
+// The type list is seeded in src/domain/assetTypes.js and then owned on
+// screen, so the browser never hard codes a display name it could be
+// wrong about: a key it has not been told about reads as itself.
+function typeLabel(key) {
+  const found = (state.assetTypes ?? []).find((t) => t.key === key);
+  return found?.name ?? key.replace(/_/g, ' ');
+}
+
+// Fetched once per session, by anybody rather than only an administrator,
+// because the client page needs the names and the type map behind them is
+// an admin screen.
+async function ensureAssetTypes() {
+  if (state.assetTypes?.length) return;
+  try {
+    state.assetTypes = (await api('/api/assets/types')).types ?? [];
+  } catch {
+    // A failure here costs a nicer label and nothing else.
+  }
 }
 
 function renderClientAssets(pane, data) {

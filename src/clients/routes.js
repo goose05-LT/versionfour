@@ -9,6 +9,7 @@ import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
 import * as assetStore from '../stores/assetStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
+import * as planStore from '../stores/planStore.js';
 import { clientUrl, siteUrl, assetUrl } from '../domain/haloLinks.js';
 import * as importService from './clientImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
@@ -117,10 +118,14 @@ router.get('/:id', async (req, res, next) => {
       detail: { name: client.name },
     });
 
-    const [sites, assets, halo] = await Promise.all([
+    const [sites, assets, halo, plans] = await Promise.all([
       siteStore.listForClient(req.user.tenantId, client.id),
       assetStore.listForClient(req.user.tenantId, client.id),
       connectorStore.findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null),
+      // The header names the plan wherever you are on the client, so it
+      // comes with the client rather than only when the Plan section is
+      // opened.
+      planStore.listClientPlans(req.user.tenantId, client.id),
     ]);
 
     // Links back into whoever's Halo is connected, built here so the
@@ -129,6 +134,7 @@ router.get('/:id', async (req, res, next) => {
 
     return res.json({
       client: { ...client, haloUrl: clientUrl(haloBase, client.haloId) },
+      plans,
       // The address is stored as jsonb. Formatted here with the same
       // function the import uses, so one comma rule serves both.
       sites: sites.map((site) => ({

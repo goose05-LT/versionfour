@@ -180,18 +180,108 @@ could see which ones belonged together.
 THE CLIENT            Overview, Users, Sites
 ACCOUNT MANAGEMENT    Plan, Roadmap, Initiatives, Recommendations, Issues
 HOW WE WORK           Documentation, Standards, Processes
-INFRASTRUCTURE        Assets, Networks, Rack diagrams
+INFRASTRUCTURE        Assets, Networks, Domains, Internet, VPN, Voice,
+                      Backups, Rack diagrams
+APPLICATIONS          Client applications, SaaS applications
 LIFECYCLE             Onboarding, Offboarding
 ```
 
 **The groups answer different questions.** The client is who they are.
 Account management is the commercial relationship and what happens next.
 How we work is Lindentech's own way of doing things as it applies here.
-Infrastructure is what they have. Lifecycle is coming and going.
+Infrastructure is what they have. Applications is what they run on it.
+Lifecycle is coming and going.
+
+### The groups close, and that is the point
+
+Added 23/11/2026, when the rail reached twenty entries and became a list
+rather than a structure.
+
+Each group is a button. Closed is the default, the choice is remembered
+per browser in `localStorage`, and a group can be closed **even while you
+are inside it**: forcing the current group open would make the one
+control somebody is most likely to press do nothing, so it closes and
+shows a small **here** instead. Nobody loses their place and nobody
+wonders why the chevron lied.
+
+**The headings now read as headings.** They were `--ink-faint` on
+`--surface`, the quietest thing in the rail, so in both themes the eye
+found fifteen links and no sections. They are `--ink-soft`, bold, with a
+rule above each one. Reported by Glyn, who could not see the sections in
+either light or dark.
 
 **Plan sits in Account management** rather than with the client, which is a
 judgement call: it is what they buy, and the roadmap is what they buy next,
 so the two belong beside each other.
+
+### The header carries what is true wherever you are
+
+Changed 23/11/2026. It read:
+
+```
+Managed Services - Corporate Clients · Managed Services - Premium · Halo 43
+```
+
+Four kinds of fact run together with no labels, so nobody could tell
+which one was the plan, and two of them were about the record rather
+than about the client. It now carries three labelled facts, and they
+stay on screen in every section:
+
+| | |
+|---|---|
+| Plan | What they bought. Every current one, because showing the first and hiding the rest is how somebody quotes the wrong entitlement |
+| Team | Who looks after them |
+| Account manager | Who owns the relationship |
+
+**"Open in Halo" appears only when this client is actually joined to
+Halo**, built from the connected tenant's own address. A tenant with no
+PSA connected never sees it, and a link that goes nowhere is worse than
+no link.
+
+**The sync chip left the header.** When a record last came in is a
+question about the record, so it is on Overview under "Where this client
+came from", with the top level, the customer type and the accounts id
+that used to be in the subtitle. Nothing was dropped; it moved to where
+somebody is already asking that question.
+
+### Domains, Backups, Voice, Internet, VPN are not new tables
+
+Added 23/11/2026. They are the **asset list asked a narrower question**.
+
+Every one of them is already an asset type, seeded in
+`src/domain/assetTypes.js` from a probe of the live Halo tenant: `domain`,
+`website`, `internet_isp`, `vpn`, `voice_information`, `ip_phone`,
+`sim_card`, `backup_information`, `client_application`, `saas_product`.
+A section names the types it covers and filters on them, so a domain is
+recorded once and read from two places rather than recorded twice and
+disagreed about later.
+
+That also answers the question of how this works for somebody who is not
+Lindentech. **The sections follow the type list**, which is owned on
+screen rather than in code, so a company with different infrastructure
+gets different sections.
+
+**A confirmed mapping is what counts.** An asset whose Halo type nobody
+has mapped appears in Assets with the vendor's word for it, and
+deliberately not in a typed section: calling it a domain on the strength
+of a string nobody agreed to is the kind of quiet guess this product is
+built to avoid. Where a client has any, the section says how many and
+where to go and fix it.
+
+Three empty states, because they are three different facts:
+
+| | |
+|---|---|
+| No assets imported at all | A gap in what we have pulled. Says nothing about the client |
+| Assets imported, none of this type | A statement about the client |
+| Assets with an unmapped type | Neither, and named, with the count |
+
+The browser has no bundler, so it cannot import the seed list. The two
+are kept in step by `test/clientSections.test.js`, which reads `app.js`
+as text and fails if a section filters on a key that is not a real type.
+The failure it exists for is silent: rename a key and the section
+quietly reads "no domains recorded", which looks exactly like an honest
+answer.
 
 ### Sections that are not built are still drawn
 
