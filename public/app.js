@@ -9037,7 +9037,7 @@ async function renderClientContacts(pane, data) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['Name', 'Email', 'Phone', 'Site', 'From', '']) hr.append(text('th', h));
+  for (const h of ['Name', 'Job title', 'Email', 'Phone', 'Site', 'In Halo', '']) hr.append(text('th', h));
   thead.append(hr);
   table.append(thead);
   const tbody = document.createElement('tbody');
@@ -9056,21 +9056,47 @@ async function renderClientContacts(pane, data) {
     if (contact.haloInactive) line.append(text('span', 'has left', 'chip warn'));
     if (contact.isServiceAccount) line.append(text('span', 'service account', 'chip'));
     nameCell.append(line);
-    if (contact.jobTitle) nameCell.append(text('div', contact.jobTitle, 'muted'));
     tr.append(nameCell);
 
-    tr.append(text('td', contact.email ?? 'none in Halo', contact.email ? 'mono' : 'muted'));
-    tr.append(text('td', [contact.phone, contact.mobile].filter(Boolean).join(' / ') || 'none recorded',
-      (contact.phone || contact.mobile) ? 'mono' : 'muted'));
+    tr.append(text('td', contact.jobTitle ?? 'none recorded', contact.jobTitle ? '' : 'muted'));
+
+    // An address is worth clicking. One that is missing says so.
+    const emailCell = document.createElement('td');
+    if (contact.email) {
+      const a = document.createElement('a');
+      a.href = `mailto:${contact.email}`;
+      a.textContent = contact.email;
+      a.className = 'mono';
+      emailCell.append(a);
+    } else {
+      emailCell.append(text('span', contact.source === 'halo' ? 'none in Halo' : 'none recorded', 'muted'));
+    }
+    tr.append(emailCell);
+
+    const phones = [contact.phone, contact.mobile].filter(Boolean);
+    tr.append(text('td', phones.join(' / ') || 'none recorded', phones.length ? 'mono' : 'muted'));
     tr.append(text('td', contact.siteName ?? 'no site', contact.siteName ? '' : 'muted'));
 
-    // Where this came from, every time it is read.
+    // Where this came from, every time it is read, and a way back to it.
+    // The address is this tenant's own Halo, from the connector, so the
+    // link works for whoever is connected rather than only for us.
     const from = document.createElement('td');
-    from.append(text('span', contact.source === 'halo' ? 'Halo' : 'typed here',
-      contact.source === 'halo' ? 'chip' : 'chip ok'));
-    if (contact.source === 'halo') {
+    if (contact.haloUrl) {
+      const a = document.createElement('a');
+      a.href = contact.haloUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = `Open in Halo`;
+      from.append(a);
       from.append(text('div', when(contact.lastFetchedAt) ?? 'never fetched',
         contact.lastFetchedAt ? 'when muted' : 'unwritten'));
+    } else if (contact.source === 'halo') {
+      // From Halo, but no address configured to link back to.
+      from.append(text('span', 'Halo', 'chip'));
+      from.append(text('div', when(contact.lastFetchedAt) ?? 'never fetched', 'when muted'));
+    } else {
+      from.append(text('span', 'typed here', 'chip ok'));
+      from.append(text('div', 'Halo does not know about them', 'muted'));
     }
     tr.append(from);
 

@@ -178,3 +178,17 @@ as not existing.
 The import is called **Users** rather than Contacts, because that is what
 Halo calls them and Halo calls Lindentech's own people Agents. Two
 imports, the same two words the source system uses.
+
+### A way back into Halo
+
+Every contact from Halo carries a link to its own page there, built from
+the address in the connector rather than a constant: Lindentech gets
+https://lindentech.halopsa.com/customer?userid=16872, and anybody else
+who connects their own Halo gets theirs. The browser never sees the
+connector config; the link is built on the server.
+
+**Only the contact link exists.** A client, a site, an asset and an agent
+all have pages in Halo too, and the path for each would be a guess from
+here. A link that 404s is worse than no link, because somebody clicks it
+at 2am and concludes the record is gone. One real example of each and
+they go in beside this one.

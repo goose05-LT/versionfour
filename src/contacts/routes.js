@@ -8,6 +8,8 @@ import express from 'express';
 
 import * as contactStore from '../stores/contactStore.js';
 import * as clientStore from '../stores/clientStore.js';
+import * as connectorStore from '../stores/connectorStore.js';
+import { contactUrl } from '../domain/haloLinks.js';
 import * as importService from './contactImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
@@ -71,13 +73,28 @@ router.get('/clients/:clientId', async (req, res, next) => {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
 
-    const contacts = await contactStore.listForClient(req.user.tenantId, req.params.clientId);
+    const [contacts, halo] = await Promise.all([
+      contactStore.listForClient(req.user.tenantId, req.params.clientId),
+      connectorStore.findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null),
+    ]);
+
+    // The link back to Halo is built here, from the address this tenant
+    // configured, so the browser never needs to know how a Halo URL is
+    // shaped and never sees the connector config to find out. Only the
+    // url is read; the secret is masked in that record anyway.
+    const haloBase = halo?.config?.url ?? null;
+
     await req.audit({
       action: Actions.CONTACTS_READ, outcome: 'ok',
       objectType: 'client', objectId: client.id, clientId: client.id,
       detail: { returned: contacts.length },
     });
-    return res.json({ contacts });
+    return res.json({
+      contacts: contacts.map((contact) => ({
+        ...contact,
+        haloUrl: contactUrl(haloBase, contact.haloId),
+      })),
+    });
   } catch (err) {
     return handle(err, res, next);
   }
