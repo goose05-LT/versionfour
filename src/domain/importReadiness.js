@@ -37,7 +37,13 @@ export const REQUIREMENTS = Object.freeze({
       why: 'Halo holds 29,878 contacts. Most have left, are service accounts, or have no address.',
     },
   ],
-  assets: [],
+  assets: [
+    {
+      key: 'filter',
+      label: 'Choose which assets come in',
+      why: 'Halo holds 7,939 assets against managed clients and 2,996 of them are decommissioned, which is the difference between an asset list and an archive.',
+    },
+  ],
   agents: [],
 });
 

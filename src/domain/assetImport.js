@@ -113,13 +113,42 @@ export function changesBetween(existing, incoming) {
 // sitesByHaloId:   the sites already imported, so an asset can be placed.
 // typeBySourceId:  the confirmed mappings. An asset whose type is unmapped
 //                  still imports, with no VersionFour type.
+// What comes in, decided before anything is written. Halo holds 7,939
+// assets against managed clients and 2,996 of them are decommissioned, so
+// the switches are the difference between an asset list and an archive.
+export const DEFAULT_ASSET_FILTER = Object.freeze({
+  // 38% of what Halo returns. A decommissioned laptop is history rather
+  // than infrastructure, and the honest default for a documentation
+  // platform is the list somebody would act on.
+  includeInactive: false,
+  // A type somebody has deliberately excluded. They still come in by
+  // default, flagged, because migration 008 decided that: deleting
+  // documentation on the strength of a filing decision is how a
+  // documentation platform loses things. This makes that a choice.
+  includeExcludedTypes: true,
+});
+
+export function normaliseAssetFilter(filter) {
+  const source = filter ?? {};
+  const bool = (key) => (
+    typeof source[key] === 'boolean' ? source[key] : DEFAULT_ASSET_FILTER[key]
+  );
+  return {
+    includeInactive: bool('includeInactive'),
+    includeExcludedTypes: bool('includeExcludedTypes'),
+  };
+}
+
 export function planAssetImport(
   haloAssets,
   existingAssets = [],
   clientsByHaloId = new Map(),
   sitesByHaloId = new Map(),
   typeBySourceId = new Map(),
+  filter = DEFAULT_ASSET_FILTER,
+  excludedTypeIds = new Set(),
 ) {
+  const rules = normaliseAssetFilter(filter);
   const byHaloId = new Map(
     existingAssets.filter((a) => a.haloId !== null && a.haloId !== undefined)
       .map((a) => [a.haloId, a]),
@@ -145,6 +174,27 @@ export function planAssetImport(
     const client = clientsByHaloId.get(asset.haloClientId);
     if (!client) {
       excluded.push({ asset, reason: 'its client is not imported' });
+      continue;
+    }
+
+    // Decommissioned in Halo. Counted before the type is looked at, so an
+    // asset nobody is bringing in does not also swell the mapping
+    // worklist with a type nobody needs to decide.
+    if (asset.haloInactive && !rules.includeInactive) {
+      excluded.push({ asset, reason: 'inactive in Halo' });
+      continue;
+    }
+
+    // A vendor type somebody deliberately excluded on the type map. By
+    // default they still come in, flagged, because a filing decision
+    // should not delete documentation. This makes leaving them out a
+    // choice somebody takes knowingly.
+    if (
+      !rules.includeExcludedTypes
+      && asset.sourceTypeId !== null
+      && excludedTypeIds.has(asset.sourceTypeId)
+    ) {
+      excluded.push({ asset, reason: `its type is excluded: ${asset.sourceTypeName ?? asset.sourceTypeId}` });
       continue;
     }
 

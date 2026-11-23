@@ -1495,7 +1495,11 @@ state.import = { key: 'clients', adopted: false, versions: {} };
 function adoptImportConfig() {
   if (state.import.adopted) return;
   const assets = $('import-config-assets');
-  assets.append($('asset-map-card'), $('map-table-card'));
+  // The filter first, because it decides what arrives, and the type map
+  // second, because it decides what the arrivals are called.
+  const filter = document.createElement('div');
+  filter.id = 'asset-filter';
+  assets.append(filter, $('asset-map-card'), $('map-table-card'));
   state.import.adopted = true;
 }
 
@@ -1607,7 +1611,7 @@ async function showImport(key) {
   // The configuration each import needs is filled by the screen that owns
   // it, so there is one of each rather than two that nearly agree.
   if (key === 'clients') loadImportFilter();
-  if (key === 'assets') loadAssets();
+  if (key === 'assets') { loadAssetFilter(); loadAssets(); }
   if (key === 'agents') loadAgentMap();
   if (key === 'contacts') loadContactFilter();
 }
@@ -1756,6 +1760,76 @@ function drawImportRuns(detail) {
 // The contact filter, shown with the contact import because it is the
 // decision that import is useless without. Halo holds 29,878 contacts and
 // 44% of them have no email address.
+// Which assets come in. Halo holds 7,939 against managed clients and 2,996
+// of them are decommissioned, so without this the first run brings in an
+// archive and calls it an asset list.
+async function loadAssetFilter() {
+  const holder = $('asset-filter');
+  holder.replaceChildren(text('p', 'Reading...', 'muted'));
+
+  let saved;
+  try {
+    saved = await api('/api/assets/import/filter');
+  } catch (err) {
+    holder.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+  state.import.assetFilterVersion = saved.version;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  const h = document.createElement('h2');
+  h.append(text('span', 'Which assets come in '));
+  h.append(text('span', saved.isDefault ? 'never saved' : 'saved', `chip ${saved.isDefault ? 'warn' : 'ok'}`));
+  card.append(h);
+  card.append(text('p',
+    'Only the clients VersionFour manages, always, and only their assets. These switches decide which of those. Nothing is written until a run happens, and what was left out is counted with the reason.',
+    'muted'));
+
+  const boxes = {};
+  const switches = [
+    ['includeInactive', 'Bring in assets Halo has marked inactive, which is a decommissioned device rather than a missing one'],
+    ['includeExcludedTypes', 'Bring in assets whose Halo type is excluded on the type map, flagged rather than dropped'],
+  ];
+  for (const [key, label] of switches) {
+    const wrap = document.createElement('label');
+    wrap.className = 'checkbox';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = saved.filter[key] === true;
+    boxes[key] = box;
+    wrap.append(box, text('span', label));
+    card.append(wrap);
+  }
+
+  card.append(text('p',
+    'Turning one off later does not reach back and remove what a looser filter already brought in. A filter decides what arrives.',
+    'muted hint'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const save = text('button', 'Save filter', 'small');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      const filter = Object.fromEntries(
+        Object.entries(boxes).map(([key, box]) => [key, box.checked]),
+      );
+      const result = await api('/api/assets/import/filter', {
+        method: 'PUT', body: { filter, version: state.import.assetFilterVersion },
+      });
+      state.import.assetFilterVersion = result.version;
+      toast('Filter saved', 'ok');
+      showImport('assets');
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  bar.append(save);
+  card.append(bar);
+  holder.replaceChildren(card);
+}
+
 async function loadContactFilter() {
   const holder = $('import-config-contacts');
   holder.replaceChildren(text('p', 'Reading...', 'muted'));

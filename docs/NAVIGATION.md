@@ -101,6 +101,30 @@ Configuring the Halo credential and deciding that "Service Desk | Level 2"
 means "Service Desk" here are different jobs, done by different people, on
 different days. The credential is Integrations. The decision is Import.
 
+### Each import's filter sits above its run history
+
+The contact filter was built below it, at y=1023 on a 950px screen, so on
+the screen it was built for it did not exist. Configuration decides what a
+run does and history records what one did, so configuration goes first on
+every import pane.
+
+**Assets have a filter too**, added 23/11/2026. They had only the type map,
+which decides what an asset is called rather than whether it arrives. Halo
+holds 7,939 assets against managed clients and 2,996 of them are inactive,
+so without the filter the first run brought in an archive and called it an
+asset list.
+
+Two switches, and both defaults are arguable rather than obvious:
+
+| | |
+|---|---|
+| Inactive in Halo | **Out** by default. 38% of what Halo returns, and a decommissioned laptop is history rather than infrastructure |
+| An excluded Halo type | **In** by default, flagged. Migration 008 decided that, because deleting documentation on the strength of a filing decision is how a documentation platform loses things |
+
+An asset the filter leaves out is counted with its reason and does not swell
+the type mapping worklist, so nobody is asked to decide what to call a type
+that only decommissioned devices carry.
+
 ---
 
 ## Why People, not Users

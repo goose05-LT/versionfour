@@ -7,7 +7,8 @@ import * as assetStore from '../stores/assetStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
-import { planAssetImport } from '../domain/assetImport.js';
+import * as settingsStore from '../stores/settingsStore.js';
+import { planAssetImport, normaliseAssetFilter, DEFAULT_ASSET_FILTER } from '../domain/assetImport.js';
 import { buildMappingView, mappingSummary, suggestFor } from '../domain/assetTypes.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -213,8 +214,12 @@ export async function buildPlan(tenantId, { onProgress = null } = {}) {
   );
 
   const typeMap = await assetTypeStore.confirmedMap(tenantId, { source: SOURCE });
+  const excludedTypeIds = await assetTypeStore.excludedSourceIds(tenantId, { source: SOURCE });
   const existing = await assetStore.listForImport(tenantId);
-  const plan = planAssetImport(assets, existing, clientsByHaloId, sitesByHaloId, typeMap);
+  const { filter } = await getFilter(tenantId);
+  const plan = planAssetImport(
+    assets, existing, clientsByHaloId, sitesByHaloId, typeMap, filter, excludedTypeIds,
+  );
 
   return { plan, fetched: { assets: assets.length, failed }, clientsSwept: live.length };
 }
@@ -290,6 +295,25 @@ export function presentPlan({ plan, fetched, clientsSwept }) {
     })),
     blocked: plan.blocked.map((row) => ({ name: row.asset.name, reason: row.reason })),
   };
+}
+
+export const FILTER_KEY = 'asset_import_filter';
+
+export async function getFilter(tenantId) {
+  const row = await settingsStore.get(tenantId, FILTER_KEY);
+  return {
+    filter: normaliseAssetFilter(row?.value ?? DEFAULT_ASSET_FILTER),
+    version: row?.version ?? null,
+    // Absent is not empty: never saved and saved-as-the-default are
+    // different facts, and the first run is gated on it being saved.
+    isDefault: !row,
+  };
+}
+
+export async function saveFilter(tenantId, filter, { version = null } = {}) {
+  const cleaned = normaliseAssetFilter(filter);
+  const row = await settingsStore.put(tenantId, FILTER_KEY, cleaned, { version });
+  return { filter: cleaned, version: row.version, isDefault: false };
 }
 
 export async function preview(req, tenantId) {

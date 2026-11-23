@@ -40,13 +40,25 @@ test('what is outstanding says why, not just that', () => {
 });
 
 test('an import with nothing to configure says so out loud', () => {
-  // An empty panel looks broken. "Nothing to configure" does not.
-  for (const key of ['assets', 'agents']) {
-    const r = readiness(key, { enabled: true });
-    assert.equal(r.nothingToConfigure, true);
-    assert.equal(r.canRun, true, `${key} should run once it is turned on`);
+  // An empty panel looks broken. "Nothing to configure" does not. The
+  // agent sync is the only one with no decision of its own: the team map
+  // is a decision but an unmapped team changes nobody, so running it
+  // early is safe and informative.
+  const r = readiness('agents', { enabled: true });
+  assert.equal(r.nothingToConfigure, true);
+  assert.equal(r.canRun, true);
+  assert.deepEqual(REQUIREMENTS.agents, []);
+});
+
+test('the three imports that can run away with themselves all need a filter', () => {
+  // Clients without a top level is every client Halo ever billed.
+  // Contacts without a filter is 29,878 people. Assets without one is
+  // 7,939 including 2,996 that are decommissioned.
+  for (const key of ['clients', 'contacts', 'assets']) {
+    assert.equal(readiness(key, { enabled: true, filterSaved: false }).canRun, false, key);
+    assert.equal(readiness(key, { enabled: true, filterSaved: true }).canRun, true, key);
+    assert.equal(REQUIREMENTS[key].length, 1, key);
   }
-  assert.deepEqual(REQUIREMENTS.assets, []);
 });
 
 test('an unknown import needs nothing rather than throwing', () => {

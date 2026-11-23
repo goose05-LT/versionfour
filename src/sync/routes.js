@@ -26,6 +26,7 @@ router.use(requireAdmin);
 const FILTER_KEYS = Object.freeze({
   clients: 'client_import_filter',
   contacts: 'contact_import_filter',
+  assets: 'asset_import_filter',
 });
 
 async function filterSaved(tenantId, importKey) {

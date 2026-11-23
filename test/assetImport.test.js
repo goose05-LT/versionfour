@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import test, { describe, it } from 'node:test';
 
 import {
   assetName,
   changesBetween,
+  normaliseAssetFilter,
   normaliseHaloAsset,
   planAssetImport,
   statusFor,
@@ -206,4 +207,64 @@ describe('changesBetween', () => {
     const changes = changesBetween(archived, normaliseHaloAsset(haloAsset({ inactive: true })));
     assert.equal(changes.some((c) => c.field === 'status'), false);
   });
+});
+
+// --- which assets come in ----------------------------------------------------
+
+test('decommissioned assets are left out by default, and counted', () => {
+  // 2,996 of the 7,939 against managed clients are inactive in Halo. That
+  // is the difference between an asset list and an archive.
+  const clients = new Map([[1, { id: 'c1', name: 'A client' }]]);
+  const halo = [
+    { id: 10, client_id: 1, inventory_number: 'LIVE', assettype_id: 5, inactive: false },
+    { id: 11, client_id: 1, inventory_number: 'GONE', assettype_id: 5, inactive: true },
+  ];
+
+  const byDefault = planAssetImport(halo, [], clients, new Map(), new Map());
+  assert.equal(byDefault.counts.create, 1);
+  assert.ok(byDefault.excluded.some((e) => e.reason === 'inactive in Halo'));
+
+  const withThem = planAssetImport(halo, [], clients, new Map(), new Map(),
+    { includeInactive: true });
+  assert.equal(withThem.counts.create, 2);
+});
+
+test('an asset nobody is bringing in does not swell the type worklist', () => {
+  // Counted before the type is looked at, so a decommissioned device does
+  // not add a Halo type somebody then has to decide about.
+  const clients = new Map([[1, { id: 'c1', name: 'A client' }]]);
+  const plan = planAssetImport([
+    { id: 11, client_id: 1, inventory_number: 'GONE', assettype_id: 99, assettype_name: 'Old Thing', inactive: true },
+  ], [], clients, new Map(), new Map());
+  assert.equal(plan.counts.create, 0);
+  assert.equal(plan.unmappedTypes.length, 0);
+});
+
+test('a rubbish filter falls back rather than letting everything through', () => {
+  assert.equal(normaliseAssetFilter({ includeInactive: 'yes' }).includeInactive, false);
+  assert.equal(normaliseAssetFilter(null).includeInactive, false);
+  assert.equal(normaliseAssetFilter(undefined).includeExcludedTypes, true);
+});
+
+test('an excluded vendor type comes in by default and can be turned off', () => {
+  // Migration 008 decided an excluded type still imports, flagged, because
+  // deleting documentation on the strength of a filing decision is how a
+  // documentation platform loses things. The switch makes that a choice.
+  const clients = new Map([[1, { id: 'c1', name: 'A client' }]]);
+  const halo = [
+    { id: 20, client_id: 1, inventory_number: 'KEEP', assettype_id: 5, assettype_name: 'Laptop' },
+    { id: 21, client_id: 1, inventory_number: 'FILED', assettype_id: 9, assettype_name: 'Licence' },
+  ];
+  const excludedTypes = new Set(['9']);
+
+  const byDefault = planAssetImport(halo, [], clients, new Map(), new Map(),
+    undefined, excludedTypes);
+  assert.equal(byDefault.counts.create, 2);
+
+  const without = planAssetImport(halo, [], clients, new Map(), new Map(),
+    { includeExcludedTypes: false }, excludedTypes);
+  assert.equal(without.counts.create, 1);
+  assert.match(without.excluded[0].reason, /type is excluded: Licence/);
+  // And it leaves the mapping worklist alone, same as an inactive one.
+  assert.equal(without.unmappedTypes.length, 1);
 });

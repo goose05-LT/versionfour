@@ -146,6 +146,30 @@ router.post('/mappings/accept-suggestions', requireAdmin, async (req, res, next)
   }
 });
 
+router.get('/import/filter', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.getFilter(req.user.tenantId));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.put('/import/filter', requireAdmin, async (req, res, next) => {
+  try {
+    const saved = await assetService.saveFilter(req.user.tenantId, req.body?.filter, {
+      version: req.body?.version ?? null,
+    });
+    await req.audit({
+      action: Actions.ASSET_IMPORT_PREVIEW, outcome: 'ok',
+      objectType: 'asset_import', detail: { change: 'filter saved', ...saved.filter },
+    });
+    return res.json(saved);
+  } catch (err) {
+    if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+    return next(err);
+  }
+});
+
 router.post('/import/preview', requireAdmin, async (req, res, next) => {
   try {
     return res.json(await assetService.preview(req, req.user.tenantId));
