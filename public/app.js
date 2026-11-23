@@ -65,9 +65,14 @@ function when(value) {
 }
 
 // One generic modal, as the house vocabulary says.
-function openModal(title, body) {
+// `wide` is for the dialogs that are a screen rather than a question: a plan
+// inclusion carries a row per plan, the text of what is covered, what is out
+// of scope, who is accountable and which systems it happens in. At 520px
+// that reads as a column of fragments.
+function openModal(title, body, { wide = false } = {}) {
   $('modal-title').textContent = title;
   $('modal-body').replaceChildren(body);
+  document.querySelector('.modal').classList.toggle('wide', wide);
   $('modal-backdrop').hidden = false;
   const focusable = body.querySelector('input, select, button');
   if (focusable) focusable.focus();
@@ -185,7 +190,7 @@ $('signout').addEventListener('click', async () => {
 // 'client' and 'search' have no nav button. They are reached by opening a
 // client or by searching, which is why they are in this list and not in the
 // header.
-const VIEWS = ['overview', 'clients', 'client', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'client', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
 
 // `load` is false when the caller is about to draw something specific on
 // that screen. The loader would otherwise finish after it and reset the
@@ -194,10 +199,15 @@ function showView(name, { load = true } = {}) {
   for (const view of VIEWS) {
     $(`view-${view}`).hidden = view !== name;
   }
-  for (const button of document.querySelectorAll('nav button')) {
+  // Only the top bar. The client page and the admin section have side navs
+  // of their own, and they mark their own current item.
+  for (const button of document.querySelectorAll('header nav button')) {
     button.setAttribute('aria-current', String(button.dataset.view === name));
   }
   if (!load) return;
+  // The admin sections live inside the admin shell, so showing one of them
+  // is the shell's job rather than this function's.
+  if (name === 'admin') return showAdminSection(state.admin.section);
   if (name === 'audit') loadAudit({ reset: true });
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
@@ -1788,8 +1798,6 @@ $('audit-more').addEventListener('click', () => loadAudit());
 
 async function loadUsers() {
   if (!state.usersWired) {
-    $('teams-manage').addEventListener('click', manageTeams);
-    $('systems-manage').addEventListener('click', manageSystems);
     $('agents-sync-open').addEventListener('click', toggleAgentSync);
     state.usersWired = true;
   }
@@ -2537,7 +2545,7 @@ async function openStandard(id) {
     body.append(actions);
   }
 
-  openModal(standard.title, body);
+  openModal(standard.title, body, { wide: true });
 }
 
 async function newStandard() {
@@ -4665,7 +4673,7 @@ async function openInclusion(featureId) {
   }
   body.append(actions);
 
-  openModal(feature.name, body);
+  openModal(feature.name, body, { wide: true });
 }
 
 async function editSection(feature, section) {
@@ -6074,7 +6082,7 @@ async function managePlanGroups() {
 // is the same shape in both places and two nearly-identical screens is how
 // they drift apart.
 
-state.raci = { teams: null, systems: null };
+state.raci = { teams: null, roles: null, systems: null };
 
 async function teamOptions() {
   if (state.raci.teams) return state.raci.teams;
@@ -6096,8 +6104,29 @@ async function systemOptions() {
   return state.raci.systems;
 }
 
+async function roleOptions() {
+  if (state.raci.roles) return state.raci.roles;
+  try {
+    state.raci.roles = (await api('/api/accountability/roles')).roles;
+  } catch {
+    state.raci.roles = [];
+  }
+  return state.raci.roles;
+}
+
 function whoLabel(entry) {
-  return entry.userName ?? entry.teamName ?? 'somebody who no longer exists';
+  return entry.userName ?? entry.roleName ?? entry.teamName
+    ?? 'somebody who no longer exists';
+}
+
+// A team, a role and a person are three different answers, so the screen
+// says which rather than printing three kinds of name in one typeface. A
+// team is whose area it is, a role is whose job it is.
+function whoChip(entry) {
+  if (entry.userId) return text('span', 'person', 'chip');
+  if (entry.roleId) return text('span', 'role', 'chip');
+  if (entry.teamId) return text('span', 'team', 'chip');
+  return text('span', 'gone', 'chip warn');
 }
 
 // Draws into a container and reloads itself after a change, so the caller
@@ -6147,7 +6176,10 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
   block.append(head);
 
   if (result.accountable) {
-    block.append(text('div', whoLabel(result.accountable), 'intro'));
+    const named = document.createElement('div');
+    named.className = 'intro who-line';
+    named.append(text('span', whoLabel(result.accountable)), whoChip(result.accountable));
+    block.append(named);
     if (result.accountable.note) block.append(text('div', result.accountable.note, 'muted'));
   } else {
     block.append(text('div',
@@ -6191,7 +6223,8 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
     for (const entry of result.responsible) {
       const row = document.createElement('div');
       row.className = 'link-row';
-      row.append(text('span', entry.userId ? 'person' : 'team', 'kind'));
+      const kind = entry.userId ? 'person' : (entry.roleId ? 'role' : 'team');
+      row.append(text('span', kind, 'kind'));
       row.append(text('span', whoLabel(entry)));
       if (entry.note) row.append(text('span', entry.note, 'muted'));
       if (admin) {
@@ -6276,8 +6309,9 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
 }
 
 async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
-  const [teams, users] = await Promise.all([
+  const [teams, roles, users] = await Promise.all([
     teamOptions(),
+    roleOptions(),
     api('/api/users').then((r) => r.users ?? []).catch(() => []),
   ]);
 
@@ -6292,32 +6326,40 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
   }
 
   const wrap = document.createElement('label');
-  wrap.append(text('span', 'A team, or a named person'));
+  wrap.append(text('span', 'A team, a role, or a named person'));
   const select = document.createElement('select');
   const none = text('option', 'Choose');
   none.value = '';
   select.append(none);
 
-  const teamGroup = document.createElement('optgroup');
-  teamGroup.label = 'Teams';
-  for (const team of teams) {
-    const option = document.createElement('option');
-    option.value = `team:${team.id}`;
-    option.textContent = team.name;
-    teamGroup.append(option);
+  // Three groups, in the order of how durable the answer is. A team outlasts
+  // a role and a role outlasts the person holding it.
+  const groups = [
+    ['Teams', 'team', teams, (t) => t.name],
+    ['Roles', 'role', roles, (r) => (r.holders?.length
+      ? `${r.name} (${r.holders.map((h) => h.name).join(', ')})`
+      : `${r.name} (nobody holds it)`)],
+    ['People', 'user', users, (u) => u.name],
+  ];
+  for (const [label, prefix, rows, naming] of groups) {
+    if (!rows.length) continue;
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const row of rows) {
+      const option = document.createElement('option');
+      option.value = `${prefix}:${row.id}`;
+      option.textContent = naming(row);
+      group.append(option);
+    }
+    select.append(group);
   }
-  select.append(teamGroup);
-
-  const userGroup = document.createElement('optgroup');
-  userGroup.label = 'People';
-  for (const user of users) {
-    const option = document.createElement('option');
-    option.value = `user:${user.id}`;
-    option.textContent = user.name;
-    userGroup.append(option);
-  }
-  select.append(userGroup);
   wrap.append(select);
+
+  if (!teams.length && !roles.length) {
+    body.append(text('p',
+      'There are no teams and no roles yet. Both lists are in Admin, and a named person works in the meantime.',
+      'unwritten'));
+  }
 
   const noteWrap = document.createElement('label');
   noteWrap.append(text('span', 'Why them, if it is not obvious'));
@@ -6326,7 +6368,7 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
 
   body.append(wrap, noteWrap);
   body.append(text('p',
-    'A team is usually the better answer. People change and the work does not.',
+    'A team is whose area it is, a role is whose job it is, a person is this one by name. The first two outlast the third: people change and the work does not.',
     'muted'));
 
   const actions = document.createElement('div');
@@ -6335,7 +6377,7 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
   save.type = 'button';
   save.className = 'primary';
   save.addEventListener('click', async () => {
-    if (!select.value) return toast('Choose a team or a person', 'bad');
+    if (!select.value) return toast('Choose a team, a role or a person', 'bad');
     const [what, id] = select.value.split(':');
     try {
       const result = await api(`/api/accountability/${subjectType}/${subjectId}`, {
@@ -6343,6 +6385,7 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
         body: {
           kind,
           teamId: what === 'team' ? id : null,
+          roleId: what === 'role' ? id : null,
           userId: what === 'user' ? id : null,
           note: note.value.trim() || null,
         },
@@ -6523,7 +6566,307 @@ async function editClientOwnership(client, onSaved = loadClients) {
 // onboarding and the client list. They live beside Users because that is
 // where the rest of "who is who" already is.
 
-async function manageTeams() {
+// --- the admin section -------------------------------------------------------
+//
+// Seven screens that used to be seven entries in the top navigation. They
+// belong together: they are what gets set up once and then relied on, they
+// are all administrator only, and the top bar was carrying eleven things.
+//
+// The sections themselves are not rebuilt. app.js moves the existing
+// elements into the pane at startup, so each keeps its markup and its
+// wiring and only the way in changes. A second nearly-identical screen is
+// how two screens drift apart.
+
+const ADMIN_SECTIONS = [
+  { key: 'people', name: 'People', view: 'users' },
+  { key: 'teams', name: 'Teams' },
+  { key: 'roles', name: 'Roles' },
+  { key: 'systems', name: 'Systems' },
+  { key: 'integrations', name: 'Integrations', view: 'connectors' },
+  { key: 'import', name: 'Import', view: 'import' },
+  { key: 'audit', name: 'Audit log', view: 'audit' },
+];
+
+state.admin = { section: 'people', adopted: false };
+
+function adminHolder(section) {
+  return section.view ? $(`view-${section.view}`) : $(`admin-${section.key}`);
+}
+
+function adoptAdminSections() {
+  if (state.admin.adopted) return;
+  const pane = $('admin-pane');
+  for (const section of ADMIN_SECTIONS) {
+    if (section.view) {
+      pane.append($(`view-${section.view}`));
+    } else {
+      const holder = document.createElement('div');
+      holder.id = `admin-${section.key}`;
+      holder.hidden = true;
+      pane.append(holder);
+    }
+  }
+  state.admin.adopted = true;
+}
+
+function drawAdminNav() {
+  const nav = $('admin-nav');
+  nav.replaceChildren();
+  for (const section of ADMIN_SECTIONS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-current', String(section.key === state.admin.section));
+    button.append(text('span', section.name));
+    button.addEventListener('click', () => showAdminSection(section.key));
+    nav.append(button);
+  }
+}
+
+function showAdminSection(key) {
+  adoptAdminSections();
+  state.admin.section = key;
+  for (const section of ADMIN_SECTIONS) {
+    adminHolder(section).hidden = section.key !== key;
+  }
+  drawAdminNav();
+
+  if (key === 'people') loadUsers();
+  if (key === 'teams') renderTeams();
+  if (key === 'roles') renderRoles();
+  if (key === 'systems') renderSystems();
+  if (key === 'integrations') loadConnectors();
+  if (key === 'import') { loadSync(); loadImportFilter(); }
+  if (key === 'audit') loadAudit({ reset: true });
+}
+
+// --- roles --------------------------------------------------------------------
+//
+// A role is a job somebody holds. A team is a group they belong to. Both can
+// be accountable and they answer different questions, which is why they are
+// two lists: Technical Account Manager is a role, Service Desk | Corporate
+// is a team, and one list holding both was one list meaning two things.
+
+async function renderRoles() {
+  const holder = $('admin-roles');
+  holder.replaceChildren(text('p', 'Reading...', 'muted'));
+
+  let roles;
+  let users;
+  try {
+    state.raci.roles = null;
+    [roles, users] = await Promise.all([
+      roleOptions(),
+      api('/api/users').then((r) => r.users ?? []).catch(() => []),
+    ]);
+  } catch (err) {
+    return toast(err.message, 'bad');
+  }
+
+  const admin = state.user?.role === 'admin';
+  const body = document.createElement('div');
+  body.append(text('h2', 'Roles'));
+  body.append(text('p',
+    'A job somebody holds, not a group they belong to. Technical Account Manager is a role. Patching Coordinator is a role. Service Desk is a team, and teams are the list next door.',
+    'muted'));
+
+  if (!roles.length) {
+    body.append(cpEmpty(
+      'No roles yet',
+      'Nothing has been typed here. That is not the same as Lindentech having no roles, and until one exists, accountability can only be a team or a named person.',
+    ));
+  }
+
+  for (const role of roles) {
+    const row = document.createElement('div');
+    row.className = 'section-block';
+    const head = document.createElement('div');
+    head.className = 'section-head';
+    head.append(text('b', role.name));
+    // Nobody holding a role is worth seeing. It is the most likely reason a
+    // thing that looks assigned is not actually anybody's.
+    head.append(text('span',
+      role.holders.length ? `${role.holders.length} holding it` : 'nobody holds it',
+      `chip ${role.holders.length ? '' : 'warn'}`.trim()));
+    head.append(text('span', `named on ${role.responsibilityCount} things`, 'chip'));
+
+    if (admin) {
+      const edit = text('button', 'Edit', 'small');
+      edit.type = 'button';
+      edit.addEventListener('click', () => editRole(role));
+      const give = text('button', 'Give it to somebody', 'small');
+      give.type = 'button';
+      give.addEventListener('click', () => giveRole(role, users));
+      const remove = text('button', 'Delete', 'small');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`Delete the role "${role.name}"?`)) return;
+        try {
+          await api(`/api/accountability/roles/${role.id}`, { method: 'DELETE' });
+          toast('Role deleted', 'ok');
+          renderRoles();
+        } catch (err) {
+          // A role somebody is still accountable through is not deleted out
+          // from under them, and the message says what is in the way.
+          toast(err.message, 'bad');
+        }
+      });
+      head.append(edit, give, remove);
+    }
+    row.append(head);
+
+    if (role.description) row.append(text('div', role.description, 'intro'));
+
+    for (const holder_ of role.holders) {
+      const line = document.createElement('div');
+      line.className = 'link-row';
+      line.append(text('span', 'holds it', 'kind'));
+      line.append(text('span', holder_.name));
+      if (holder_.note) line.append(text('span', holder_.note, 'muted'));
+      if (admin) {
+        const take = text('button', 'Take it back', 'small');
+        take.type = 'button';
+        take.addEventListener('click', async () => {
+          try {
+            await api(`/api/accountability/holders/${holder_.id}`, { method: 'DELETE' });
+            renderRoles();
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        });
+        line.append(take);
+      }
+      row.append(line);
+    }
+    body.append(row);
+  }
+
+  if (admin) {
+    const actions = document.createElement('div');
+    actions.className = 'toolbar';
+    const add = text('button', 'New role', 'primary');
+    add.type = 'button';
+    add.addEventListener('click', () => editRole(null));
+    actions.append(add);
+    body.append(actions);
+  }
+
+  holder.replaceChildren(body);
+}
+
+async function editRole(role) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'Name'));
+  const name = document.createElement('input');
+  name.value = role?.name ?? '';
+  name.placeholder = 'Patching Coordinator';
+  nameWrap.append(name);
+
+  const descWrap = document.createElement('label');
+  descWrap.append(text('span', 'What this role is for'));
+  const desc = document.createElement('textarea');
+  desc.rows = 3;
+  desc.value = role?.description ?? '';
+  descWrap.append(desc);
+
+  body.append(nameWrap, descWrap);
+  body.append(text('p',
+    'Say what the job is rather than who does it today. The holder changes and the job does not.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', role ? 'Save' : 'Create', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    if (!name.value.trim()) return toast('A role needs a name', 'bad');
+    try {
+      if (role) {
+        await api(`/api/accountability/roles/${role.id}`, {
+          method: 'PATCH',
+          body: { version: role.version, name: name.value.trim(), description: desc.value.trim() || null },
+        });
+      } else {
+        await api('/api/accountability/roles', {
+          method: 'POST',
+          body: { name: name.value.trim(), description: desc.value.trim() || null },
+        });
+      }
+      closeModal();
+      toast('Saved', 'ok');
+      renderRoles();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(role ? role.name : 'A new role', body);
+}
+
+async function giveRole(role, users) {
+  const held = new Set(role.holders.map((h) => String(h.userId)));
+  const free = users.filter((u) => !held.has(String(u.id)));
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  if (!free.length) {
+    body.append(text('p',
+      'Everybody with an account already holds this role.',
+      'muted'));
+    openModal(role.name, body);
+    return;
+  }
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Who holds it'));
+  const select = document.createElement('select');
+  for (const user of free) {
+    const option = document.createElement('option');
+    option.value = user.id;
+    option.textContent = user.teamName ? `${user.name} (${user.teamName})` : user.name;
+    select.append(option);
+  }
+  wrap.append(select);
+
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'For which clients, or since when, if it matters'));
+  const note = document.createElement('input');
+  noteWrap.append(note);
+
+  body.append(wrap, noteWrap);
+  body.append(text('p',
+    'More than one person can hold a role. Two account managers is not a conflict.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Give it to them', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/accountability/roles/${role.id}/holders`, {
+        method: 'POST',
+        body: { userId: select.value, note: note.value.trim() || null },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      renderRoles();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(role.name, body);
+}
+
+async function renderTeams() {
+  const holder = $('admin-teams');
+  holder.replaceChildren(text('p', 'Reading...', 'muted'));
   let teams;
   try {
     state.raci.teams = null;
@@ -6535,9 +6878,17 @@ async function manageTeams() {
 
   const admin = state.user?.role === 'admin';
   const body = document.createElement('div');
+  body.append(text('h2', 'Teams'));
   body.append(text('p',
-    'Who does the work. A team rather than a person, because people change and the work does not.',
+    'A group of people, not a job one of them holds. Service Desk is a team. Technical Account Manager is a role, and roles are the list next door. Halo has its own team names and they are translated onto these, under People.',
     'muted'));
+
+  if (!teams.length) {
+    body.append(cpEmpty(
+      'No teams yet',
+      'Nothing has been typed here. That is not the same as Lindentech having no teams, and until one exists, accountability can only be a role or a named person.',
+    ));
+  }
 
   for (const team of teams) {
     const row = document.createElement('div');
@@ -6560,7 +6911,7 @@ async function manageTeams() {
             method: 'PATCH', body: { version: team.version, name: name.trim() },
           });
           state.raci.teams = null;
-          manageTeams();
+          renderTeams();
         } catch (err) {
           toast(err.message, 'bad');
         }
@@ -6575,7 +6926,7 @@ async function manageTeams() {
           await api(`/api/accountability/teams/${team.id}`, { method: 'DELETE' });
           state.raci.teams = null;
           toast('Team deleted', 'ok');
-          manageTeams();
+          renderTeams();
         } catch (err) {
           // A team somebody is still accountable to is not deleted out from
           // under them, and the message says what is in the way.
@@ -6602,7 +6953,7 @@ async function manageTeams() {
       try {
         await api('/api/accountability/teams', { method: 'POST', body: { name: name.trim() } });
         state.raci.teams = null;
-        manageTeams();
+        renderTeams();
       } catch (err) {
         toast(err.message, 'bad');
       }
@@ -6611,10 +6962,12 @@ async function manageTeams() {
     body.append(actions);
   }
 
-  openModal('Teams', body);
+  holder.replaceChildren(body);
 }
 
-async function manageSystems() {
+async function renderSystems() {
+  const holder = $('admin-systems');
+  holder.replaceChildren(text('p', 'Reading...', 'muted'));
   let systems;
   try {
     state.raci.systems = null;
@@ -6655,7 +7008,7 @@ async function manageSystems() {
             method: 'PATCH', body: { version: system.version, retired: !system.retiredAt },
           });
           state.raci.systems = null;
-          manageSystems();
+          renderSystems();
         } catch (err) {
           toast(err.message, 'bad');
         }
@@ -6678,7 +7031,7 @@ async function manageSystems() {
     body.append(actions);
   }
 
-  openModal('Systems', body);
+  holder.replaceChildren(body);
 }
 
 async function editSystem(system) {
@@ -6724,7 +7077,7 @@ async function editSystem(system) {
       }
       state.raci.systems = null;
       closeModal();
-      manageSystems();
+      renderSystems();
     } catch (err) {
       toast(err.message, 'bad');
     }
@@ -6743,7 +7096,7 @@ async function editSystem(system) {
 // lot in one place. This is that page, and where a feature screen already
 // knows how to draw something it is handed this pane rather than copied.
 
-state.client = { id: null, data: null, section: 'overview', counts: {} };
+state.client = { id: null, data: null, section: 'overview', counts: {}, showInactiveSites: false };
 
 function cpCard(title) {
   const el = document.createElement('div');
@@ -6805,7 +7158,13 @@ async function openClient(id, section = 'overview') {
     id,
     data,
     section,
-    counts: { assets: data.assets.length, sites: data.sites.length },
+    // Active sites. The inactive ones are not lost: the Sites section says
+    // how many there are and offers to show them.
+    counts: {
+      assets: data.assets.length,
+      sites: data.sites.filter((s) => s.status === 'active').length,
+    },
+    showInactiveSites: false,
   };
   showView('client');
   drawClientHead();
@@ -7771,6 +8130,37 @@ function renderClientSites(pane, data) {
     return;
   }
 
+  // A site Halo has marked inactive is still a fact about this client, so it
+  // is hidden rather than dropped, and the screen always says how many are
+  // behind the toggle. A list that quietly shows four of six is the same lie
+  // as a stale page that looks fresh.
+  const inactive = data.sites.filter((s) => s.status !== 'active');
+  const showAll = state.client.showInactiveSites === true;
+  const shown = showAll ? data.sites : data.sites.filter((s) => s.status === 'active');
+
+  if (inactive.length) {
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(text('span',
+      showAll
+        ? `Showing all ${data.sites.length}, including ${inactive.length} inactive in Halo`
+        : `${inactive.length} of ${data.sites.length} are inactive in Halo and hidden`,
+      'muted'));
+    bar.append(cpButton(showAll ? 'Hide the inactive ones' : 'Show them anyway', () => {
+      state.client.showInactiveSites = !showAll;
+      showClientSection('sites');
+    }));
+    head.append(bar);
+  }
+
+  if (!shown.length) {
+    pane.append(cpEmpty(
+      'Every site is inactive in Halo',
+      `All ${data.sites.length} of them. That is worth knowing rather than reading as no sites at all.`,
+    ));
+    return;
+  }
+
   const card_ = cpCard(null);
   card_.className = 'card flush';
   const table = document.createElement('table');
@@ -7780,7 +8170,7 @@ function renderClientSites(pane, data) {
   thead.append(hr);
   table.append(thead);
   const tbody = document.createElement('tbody');
-  for (const site of data.sites) {
+  for (const site of shown) {
     const tr = document.createElement('tr');
     tr.append(text('td', site.name));
     // No address fetched and a site with no address are different facts.

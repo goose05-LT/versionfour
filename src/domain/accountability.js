@@ -26,16 +26,33 @@ export const SUBJECTS = [
   'client',
 ];
 
-function label(entry) {
-  return entry.userName ?? entry.teamName ?? 'somebody who no longer exists';
+// Three ways to name somebody, and they are different answers rather than
+// three spellings of one. A team says whose area this is. A role says whose
+// job it is: Technical Account Manager is a role, Service Desk is a team. A
+// person says this one, by name, which is the narrowest and the most
+// fragile, because people change and the work does not.
+export function whoKind(entry) {
+  if (!entry) return null;
+  if (entry.userId) return 'person';
+  if (entry.roleId) return 'role';
+  if (entry.teamId) return 'team';
+  return null;
 }
 
-// Sort so a screen reads the same way every time: teams before named people,
-// then alphabetically. Nobody should have to wonder why the order changed.
+function label(entry) {
+  return entry.userName ?? entry.roleName ?? entry.teamName
+    ?? 'somebody who no longer exists';
+}
+
+// Sort so a screen reads the same way every time: teams, then roles, then
+// named people, alphabetically within each. Nobody should have to wonder why
+// the order changed.
+const RANK = { team: 0, role: 1, person: 2 };
+
 function order(a, b) {
-  const aTeam = a.teamId ? 0 : 1;
-  const bTeam = b.teamId ? 0 : 1;
-  return aTeam - bTeam || label(a).localeCompare(label(b));
+  const aRank = RANK[whoKind(a)] ?? 3;
+  const bRank = RANK[whoKind(b)] ?? 3;
+  return aRank - bRank || label(a).localeCompare(label(b));
 }
 
 // What a subject's row of responsibilities actually says.
@@ -121,10 +138,11 @@ export function summarise(bySubject = new Map()) {
 // one. Saying so before the change beats discovering it after.
 export function accountableChange(entries = [], next) {
   const { accountable } = resolve(entries);
-  const nextLabel = next?.userName ?? next?.teamName ?? 'nobody';
+  const nextLabel = next?.userName ?? next?.roleName ?? next?.teamName ?? 'nobody';
 
   if (!accountable) return { replaces: null, text: `${nextLabel} becomes accountable.` };
   if (String(accountable.teamId ?? '') === String(next?.teamId ?? '')
+      && String(accountable.roleId ?? '') === String(next?.roleId ?? '')
       && String(accountable.userId ?? '') === String(next?.userId ?? '')) {
     return { replaces: null, text: `${nextLabel} is already accountable.` };
   }

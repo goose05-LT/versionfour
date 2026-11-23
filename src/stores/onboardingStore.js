@@ -15,7 +15,7 @@ const TEMPLATE_COLUMNS = `
 
 const TEMPLATE_STEP_COLUMNS = `
   id, tenant_id, template_id, stage, position, title, detail, required,
-  role_id, domain_id, process_template_id, standard_id,
+  team_id, role_id, domain_id, process_template_id, standard_id,
   version, created_at, updated_at, deleted_at
 `;
 
@@ -27,7 +27,7 @@ const RUN_COLUMNS = `
 
 const RUN_STEP_COLUMNS = `
   id, tenant_id, onboarding_id, template_step_id, stage, position, title,
-  detail, required, role_id, domain_id, process_template_id, standard_id,
+  detail, required, team_id, role_id, domain_id, process_template_id, standard_id,
   state, note, assignee_user_id, settled_by, settled_at,
   version, created_at, updated_at, deleted_at
 `;
@@ -90,10 +90,11 @@ export async function createTemplate(tenantId, data) {
 export async function templateSteps(tenantId, templateId) {
   const { rows } = await query(
     `SELECT ${prefixed(TEMPLATE_STEP_COLUMNS, 's')},
-            r.name AS role_name, d.name AS domain_name,
+            t.name AS team_name, r.name AS role_name, d.name AS domain_name,
             p.name AS process_name, st.title AS standard_title
        FROM onboarding_template_steps s
-       LEFT JOIN teams r ON r.id = s.role_id
+       LEFT JOIN teams t ON t.id = s.team_id AND t.deleted_at IS NULL
+       LEFT JOIN roles r ON r.id = s.role_id AND r.deleted_at IS NULL
        LEFT JOIN technology_domains d ON d.id = s.domain_id
        LEFT JOIN process_templates p ON p.id = s.process_template_id
        LEFT JOIN standards st ON st.id = s.standard_id
@@ -108,18 +109,18 @@ export async function addTemplateStep(tenantId, templateId, data) {
   const { rows } = await query(
     `INSERT INTO onboarding_template_steps
        (tenant_id, template_id, stage, position, title, detail, required,
-        role_id, domain_id, process_template_id, standard_id)
+        team_id, role_id, domain_id, process_template_id, standard_id)
      VALUES ($1, $2, $3,
              COALESCE($4, (SELECT COALESCE(max(position), 0) + 10
                              FROM onboarding_template_steps
                             WHERE template_id = $2 AND deleted_at IS NULL)),
-             $5, $6, COALESCE($7, true), $8, $9, $10, $11)
+             $5, $6, COALESCE($7, true), $8, $9, $10, $11, $12)
      RETURNING ${TEMPLATE_STEP_COLUMNS}`,
     [
       tenantId, templateId, data.stage ?? 'general', data.position ?? null,
       data.title, data.detail ?? null,
       data.required === undefined ? null : Boolean(data.required),
-      data.roleId ?? null, data.domainId ?? null,
+      data.teamId ?? null, data.roleId ?? null, data.domainId ?? null,
       data.processTemplateId ?? null, data.standardId ?? null,
     ],
   );
@@ -134,10 +135,11 @@ export async function updateTemplateStep(tenantId, id, data, version) {
             title = COALESCE($6, title),
             detail = COALESCE($7, detail),
             required = COALESCE($8, required),
-            role_id = COALESCE($9, role_id),
-            domain_id = COALESCE($10, domain_id),
-            process_template_id = COALESCE($11, process_template_id),
-            standard_id = COALESCE($12, standard_id),
+            team_id = CASE WHEN $9::boolean THEN $10 ELSE team_id END,
+            role_id = CASE WHEN $11::boolean THEN $12 ELSE role_id END,
+            domain_id = COALESCE($13, domain_id),
+            process_template_id = COALESCE($14, process_template_id),
+            standard_id = COALESCE($15, standard_id),
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
@@ -146,7 +148,11 @@ export async function updateTemplateStep(tenantId, id, data, version) {
       tenantId, id, version, data.stage ?? null, data.position ?? null,
       data.title ?? null, data.detail ?? null,
       data.required === undefined ? null : Boolean(data.required),
-      data.roleId ?? null, data.domainId ?? null,
+      // Whose job it is can be cleared as well as set, and a team and a role
+      // are two separate instructions. COALESCE cannot say "make this null".
+      Object.prototype.hasOwnProperty.call(data, 'teamId'), data.teamId ?? null,
+      Object.prototype.hasOwnProperty.call(data, 'roleId'), data.roleId ?? null,
+      data.domainId ?? null,
       data.processTemplateId ?? null, data.standardId ?? null,
     ],
   );
@@ -205,11 +211,12 @@ export async function findRun(tenantId, id) {
 export async function runSteps(tenantId, onboardingId) {
   const { rows } = await query(
     `SELECT ${prefixed(RUN_STEP_COLUMNS, 's')},
-            r.name AS role_name, d.name AS domain_name,
+            t.name AS team_name, r.name AS role_name, d.name AS domain_name,
             p.name AS process_name, st.title AS standard_title,
             a.name AS assignee_name, b.name AS settled_by_name
        FROM client_onboarding_steps s
-       LEFT JOIN teams r ON r.id = s.role_id
+       LEFT JOIN teams t ON t.id = s.team_id AND t.deleted_at IS NULL
+       LEFT JOIN roles r ON r.id = s.role_id AND r.deleted_at IS NULL
        LEFT JOIN technology_domains d ON d.id = s.domain_id
        LEFT JOIN process_templates p ON p.id = s.process_template_id
        LEFT JOIN standards st ON st.id = s.standard_id
@@ -242,12 +249,12 @@ export async function startRun(tenantId, data, steps) {
       await client.query(
         `INSERT INTO client_onboarding_steps
            (tenant_id, onboarding_id, template_step_id, stage, position, title,
-            detail, required, role_id, domain_id, process_template_id, standard_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            detail, required, team_id, role_id, domain_id, process_template_id, standard_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           tenantId, run.id, step.templateStepId ?? null, step.stage,
           step.position, step.title, step.detail ?? null, step.required !== false,
-          step.roleId ?? null, step.domainId ?? null,
+          step.teamId ?? null, step.roleId ?? null, step.domainId ?? null,
           step.processTemplateId ?? null, step.standardId ?? null,
         ],
       );
@@ -282,18 +289,18 @@ export async function addRunStep(tenantId, onboardingId, data) {
   const { rows } = await query(
     `INSERT INTO client_onboarding_steps
        (tenant_id, onboarding_id, stage, position, title, detail, required,
-        role_id, domain_id)
+        team_id, role_id, domain_id)
      VALUES ($1, $2, $3,
              COALESCE($4, (SELECT COALESCE(max(position), 0) + 1
                              FROM client_onboarding_steps
                             WHERE onboarding_id = $2 AND deleted_at IS NULL)),
-             $5, $6, COALESCE($7, true), $8, $9)
+             $5, $6, COALESCE($7, true), $8, $9, $10)
      RETURNING ${RUN_STEP_COLUMNS}`,
     [
       tenantId, onboardingId, data.stage ?? 'general', data.position ?? null,
       data.title, data.detail ?? null,
       data.required === undefined ? null : Boolean(data.required),
-      data.roleId ?? null, data.domainId ?? null,
+      data.teamId ?? null, data.roleId ?? null, data.domainId ?? null,
     ],
   );
   return camelKeys(rows[0]);

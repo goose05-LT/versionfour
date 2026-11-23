@@ -320,6 +320,22 @@ input[type="checkbox"] {
   overflow-y: auto;
 }
 
+/* A dialog that is a screen rather than a question: a plan inclusion, a
+   standard. Two columns where there is room, one where there is not. */
+.modal.wide { width: min(920px, 100%); }
+
+/* A name and the chip saying whether it is a team, a role or a person. */
+.who-line { display: flex; align-items: center; gap: 8px; }
+
+@media (min-width: 900px) {
+  .modal.wide .modal-columns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+}
+
 .modal-head {
   display: flex;
   align-items: baseline;

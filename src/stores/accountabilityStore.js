@@ -11,14 +11,19 @@ const TEAM_COLUMNS = `
   version, created_at, updated_at, deleted_at
 `;
 
+const ROLE_COLUMNS = `
+  id, tenant_id, key, name, description, position,
+  version, created_at, updated_at, deleted_at
+`;
+
 const SYSTEM_COLUMNS = `
   id, tenant_id, key, name, vendor, purpose, url, position, retired_at,
   version, created_at, updated_at, deleted_at
 `;
 
 const RESPONSIBILITY_COLUMNS = `
-  id, tenant_id, subject_type, subject_id, kind, team_id, user_id, note,
-  created_by, version, created_at, updated_at, deleted_at
+  id, tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id,
+  note, created_by, version, created_at, updated_at, deleted_at
 `;
 
 function prefixed(columns, alias) {
@@ -99,6 +104,137 @@ export async function deleteTeam(tenantId, id) {
     if (!rows[0]) throw new NotFoundError('team not found');
     return { ok: true };
   });
+}
+
+// --- roles ------------------------------------------------------------------
+//
+// A role is a job somebody holds. A team is a group they belong to. Both can
+// be accountable, and they answer different questions: a team answers whose
+// area this is, a role answers whose job it is. Technical Account Manager is
+// a role. Service Desk | Corporate is a team.
+
+export async function listRoles(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(ROLE_COLUMNS, 'r')},
+            (SELECT count(*)::integer FROM user_roles ur
+              WHERE ur.role_id = r.id AND ur.deleted_at IS NULL) AS holder_count,
+            (SELECT count(*)::integer FROM responsibilities x
+              WHERE x.role_id = r.id AND x.deleted_at IS NULL) AS responsibility_count
+       FROM roles r
+      WHERE r.tenant_id = $1 AND r.deleted_at IS NULL
+      ORDER BY r.position, lower(r.name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createRole(tenantId, data) {
+  const { rows } = await query(
+    `INSERT INTO roles (tenant_id, key, name, description, position)
+     VALUES ($1, $2, $3, $4,
+             COALESCE($5, (SELECT COALESCE(max(position), 0) + 10
+                             FROM roles WHERE tenant_id = $1 AND deleted_at IS NULL)))
+     RETURNING ${ROLE_COLUMNS}`,
+    [tenantId, data.key, data.name, data.description ?? null, data.position ?? null],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function updateRole(tenantId, id, data, version) {
+  const { rows } = await query(
+    `UPDATE roles
+        SET name = COALESCE($4, name),
+            description = CASE WHEN $5::boolean THEN $6 ELSE description END,
+            position = COALESCE($7, position),
+            version = version + 1,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${ROLE_COLUMNS}`,
+    [
+      tenantId, id, version, data.name ?? null,
+      Object.prototype.hasOwnProperty.call(data, 'description'),
+      data.description ?? null, data.position ?? null,
+    ],
+  );
+  if (!rows[0]) {
+    const current = await query(
+      'SELECT id FROM roles WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL',
+      [tenantId, id],
+    );
+    if (!current.rows[0]) throw new NotFoundError('role not found');
+    throw new ConflictError('This role was changed by somebody else. Reload and try again.');
+  }
+  return camelKeys(rows[0]);
+}
+
+// A role somebody is still accountable through is not deleted out from under
+// them, and the message says what is in the way.
+export async function deleteRole(tenantId, id) {
+  return tx(async (client) => {
+    const { rows: used } = await client.query(
+      `SELECT count(*)::integer AS n FROM responsibilities
+        WHERE tenant_id = $1 AND role_id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    if (used[0].n > 0) {
+      throw new ConflictError(
+        `That role is named on ${used[0].n} thing${used[0].n === 1 ? '' : 's'}. Move those first.`,
+      );
+    }
+    await client.query(
+      `UPDATE user_roles SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND role_id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    const { rows } = await client.query(
+      `UPDATE roles SET deleted_at = now(), updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError('role not found');
+    return { ok: true };
+  });
+}
+
+// --- who holds which role ----------------------------------------------------
+
+export async function listRoleHolders(tenantId, { roleId = null, userId = null } = {}) {
+  const { rows } = await query(
+    `SELECT ur.id, ur.user_id, ur.role_id, ur.note, ur.created_at,
+            u.name AS user_name, u.email AS user_email,
+            r.name AS role_name
+       FROM user_roles ur
+       JOIN users u ON u.id = ur.user_id AND u.deleted_at IS NULL
+       JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
+      WHERE ur.tenant_id = $1 AND ur.deleted_at IS NULL
+        AND ($2::uuid IS NULL OR ur.role_id = $2)
+        AND ($3::uuid IS NULL OR ur.user_id = $3)
+      ORDER BY lower(r.name), lower(u.name)`,
+    [tenantId, roleId, userId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function giveRole(tenantId, { userId, roleId, note = null, createdBy = null }) {
+  const { rows } = await query(
+    `INSERT INTO user_roles (tenant_id, user_id, role_id, note, created_by)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (user_id, role_id) WHERE deleted_at IS NULL
+     DO UPDATE SET note = EXCLUDED.note, version = user_roles.version + 1, updated_at = now()
+     RETURNING id, user_id, role_id, note`,
+    [tenantId, userId, roleId, note, createdBy],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function takeRole(tenantId, id) {
+  const { rows } = await query(
+    `UPDATE user_roles SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
+    [tenantId, id],
+  );
+  if (!rows[0]) throw new NotFoundError('that was not there');
+  return { ok: true };
 }
 
 // --- what Halo calls a team, and what we call it -----------------------------
@@ -211,9 +347,12 @@ export async function updateSystem(tenantId, id, data, version) {
 export async function listFor(tenantId, subjectType, subjectId) {
   const { rows } = await query(
     `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
-            t.name AS team_name, t.key AS team_key, u.name AS user_name
+            t.name AS team_name, t.key AS team_key,
+            ro.name AS role_name, ro.key AS role_key,
+            u.name AS user_name
        FROM responsibilities r
        LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
+       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
        LEFT JOIN users u ON u.id = r.user_id
       WHERE r.tenant_id = $1 AND r.subject_type = $2 AND r.subject_id = $3
         AND r.deleted_at IS NULL`,
@@ -228,9 +367,12 @@ export async function listForMany(tenantId, subjectType, subjectIds = []) {
   if (!subjectIds.length) return new Map();
   const { rows } = await query(
     `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
-            t.name AS team_name, t.key AS team_key, u.name AS user_name
+            t.name AS team_name, t.key AS team_key,
+            ro.name AS role_name, ro.key AS role_key,
+            u.name AS user_name
        FROM responsibilities r
        LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
+       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
        LEFT JOIN users u ON u.id = r.user_id
       WHERE r.tenant_id = $1 AND r.subject_type = $2
         AND r.subject_id = ANY($3::uuid[]) AND r.deleted_at IS NULL`,
@@ -247,7 +389,9 @@ export async function listForMany(tenantId, subjectType, subjectIds = []) {
 
 // Setting accountable replaces whoever held it, in one transaction, because
 // there is only ever one. Responsible is added alongside the others.
-export async function set(tenantId, { subjectType, subjectId, kind, teamId, userId, note, createdBy }) {
+export async function set(tenantId, {
+  subjectType, subjectId, kind, teamId, roleId, userId, note, createdBy,
+}) {
   return tx(async (client) => {
     let replaced = null;
     if (kind === 'accountable') {
@@ -255,7 +399,7 @@ export async function set(tenantId, { subjectType, subjectId, kind, teamId, user
         `UPDATE responsibilities SET deleted_at = now(), updated_at = now()
           WHERE tenant_id = $1 AND subject_type = $2 AND subject_id = $3
             AND kind = 'accountable' AND deleted_at IS NULL
-          RETURNING team_id, user_id`,
+          RETURNING team_id, role_id, user_id`,
         [tenantId, subjectType, subjectId],
       );
       replaced = rows[0] ? camelKeys(rows[0]) : null;
@@ -263,10 +407,13 @@ export async function set(tenantId, { subjectType, subjectId, kind, teamId, user
 
     const { rows } = await client.query(
       `INSERT INTO responsibilities
-         (tenant_id, subject_type, subject_id, kind, team_id, user_id, note, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         (tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id, note, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING ${RESPONSIBILITY_COLUMNS}`,
-      [tenantId, subjectType, subjectId, kind, teamId ?? null, userId ?? null, note ?? null, createdBy ?? null],
+      [
+        tenantId, subjectType, subjectId, kind,
+        teamId ?? null, roleId ?? null, userId ?? null, note ?? null, createdBy ?? null,
+      ],
     );
     return { entry: camelKeys(rows[0]), replaced };
   });

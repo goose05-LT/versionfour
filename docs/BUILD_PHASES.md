@@ -123,6 +123,12 @@ it works once, and a client either follows that or is a documented exception.
   standards, processes, process steps and onboarding steps. Clients carry a
   team, an account manager and a TAM, so people can filter to their own
   clients instead of all the noise
+- **Teams and roles are different lists**, separated 23/11/2026. A team is a
+  group of people, a role is a job somebody holds, and Technical Account
+  Manager was never a team. Anything accountable can now be a team, a role
+  or a person, and the screen says which. Both lists started empty because
+  nothing referenced the seven seeded rows, so a guess would have been
+  indistinguishable later from a decision. See `docs/NAVIGATION.md`
 - **People carry a team too**, added 22/11/2026, set by hand or read from the
   agent record in HaloPSA, and the screen always says which. Halo's team
   names are mapped to ours by a decision somebody records rather than a guess
@@ -139,7 +145,7 @@ it works once, and a client either follows that or is a documented exception.
 | Processes | Screens built. **Nothing written yet** |
 | Onboarding | Screens built. **No template yet** |
 | Accountability | Screens built, teams and systems seeded. **Nobody assigned yet** |
-| People | Teams on users built, and the Halo sync reads 36 live agents. **Nobody on a team yet**, and the 14 Halo team names are unmapped |
+| People | Teams, roles and the Halo sync built, reading 36 live agents. **Both lists are empty, nobody is on either, and the 14 Halo team names are unmapped.** This is what the plans are waiting on |
 | Client documentation | **Not built.** Moved to stage 3, where it belongs |
 | Network information | **Not built.** Moved to stage 3 |
 

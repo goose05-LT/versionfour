@@ -88,7 +88,7 @@ router.post('/templates/:id/steps', requireAdmin, async (req, res, next) => {
     await req.audit({
       action: Actions.ONBOARDING_TEMPLATE_CHANGED, outcome: 'ok',
       objectType: 'onboarding_template', objectId: req.params.id,
-      detail: { change: 'step added', hasRole: Boolean(step.roleId) },
+      detail: { change: 'step added', hasOwner: Boolean(step.teamId || step.roleId) },
     });
     return res.status(201).json({ step });
   } catch (err) {

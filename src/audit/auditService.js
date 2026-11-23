@@ -80,6 +80,8 @@ export const Actions = {
   CLIENT_PLAN_CHANGED: 'client.plan.changed',
   CLIENT_INCLUSION_CHANGED: 'client.inclusion.changed',
   TEAM_CHANGED: 'team.changed',
+  // A role is a job somebody holds, which is not a team.
+  ROLE_CHANGED: 'role.changed',
   SYSTEM_CHANGED: 'system.changed',
   SYSTEM_LINKED: 'system.linked',
   RESPONSIBILITY_CHANGED: 'responsibility.changed',

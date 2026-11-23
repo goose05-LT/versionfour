@@ -76,10 +76,7 @@
       <button class="link" type="button" data-view="standards">Standards</button>
       <button class="link" type="button" data-view="plans">Plans</button>
       <button class="link" type="button" data-view="onboarding">Onboarding</button>
-      <button class="link" type="button" data-view="import" data-admin hidden>Import</button>
-      <button class="link" type="button" data-view="connectors" data-admin hidden>Integrations</button>
-      <button class="link" type="button" data-view="audit" data-admin hidden>Audit log</button>
-      <button class="link" type="button" data-view="users" data-admin hidden>Users</button>
+      <button class="link" type="button" data-view="admin" data-admin hidden>Admin</button>
     </nav>
     <div class="spacer"></div>
     <form class="header-search" id="search-form" role="search">
@@ -630,20 +627,36 @@
     </section>
 
     <!-- Users -->
+    <!-- The admin shell. The sections below it are moved into #admin-pane by
+         app.js at startup, so each keeps its markup and its wiring and only
+         the way in changes. -->
+    <section id="view-admin" hidden>
+      <div class="page-head">
+        <h1>Admin</h1>
+      </div>
+      <p class="lede">
+        The parts of VersionFour that are set up once and then relied on:
+        who can sign in, who does the work, where it happens, and what is
+        read from the systems that already know.
+      </p>
+      <div class="client-layout">
+        <nav class="client-nav" id="admin-nav" aria-label="Admin sections"></nav>
+        <div class="client-pane" id="admin-pane"></div>
+      </div>
+    </section>
+
     <section id="view-users" hidden>
       <div class="page-head">
-        <h1>Users</h1>
+        <h1>People</h1>
         <div class="head-actions">
           <button class="small" type="button" id="agents-sync-open">Agents in Halo</button>
-          <button class="small" type="button" id="teams-manage">Teams</button>
-          <button class="small" type="button" id="systems-manage">Systems</button>
         </div>
       </div>
       <p class="lede">
-        Administrators create accounts here. Signing in with a Lindentech account
-        proves who somebody is; it does not give them an account. Teams and systems
-        live here too: they are who does the work and where it happens, and every
-        other screen draws on the same two lists.
+        Everyone who can sign in to VersionFour. Administrators create these
+        accounts: signing in with a Lindentech account proves who somebody is,
+        it does not give them an account. These are Lindentech's own people,
+        not a client's staff, who will live on the client.
       </p>
       <div class="card">
         <h2>Create an account</h2>

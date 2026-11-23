@@ -2,6 +2,7 @@
 // live in domain/onboarding.js, which is pure and tested without a database.
 
 import * as onboardingStore from '../stores/onboardingStore.js';
+import * as accountabilityStore from '../stores/accountabilityStore.js';
 import { snapshotSteps, progress, completionReport } from '../domain/onboarding.js';
 
 export async function templateWithSteps(tenantId, id) {
@@ -45,16 +46,19 @@ export async function runWithProgress(tenantId, id) {
   const run = await onboardingStore.findRun(tenantId, id);
   if (!run) return null;
 
-  const [steps, roles] = await Promise.all([
+  // Teams and roles together, because a step names either and the report
+  // asks the same question of both: who owes this.
+  const [steps, teams, roles] = await Promise.all([
     onboardingStore.runSteps(tenantId, id),
     onboardingStore.listTeams(tenantId),
+    accountabilityStore.listRoles(tenantId),
   ]);
 
   return {
     onboarding: run,
     steps,
     progress: progress(steps),
-    report: completionReport(run, steps, roles),
+    report: completionReport(run, steps, [...teams, ...roles]),
   };
 }
 

@@ -6,6 +6,7 @@ import {
   SUBJECTS,
   resolve,
   describe as describeRaci,
+  whoKind,
   gaps,
   summarise,
   accountableChange,
@@ -177,4 +178,50 @@ test('no system named is its own sentence', () => {
     )),
     'ECPPro, Huntress',
   );
+});
+
+// --- roles are not teams -----------------------------------------------------
+
+test('a role, a team and a person are three different answers', () => {
+  assert.equal(whoKind({ teamId: 't1' }), 'team');
+  assert.equal(whoKind({ roleId: 'r1' }), 'role');
+  assert.equal(whoKind({ userId: 'u1' }), 'person');
+  assert.equal(whoKind({}), null);
+});
+
+test('a role is named on screen the same way a team is', () => {
+  const entries = [
+    { kind: 'accountable', roleId: 'r1', roleName: 'Technical Account Manager' },
+    { kind: 'responsible', teamId: 't1', teamName: 'Service Desk' },
+  ];
+  assert.equal(
+    describeRaci(entries),
+    'Technical Account Manager accountable, Service Desk responsible',
+  );
+});
+
+test('they sort team, then role, then person, so a screen reads the same every time', () => {
+  const entries = [
+    { kind: 'responsible', userId: 'u1', userName: 'Zoe' },
+    { kind: 'responsible', roleId: 'r1', roleName: 'Patching Coordinator' },
+    { kind: 'responsible', teamId: 't1', teamName: 'Service Desk' },
+  ];
+  assert.deepEqual(
+    resolve(entries).responsible.map((e) => whoKind(e)),
+    ['team', 'role', 'person'],
+  );
+});
+
+test('replacing a team with a role says so rather than reading as no change', () => {
+  const entries = [{ kind: 'accountable', teamId: 't1', teamName: 'Service Desk' }];
+  const change = accountableChange(entries, { roleId: 'r1', roleName: 'Patching Coordinator' });
+  assert.ok(change.replaces);
+  assert.match(change.text, /Patching Coordinator becomes accountable, replacing Service Desk/);
+});
+
+test('naming the same role again is not a change', () => {
+  const entries = [{ kind: 'accountable', roleId: 'r1', roleName: 'TAM' }];
+  const change = accountableChange(entries, { roleId: 'r1', roleName: 'TAM' });
+  assert.equal(change.replaces, null);
+  assert.match(change.text, /already accountable/);
 });

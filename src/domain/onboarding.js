@@ -28,6 +28,7 @@ export function snapshotSteps(templateSteps = []) {
       title: step.title,
       detail: step.detail ?? null,
       required: step.required !== false,
+      teamId: step.teamId ?? null,
       roleId: step.roleId ?? null,
       domainId: step.domainId ?? null,
       processTemplateId: step.processTemplateId ?? null,
@@ -51,7 +52,7 @@ export function progress(steps = []) {
     else pending += 1;
 
     if (step.required !== false && !SETTLED.has(step.state)) requiredOutstanding += 1;
-    if (!step.roleId && !step.assigneeUserId) unassigned += 1;
+    if (!step.teamId && !step.roleId && !step.assigneeUserId) unassigned += 1;
   }
 
   const total = steps.length;
@@ -72,19 +73,37 @@ export function progress(steps = []) {
   };
 }
 
+// Whose job a step is: a role if one is named, otherwise the team, and
+// neither is not the same as either. A role is the narrower answer, so it
+// wins when both are there.
+export function stepOwner(step) {
+  if (step?.roleId) return { kind: 'role', id: String(step.roleId) };
+  if (step?.teamId) return { kind: 'team', id: String(step.teamId) };
+  return { kind: null, id: null };
+}
+
 // Who still has what. An onboarding stalls on a person, not on a stage.
-export function byRole(steps = [], roles = []) {
-  const roleById = new Map(roles.map((r) => [String(r.id), r]));
+//
+// `owners` is the teams and the roles together, because a step can name
+// either and this screen asks the same question of both: who owes this.
+export function byOwner(steps = [], owners = []) {
+  const byId = new Map(owners.map((r) => [String(r.id), r]));
   const buckets = new Map();
 
   for (const step of steps) {
-    const key = step.roleId == null ? 'unassigned' : String(step.roleId);
+    const owner = stepOwner(step);
+    const key = owner.id ?? 'unassigned';
     if (!buckets.has(key)) {
-      const role = roleById.get(key);
+      const named = byId.get(key);
       buckets.set(key, {
-        roleId: step.roleId ?? null,
-        name: role?.name ?? 'Nobody assigned',
-        position: role?.position ?? 9999,
+        ownerKind: owner.kind,
+        ownerId: owner.id,
+        // Kept for anything still reading it, and it means the same thing
+        // it always did: who this step belongs to.
+        roleId: owner.kind === 'role' ? owner.id : null,
+        teamId: owner.kind === 'team' ? owner.id : null,
+        name: named?.name ?? 'Nobody assigned',
+        position: named?.position ?? 9999,
         total: 0,
         outstanding: 0,
         blocked: 0,
@@ -119,7 +138,7 @@ export function byStage(steps = []) {
 // The completion report. The useful part of this is not the percentage: it
 // is the list of what was deliberately not done and why, because that is the
 // thing somebody asks about in six months.
-export function completionReport(onboarding, steps = [], roles = []) {
+export function completionReport(onboarding, steps = [], owners = []) {
   const overall = progress(steps);
 
   const skipped = steps
@@ -134,7 +153,7 @@ export function completionReport(onboarding, steps = [], roles = []) {
     .filter((s) => s.state === 'pending')
     .sort((a, b) => Number(b.required !== false) - Number(a.required !== false)
       || (a.position ?? 0) - (b.position ?? 0))
-    .map((s) => ({ title: s.title, required: s.required !== false, stage: s.stage, roleId: s.roleId ?? null }));
+    .map((s) => ({ title: s.title, required: s.required !== false, stage: s.stage, teamId: s.teamId ?? null, roleId: s.roleId ?? null }));
 
   return {
     onboardingId: onboarding?.id ?? null,
@@ -145,7 +164,7 @@ export function completionReport(onboarding, steps = [], roles = []) {
     completedAt: onboarding?.completedAt ?? null,
     progress: overall,
     stages: byStage(steps),
-    roles: byRole(steps, roles),
+    roles: byOwner(steps, owners),
     skipped,
     blocked,
     outstanding,

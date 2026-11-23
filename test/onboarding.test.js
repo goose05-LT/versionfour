@@ -5,7 +5,7 @@ import {
   STATES,
   snapshotSteps,
   progress,
-  byRole,
+  byOwner,
   byStage,
   completionReport,
 } from '../src/domain/onboarding.js';
@@ -78,7 +78,7 @@ test('a step with nobody against it is counted, because it is the one that does 
 
 test('the work is grouped by who owes it, in role order', () => {
   const steps = snapshotSteps(TEMPLATE);
-  const buckets = byRole(steps, ROLES);
+  const buckets = byOwner(steps, ROLES);
 
   assert.deepEqual(buckets.map((b) => b.name), ['Account Manager', 'Engineer', 'Service Desk']);
   assert.equal(buckets[1].total, 3);
@@ -87,7 +87,7 @@ test('the work is grouped by who owes it, in role order', () => {
 
 test('steps with no role land under nobody assigned, not under the first role', () => {
   const steps = snapshotSteps([...TEMPLATE, { id: 't7', position: 70, title: 'Orphan step' }]);
-  const buckets = byRole(steps, ROLES);
+  const buckets = byOwner(steps, ROLES);
   const orphan = buckets.find((b) => b.name === 'Nobody assigned');
   assert.ok(orphan);
   assert.equal(orphan.total, 1);

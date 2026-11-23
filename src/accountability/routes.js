@@ -26,6 +26,113 @@ function bad(res, message) {
 const SUBJECT_SET = new Set(SUBJECTS);
 const KIND_SET = new Set(KINDS);
 
+function slug(value) {
+  return String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+// --- roles ------------------------------------------------------------------
+//
+// A role is a job somebody holds. A team is a group they belong to. Both can
+// be accountable and they answer different questions, which is why there
+// are two lists rather than one list of fifteen things with two meanings.
+
+router.get('/roles', async (req, res, next) => {
+  try {
+    const [roles, holders] = await Promise.all([
+      store.listRoles(req.user.tenantId),
+      store.listRoleHolders(req.user.tenantId),
+    ]);
+    return res.json({
+      roles: roles.map((role) => ({
+        ...role,
+        holders: holders
+          .filter((h) => String(h.roleId) === String(role.id))
+          .map((h) => ({ id: h.id, userId: h.userId, name: h.userName, note: h.note })),
+      })),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/roles', requireAdmin, async (req, res, next) => {
+  try {
+    if (!req.body?.name) return bad(res, 'name is required');
+    const role = await store.createRole(req.user.tenantId, {
+      ...req.body, key: slug(req.body.key ?? req.body.name),
+    });
+    await req.audit({
+      action: Actions.ROLE_CHANGED, outcome: 'ok',
+      objectType: 'role', objectId: role.id, detail: { change: 'created', name: role.name },
+    });
+    return res.status(201).json({ role });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/roles/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const role = await store.updateRole(req.user.tenantId, req.params.id, req.body, version);
+    await req.audit({
+      action: Actions.ROLE_CHANGED, outcome: 'ok',
+      objectType: 'role', objectId: role.id, detail: { change: 'renamed', name: role.name },
+    });
+    return res.json({ role });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/roles/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await store.deleteRole(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.ROLE_CHANGED, outcome: 'ok',
+      objectType: 'role', objectId: req.params.id, detail: { change: 'deleted' },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Who holds it. A role can be held by more than one person: two account
+// managers is not a conflict.
+router.post('/roles/:id/holders', requireAdmin, async (req, res, next) => {
+  try {
+    if (!req.body?.userId) return bad(res, 'userId is required');
+    const holder = await store.giveRole(req.user.tenantId, {
+      roleId: req.params.id,
+      userId: req.body.userId,
+      note: req.body.note ?? null,
+      createdBy: req.user.id,
+    });
+    await req.audit({
+      action: Actions.ROLE_CHANGED, outcome: 'ok',
+      objectType: 'role', objectId: req.params.id,
+      detail: { change: 'given', userId: req.body.userId },
+    });
+    return res.status(201).json({ holder });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/holders/:id', requireAdmin, async (req, res, next) => {
+  try {
+    await store.takeRole(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.ROLE_CHANGED, outcome: 'ok', detail: { change: 'taken back' },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 // --- teams ------------------------------------------------------------------
 
 router.get('/teams', async (req, res, next) => {
@@ -147,10 +254,15 @@ router.get('/:subjectType/:subjectId', async (req, res, next) => {
 router.post('/:subjectType/:subjectId', async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
-    const { kind, teamId, userId } = req.body ?? {};
+    const { kind, teamId, roleId, userId } = req.body ?? {};
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing anybody can be accountable for');
     if (!KIND_SET.has(kind)) return bad(res, 'kind must be accountable or responsible');
-    if (!teamId && !userId) return bad(res, 'name a team or a person');
+    if (!teamId && !roleId && !userId) return bad(res, 'name a team, a role or a person');
+    // One of the three, not two. A row that names a team and a role is two
+    // answers to a question that has one.
+    if ([teamId, roleId, userId].filter(Boolean).length > 1) {
+      return bad(res, 'name one of a team, a role or a person, not several');
+    }
 
     // What this will displace, worked out before it happens. The names are
     // looked up rather than taken from the request, so the sentence says who
@@ -158,25 +270,32 @@ router.post('/:subjectType/:subjectId', async (req, res, next) => {
     const before = await store.listFor(req.user.tenantId, subjectType, subjectId);
     let change = null;
     if (kind === 'accountable') {
-      const teams = teamId ? await store.listTeams(req.user.tenantId) : [];
-      const team = teams.find((t) => String(t.id) === String(teamId));
+      const [teams, roles] = await Promise.all([
+        teamId ? store.listTeams(req.user.tenantId) : [],
+        roleId ? store.listRoles(req.user.tenantId) : [],
+      ]);
       change = accountableChange(before, {
         teamId,
+        roleId,
         userId,
-        teamName: team?.name ?? null,
+        teamName: teams.find((t) => String(t.id) === String(teamId))?.name ?? null,
+        roleName: roles.find((r) => String(r.id) === String(roleId))?.name ?? null,
         userName: userId === req.user.id ? req.user.name : null,
       });
     }
 
     const result = await store.set(req.user.tenantId, {
-      subjectType, subjectId, kind, teamId, userId,
+      subjectType, subjectId, kind, teamId, roleId, userId,
       note: req.body.note ?? null, createdBy: req.user.id,
     });
 
     await req.audit({
       action: Actions.RESPONSIBILITY_CHANGED, outcome: 'ok',
       objectType: subjectType, objectId: subjectId,
-      detail: { kind, teamId: teamId ?? null, userId: userId ?? null, replaced: Boolean(result.replaced) },
+      detail: {
+        kind, teamId: teamId ?? null, roleId: roleId ?? null, userId: userId ?? null,
+        replaced: Boolean(result.replaced),
+      },
     });
 
     return res.status(201).json({ ...result, change });
