@@ -109,11 +109,10 @@ renderers take the pane as an argument.
 
 - **Layout.** The reason this stage is open again. The shell changed on
   23/11/2026 and the client page has not been looked at since
-- **Client contacts.** A client's own people, beside Sites. Never accounts.
-  Pulled from Halo with a filter on the way in, typed by hand where Halo
-  does not know, and overlaid by any other integration that knows about
-  people. **Blocked: the VersionFour application in Halo cannot read
-  /Users.** Designed in `docs/CLIENT_USERS.md`
+- ~~Client contacts.~~ Built 23/11/2026. 2,507 brought in across all 65
+  clients, 2,406 of them carrying an Entra object id. Filtered on the way
+  in, typed by hand where Halo does not know, and never accounts. See
+  `docs/CLIENT_USERS.md`
 - **Rack diagrams.** What is in the rack, in which U, beside the assets it
   describes rather than in a Visio nobody opens
 - **Issues**, which are not tickets. A ticket is work somebody is doing. An

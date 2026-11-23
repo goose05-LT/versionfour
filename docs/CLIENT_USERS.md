@@ -111,25 +111,31 @@ its best feature.
 
 ---
 
-## The permission this is waiting on
+## Built 23/11/2026
 
-**As of 23/11/2026 the VersionFour application in Halo cannot read users.**
-`GET /Users` returns `401` while `/Client` and `/Site` return data, with
-these scopes granted:
+The permission was granted the same afternoon, and the first real import
+read **11,353 contacts across the 65 managed clients** and brought in
+**2,507**.
 
-```
-openid email profile offline_access roles
-read:customers read:software read:softwarelicensing read:assets all:teams
-```
+| Left out | |
+|---|---|
+| 7,660 | have left, according to Halo |
+| 981 | are service accounts rather than people |
+| 204 | have no email address in Halo |
+| 1 | has something in the email field that is not an address |
 
-So `read:customers` covers clients and sites on this configuration and not
-the people under them. Another Lindentech credential reads `/Users` fine,
-so it is a permission on the VersionFour application rather than anything
-in the code or the API.
+**2,406 of the 2,507 carry an Entra object id**, so the Microsoft overlay
+has a join on 96% of them before that work starts.
 
-**What to compare:** in Halo, Configuration, Integrations, Halo API, put the
-VersionFour application next to whichever one the MCP connector uses and
-look at the difference. It will be either a scope that is not on the list
-above or a different application login type.
+Two things the real data taught, which no amount of design would have:
 
-Nothing in VersionFour changes when it is granted.
+- **A Halo email field can contain akanksha.** It is validated as an
+  address now, the raw value is kept, and it is counted apart from a
+  missing one, because one is a gap and the other is a mistake somebody can
+  fix in Halo this afternoon
+- **Eleven addresses appear against more than one Halo record.** Both come
+  in, because Halo has both and collapsing them here would invent a
+  decision nobody took. The preview names them so somebody can fix Halo
+
+A second run straight after the first reported 0 new, 0 changed, 2,507
+already right, which is the test that matters.

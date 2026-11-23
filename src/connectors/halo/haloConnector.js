@@ -329,10 +329,51 @@ export function createHaloConnector(config) {
     return readRows(payload);
   }
 
+  // A client's own people. Per client rather than a sweep: Halo holds
+  // 29,878 of these across 1,550 clients and VersionFour manages 65, so
+  // asking for the ones wanted is 65 calls and asking for all of them is
+  // 299 pages of mostly somebody else's contacts.
+  async function listUsersForClient(haloClientId, { includeInactive = true } = {}) {
+    const page = await client.get('/Users', {
+      client_id: haloClientId,
+      includeinactive: includeInactive,
+      count: 2000,
+    });
+    return readRows(page);
+  }
+
+  // The same, across many clients, best effort. One client whose contacts
+  // will not load must not take the import down, and must not pass
+  // unnoticed either.
+  async function listUsersForClients(haloClientIds, { onProgress = null, concurrency = 4 } = {}) {
+    const byClient = new Map();
+    const failed = [];
+    const queue = [...haloClientIds];
+
+    async function worker() {
+      while (queue.length > 0) {
+        const id = queue.shift();
+        try {
+          byClient.set(id, await listUsersForClient(id));
+        } catch (err) {
+          failed.push({ haloClientId: id, reason: err.message });
+        }
+        if (onProgress) onProgress({ done: byClient.size + failed.length, total: haloClientIds.length });
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()),
+    );
+    return { byClient, failed };
+  }
+
   return {
     testConnection,
     listClients,
     listAgents,
+    listUsersForClient,
+    listUsersForClients,
     listContracts,
     listAgreementLookups,
     listSites,

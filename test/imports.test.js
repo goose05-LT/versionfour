@@ -45,8 +45,8 @@ test('every import is reachable by key and by kind', () => {
   }
 });
 
-test('Halo carries three imports and the others carry none yet', () => {
-  assert.deepEqual(importsFor('halo').map((r) => r.key), ['clients', 'assets', 'agents']);
+test('Halo carries four imports and the others carry none yet', () => {
+  assert.deepEqual(importsFor('halo').map((r) => r.key), ['clients', 'assets', 'contacts', 'agents']);
   // Not a mistake: the connector seam exists before the import does, and an
   // integration with nothing under it says so rather than being left out.
   assert.deepEqual(importsFor('ninja'), []);

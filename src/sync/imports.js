@@ -13,6 +13,7 @@
 import * as clientImportService from '../clients/clientImportService.js';
 import * as assetService from '../assets/assetService.js';
 import * as agentSyncService from '../users/agentSyncService.js';
+import * as contactImportService from '../contacts/contactImportService.js';
 
 // The integrations an import can belong to. The name is what the screen
 // calls it; the connector is what has to be configured for it to run.
@@ -70,6 +71,19 @@ export const IMPORTS = [
         updated: result.applied?.updated ?? 0,
         missing: result.applied?.notTouched?.missing ?? 0,
       };
+    },
+  },
+  {
+    key: 'contacts',
+    integration: 'halo',
+    name: 'Contacts',
+    kind: 'contact_import',
+    scheduleKey: 'contact_import_schedule',
+    reads: 'The people who work at a managed client. Halo holds 29,878 of them across 1,550 clients, so this asks per client rather than sweeping the lot.',
+    ownsRunRow: false,
+    run: async (tenantId, { auditor }) => {
+      const result = await contactImportService.apply(auditor, tenantId);
+      return result.detail;
     },
   },
   {

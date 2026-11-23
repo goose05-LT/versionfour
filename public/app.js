@@ -1544,7 +1544,7 @@ async function showImport(key) {
   state.import.key = key;
   drawImportNav();
 
-  for (const which of ['clients', 'assets', 'agents']) {
+  for (const which of ['clients', 'assets', 'agents', 'contacts']) {
     $(`import-config-${which}`).hidden = which !== key;
   }
 
@@ -1587,6 +1587,7 @@ async function showImport(key) {
   if (key === 'clients') loadImportFilter();
   if (key === 'assets') loadAssets();
   if (key === 'agents') loadAgentMap();
+  if (key === 'contacts') loadContactFilter();
 }
 
 function drawImportSchedule(detail) {
@@ -1726,6 +1727,170 @@ function drawImportRuns(detail) {
     card.append(empty);
   }
   holder.replaceChildren(card);
+}
+
+// The contact filter, shown with the contact import because it is the
+// decision that import is useless without. Halo holds 29,878 contacts and
+// 44% of them have no email address.
+async function loadContactFilter() {
+  const holder = $('import-config-contacts');
+  holder.replaceChildren(text('p', 'Reading...', 'muted'));
+
+  let saved;
+  try {
+    saved = await api('/api/contacts/import/filter');
+  } catch (err) {
+    holder.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+  state.import.contactFilterVersion = saved.version;
+
+  const card = document.createElement('div');
+  card.className = 'card';
+  const h = document.createElement('h2');
+  h.append(text('span', 'Which contacts come in '));
+  h.append(text('span', saved.isDefault ? 'never saved' : 'saved', `chip ${saved.isDefault ? 'warn' : 'ok'}`));
+  card.append(h);
+  card.append(text('p',
+    'Only the clients VersionFour manages, always. These switches decide which of their people. Nothing is written until a run happens, and what was left out is listed with the reason.',
+    'muted'));
+
+  const boxes = {};
+  const switches = [
+    ['includeInactive', 'Bring in people Halo says have left'],
+    ['includeServiceAccounts', 'Bring in service accounts and shared mailboxes'],
+    ['importantOnly', 'Only the contacts Halo flags as important'],
+    ['requireEmail', 'Leave out anybody with no email address in Halo'],
+  ];
+  for (const [key, label] of switches) {
+    const wrap = document.createElement('label');
+    wrap.className = 'checkbox';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = saved.filter[key] === true;
+    boxes[key] = box;
+    wrap.append(box, text('span', label));
+    card.append(wrap);
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const save = text('button', 'Save filter', 'small');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      const filter = Object.fromEntries(
+        Object.entries(boxes).map(([key, box]) => [key, box.checked]),
+      );
+      const result = await api('/api/contacts/import/filter', {
+        method: 'PUT', body: { filter, version: state.import.contactFilterVersion },
+      });
+      state.import.contactFilterVersion = result.version;
+      toast('Filter saved', 'ok');
+      loadContactFilter();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+
+  const preview = text('button', 'Preview the contact import', 'primary');
+  preview.type = 'button';
+  preview.addEventListener('click', async () => {
+    preview.disabled = true;
+    preview.textContent = 'Reading Halo...';
+    try {
+      drawContactPreview(holder, await api('/api/contacts/import/preview', { method: 'POST' }));
+    } catch (err) {
+      toast(err.message, 'bad');
+    } finally {
+      preview.disabled = false;
+      preview.textContent = 'Preview the contact import';
+    }
+  });
+
+  bar.append(save, preview);
+  card.append(bar);
+  holder.replaceChildren(card);
+}
+
+function drawContactPreview(holder, preview) {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.append(text('h2', 'What would change'));
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(preview.counts.fetched, 'read from Halo'),
+    stat(preview.counts.create, 'new', preview.counts.create ? 'ok' : ''),
+    stat(preview.counts.update, 'changed', preview.counts.update ? 'warn' : ''),
+    stat(preview.counts.unchanged, 'already right'),
+    stat(preview.counts.excluded, 'left out'),
+    stat(preview.counts.missing, 'here and not in Halo',
+      preview.counts.missing ? 'warn' : ''),
+  );
+  card.append(counts);
+  card.append(text('p', `${preview.clientsSwept} clients asked.`, 'muted'));
+
+  if (preview.failed?.length) {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.textContent = `${preview.failed.length} clients would not load, so their contacts are not in these numbers.`;
+    card.append(warn);
+  }
+
+  const list = (title, rows, capped, shape) => {
+    if (!rows.length) return;
+    card.append(text('h3', `${title} (${rows.length}${capped ? ' shown' : ''})`));
+    const ul = document.createElement('ul');
+    for (const row of rows) ul.append(text('li', shape(row)));
+    card.append(ul);
+    // A capped list that looks complete is the same lie as a stale page
+    // that looks fresh.
+    if (capped) card.append(text('p', 'The counts above are exact. This list is the first hundred.', 'muted'));
+  };
+
+  list('New', preview.create, preview.capped?.create,
+    (r) => `${r.name}${r.email ? ` (${r.email})` : ', no email'}${r.keyContact ? ', key contact' : ''}`);
+  list('Changing', preview.update, preview.capped?.update,
+    (r) => `${r.name}: ${(r.changes ?? []).join(', ')}`);
+  list('Here and not in Halo', preview.missing, preview.capped?.missing,
+    (r) => `${r.name}. Not removed: Halo may simply not have returned them.`);
+
+  if (preview.duplicateCount) {
+    card.append(text('h3', `The same address more than once in Halo (${preview.duplicateCount})`));
+    card.append(text('p',
+      'Both come in, because Halo has both records and collapsing them here would be inventing a decision nobody took. The fix is in Halo.',
+      'muted'));
+    const ul = document.createElement('ul');
+    for (const row of preview.duplicates) ul.append(text('li', `${row.email}: ${row.count} records, ${row.names.join(' and ')}`));
+    card.append(ul);
+  }
+
+  if (preview.excluded?.length) {
+    card.append(text('h3', 'Left out, and why'));
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Reason', 'How many', 'For example']) hr.append(text('th', h));
+    thead.append(hr);
+    table.append(thead);
+    const tbody = document.createElement('tbody');
+    for (const row of preview.excluded) {
+      const tr = document.createElement('tr');
+      tr.append(text('td', row.text));
+      tr.append(text('td', String(row.count), 'mono'));
+      tr.append(text('td', row.sample.join(', '), 'muted'));
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    card.append(table);
+  }
+
+  card.append(text('p',
+    'Nothing has been written. Run now, above, is what applies it.',
+    'muted'));
+  holder.append(card);
 }
 
 // The Halo team map, shown with the agent import because it is the decision
@@ -7738,11 +7903,7 @@ const CLIENT_GROUPS = [
     name: 'The client',
     sections: [
       { key: 'overview', name: 'Overview' },
-      { key: 'users', name: 'Users', soon: {
-        what: 'The client\'s own people: who to ring, who signs things off, who has left.',
-        how: 'Pulled from HaloPSA, filtered on the way in, and able to be typed by hand where Halo does not know. A contact is never an account: nobody here can sign in to VersionFour.',
-        when: 'Module 1, the client area. Waiting on Halo permission to read users.',
-      } },
+      { key: 'users', name: 'Users' },
       { key: 'sites', name: 'Sites' },
     ],
   },
@@ -7904,6 +8065,7 @@ async function showClientSection(key) {
 
   switch (key) {
     case 'overview': return renderClientOverview(pane, data);
+    case 'users': return renderClientContacts(pane, data);
     case 'plan': return openClientPlan(data.client.id, pane);
     case 'standards': return openClientAlignment(data.client.id, pane);
     case 'documents': return renderClientDocuments(pane);
@@ -8812,6 +8974,234 @@ function renderClientAssets(pane, data) {
   table.append(tbody);
   card_.append(table);
   pane.append(card_);
+}
+
+// --- a client's own people ----------------------------------------------------
+//
+// Contacts, not accounts. Nothing on this screen can sign in, and the
+// screen says so once rather than leaving somebody to wonder.
+
+async function renderClientContacts(pane, data) {
+  const head = cpCard(null);
+  head.append(text('h2', 'Users'));
+  head.append(text('p',
+    'The people who work at this client. Pulled from HaloPSA, and typed here where Halo does not know. None of them can sign in to VersionFour: this is a contact list, not accounts.',
+    'muted'));
+  pane.append(head);
+
+  let contacts;
+  try {
+    contacts = (await api(`/api/contacts/clients/${data.client.id}`)).contacts;
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  state.client.counts.users = contacts.filter((c) => !c.haloInactive).length;
+  drawClientNav();
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Add somebody', () => editContact(null, data)));
+  head.append(actions);
+
+  if (!contacts.length) {
+    pane.append(cpEmpty(
+      'Nobody recorded here yet',
+      'Which is not the same as this client having nobody. Run the contacts import under Admin, Import, or add somebody by hand.',
+    ));
+    return;
+  }
+
+  // Somebody Halo says has left is kept and dimmed rather than dropped.
+  // Who used to be the contact is a real question.
+  const gone = contacts.filter((c) => c.haloInactive);
+  const here = contacts.filter((c) => !c.haloInactive);
+  const showGone = state.client.showFormerContacts === true;
+
+  if (gone.length) {
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(text('span',
+      showGone
+        ? `Showing all ${contacts.length}, including ${gone.length} Halo says have left`
+        : `${gone.length} of ${contacts.length} have left, according to Halo, and are hidden`,
+      'muted'));
+    bar.append(cpButton(showGone ? 'Hide them' : 'Show them anyway', () => {
+      state.client.showFormerContacts = !showGone;
+      showClientSection('users');
+    }));
+    head.append(bar);
+  }
+
+  const card = cpCard(null);
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Name', 'Email', 'Phone', 'Site', 'From', '']) hr.append(text('th', h));
+  thead.append(hr);
+  table.append(thead);
+  const tbody = document.createElement('tbody');
+
+  for (const contact of (showGone ? contacts : here)) {
+    const tr = document.createElement('tr');
+    if (contact.haloInactive) tr.className = 'is-retired';
+
+    const nameCell = document.createElement('td');
+    const line = document.createElement('div');
+    line.className = 'who-line';
+    line.append(text('strong', contact.name));
+    // Halo's own flag, kept rather than collapsed, because somebody there
+    // decided it and losing it means somebody decides it again here.
+    if (contact.isKeyContact) line.append(text('span', 'key contact', 'chip ok'));
+    if (contact.haloInactive) line.append(text('span', 'has left', 'chip warn'));
+    if (contact.isServiceAccount) line.append(text('span', 'service account', 'chip'));
+    nameCell.append(line);
+    if (contact.jobTitle) nameCell.append(text('div', contact.jobTitle, 'muted'));
+    tr.append(nameCell);
+
+    tr.append(text('td', contact.email ?? 'none in Halo', contact.email ? 'mono' : 'muted'));
+    tr.append(text('td', [contact.phone, contact.mobile].filter(Boolean).join(' / ') || 'none recorded',
+      (contact.phone || contact.mobile) ? 'mono' : 'muted'));
+    tr.append(text('td', contact.siteName ?? 'no site', contact.siteName ? '' : 'muted'));
+
+    // Where this came from, every time it is read.
+    const from = document.createElement('td');
+    from.append(text('span', contact.source === 'halo' ? 'Halo' : 'typed here',
+      contact.source === 'halo' ? 'chip' : 'chip ok'));
+    if (contact.source === 'halo') {
+      from.append(text('div', when(contact.lastFetchedAt) ?? 'never fetched',
+        contact.lastFetchedAt ? 'when muted' : 'unwritten'));
+    }
+    tr.append(from);
+
+    const act = document.createElement('td');
+    act.append(cpButton('Edit', () => editContact(contact, data)));
+    act.append(cpButton('Remove', () => deleteContact(contact)));
+    tr.append(act);
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  card.append(table);
+  pane.append(card);
+}
+
+async function editContact(contact, data) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const fromHalo = contact?.source === 'halo';
+  if (fromHalo) {
+    const note = document.createElement('div');
+    note.className = 'notice';
+    note.textContent = 'This person came from Halo. Anything you change here is overwritten the next time the contacts import runs, so the lasting fix is in Halo. The note is yours and is never touched.';
+    body.append(note);
+  }
+
+  const field = (label, value = '', type = 'text') => {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const input = document.createElement('input');
+    input.type = type;
+    input.value = value ?? '';
+    wrap.append(input);
+    body.append(wrap);
+    return input;
+  };
+
+  const name = field('Name', contact?.name ?? '');
+  const jobTitle = field('Job title', contact?.jobTitle ?? '');
+  const email = field('Email', contact?.email ?? '', 'email');
+  const phone = field('Phone', contact?.phone ?? '');
+  const mobile = field('Mobile', contact?.mobile ?? '');
+
+  const siteWrap = document.createElement('label');
+  siteWrap.append(text('span', 'Site'));
+  const site = document.createElement('select');
+  const none = text('option', 'No site');
+  none.value = '';
+  site.append(none);
+  for (const row of data.sites ?? []) {
+    const option = document.createElement('option');
+    option.value = row.id;
+    option.textContent = row.name;
+    if (contact?.siteId === row.id) option.selected = true;
+    site.append(option);
+  }
+  siteWrap.append(site);
+  body.append(siteWrap);
+
+  const keyWrap = document.createElement('label');
+  keyWrap.className = 'checkbox';
+  const key = document.createElement('input');
+  key.type = 'checkbox';
+  key.checked = contact?.isKeyContact === true;
+  keyWrap.append(key, text('span', 'A key contact'));
+  body.append(keyWrap);
+
+  const notesWrap = document.createElement('label');
+  notesWrap.append(text('span', 'Notes, ours rather than Halo\'s'));
+  const notes = document.createElement('textarea');
+  notes.rows = 3;
+  notes.value = contact?.notes ?? '';
+  notesWrap.append(notes);
+  body.append(notesWrap);
+
+  if (!contact) {
+    body.append(text('p',
+      'Somebody typed here is somebody Halo does not know about, which means the service desk will not see them. Better to add them in Halo and let the import bring them across.',
+      'muted'));
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', contact ? 'Save' : 'Add them', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    if (!name.value.trim()) return toast('A contact needs a name', 'bad');
+    const payload = {
+      name: name.value.trim(),
+      jobTitle: jobTitle.value.trim() || null,
+      email: email.value.trim() || null,
+      phone: phone.value.trim() || null,
+      mobile: mobile.value.trim() || null,
+      siteId: site.value || null,
+      isKeyContact: key.checked,
+      notes: notes.value.trim() || null,
+    };
+    try {
+      if (contact) {
+        await api(`/api/contacts/${contact.id}`, {
+          method: 'PATCH', body: { ...payload, version: contact.version },
+        });
+      } else {
+        await api(`/api/contacts/clients/${data.client.id}`, { method: 'POST', body: payload });
+      }
+      closeModal();
+      toast('Saved', 'ok');
+      showClientSection('users');
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(contact ? contact.name : 'Somebody new', body);
+}
+
+async function deleteContact(contact) {
+  const warning = contact.source === 'halo'
+    ? `Remove ${contact.name}? They came from Halo, so the next contacts import will bring them back. Removing them in Halo is the lasting fix.`
+    : `Remove ${contact.name}? They were typed here, so this is the only copy.`;
+  if (!window.confirm(warning)) return;
+  try {
+    await api(`/api/contacts/${contact.id}?version=${contact.version}`, { method: 'DELETE' });
+    toast('Removed', 'ok');
+    showClientSection('users');
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
 }
 
 function renderClientSites(pane, data) {

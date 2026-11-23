@@ -29,6 +29,7 @@ import onboardingRoutes from './onboarding/routes.js';
 import accountabilityRoutes from './accountability/routes.js';
 import documentRoutes from './documents/routes.js';
 import networkRoutes from './documents/networkRoutes.js';
+import contactRoutes from './contacts/routes.js';
 import linkRoutes from './links/routes.js';
 import searchRoutes from './search/routes.js';
 import * as assetService from './assets/assetService.js';
@@ -123,6 +124,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/accountability', accountabilityRoutes);
   app.use('/api/documents', documentRoutes);
   app.use('/api/networks', networkRoutes);
+  app.use('/api/contacts', contactRoutes);
   app.use('/api/links', linkRoutes);
   app.use('/api/search', searchRoutes);
 

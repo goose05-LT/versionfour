@@ -102,6 +102,11 @@ export const Actions = {
   SEARCH_RUN: 'search.run',
   // Where the how-to lives, for anything that has one.
   LINK_CHANGED: 'link.changed',
+  // A client's own people. Not accounts: nothing in here can sign in.
+  CONTACTS_READ: 'contact.list.read',
+  CONTACT_CHANGED: 'contact.changed',
+  CONTACT_IMPORT_PREVIEW: 'contact.import.preview',
+  CONTACT_IMPORT_APPLIED: 'contact.import.applied',
 };
 
 // detail is for what happened, never for what came back. A vendor response,
