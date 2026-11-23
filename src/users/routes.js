@@ -120,6 +120,7 @@ router.put('/halo-teams', requireAdmin, async (req, res, next) => {
     const mapping = await accountabilityStore.saveHaloTeamMapping(req.user.tenantId, {
       haloTeamName,
       teamId,
+      ignored: req.body?.ignored === true,
       note: String(req.body?.note ?? '').trim() || null,
     });
     await req.audit({
@@ -130,6 +131,37 @@ router.put('/halo-teams', requireAdmin, async (req, res, next) => {
       detail: { haloTeamName, teamId },
     });
     return res.json({ mapping });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Several at once. Mapping fourteen teams is one decision made fourteen
+// times, and saving them one at a time is fourteen chances to be
+// interrupted halfway through.
+router.put('/halo-teams/bulk', requireAdmin, async (req, res, next) => {
+  try {
+    const rows = Array.isArray(req.body?.mappings) ? req.body.mappings : null;
+    if (!rows) return res.status(400).json({ error: 'mappings must be a list' });
+    if (rows.length > 200) return res.status(400).json({ error: 'too many at once' });
+
+    // Never trust a computed value from the client: the team ids are
+    // checked against the teams that exist rather than taken on trust.
+    const teams = await accountabilityStore.listTeams(req.user.tenantId);
+    const known = new Set(teams.map((team) => team.id));
+    for (const row of rows) {
+      if (row.teamId && !known.has(row.teamId)) {
+        return res.status(400).json({ error: `${row.haloTeamName}: that is not a team` });
+      }
+    }
+
+    const result = await accountabilityStore.saveHaloTeamMappings(req.user.tenantId, rows);
+    await req.audit({
+      action: Actions.HALO_TEAM_MAPPED, outcome: 'ok',
+      objectType: 'halo_team_map',
+      detail: { change: 'saved together', ...result },
+    });
+    return res.json(result);
   } catch (err) {
     return next(err);
   }

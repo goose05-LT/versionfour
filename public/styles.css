@@ -351,6 +351,14 @@ input[type="checkbox"] {
    says what it says. It is just not the first thing the eye lands on. */
 tr.is-retired td { opacity: 0.6; }
 
+/* A row changed on screen and not yet saved. Visible, because a screen
+   full of pending changes that looks identical to a saved one is how
+   somebody closes the tab and loses the lot. */
+.map-row.is-changed {
+  box-shadow: inset 3px 0 0 var(--brand-dark);
+  background: var(--surface-sunk);
+}
+
 @media (min-width: 900px) {
   .modal.wide .modal-columns {
     display: grid;

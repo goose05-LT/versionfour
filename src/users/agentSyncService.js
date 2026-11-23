@@ -14,6 +14,7 @@ import * as userStore from '../stores/userStore.js';
 import * as accountabilityStore from '../stores/accountabilityStore.js';
 import * as syncRunStore from '../stores/syncRunStore.js';
 import { normaliseAgents, haloTeamsInUse, planAgentSync, describeSync } from '../domain/agentImport.js';
+import { buildTeamMapView, summariseTeamMap } from '../domain/teamMatch.js';
 import { Actions } from '../audit/auditService.js';
 
 export const SYNC_KIND = 'agent_import';
@@ -46,7 +47,7 @@ async function readEverything(tenantId) {
 // What a sync would do, without doing any of it.
 export async function preview(tenantId) {
   const { agents, teams, mappings, plan } = await readEverything(tenantId);
-  const mapped = new Set(mappings.map((m) => m.haloTeamName.toLowerCase()));
+  const mapView = buildTeamMapView(haloTeamsInUse(agents), mappings, teams);
 
   const live = agents.filter((agent) => !agent.disabled);
 
@@ -56,22 +57,11 @@ export async function preview(tenantId) {
     // both rather than one big one.
     liveAgentCount: live.length,
     leaverCount: agents.length - live.length,
-    // Every Halo team an agent is actually in, whether or not it is mapped,
-    // so the screen is the list of decisions rather than a list of errors.
-    haloTeams: haloTeamsInUse(agents).map((row) => {
-      const mapping = mappings.find(
-        (m) => m.haloTeamName.toLowerCase() === row.name.toLowerCase(),
-      );
-      return {
-        ...row,
-        // Three states, kept apart: nobody has decided, mapped to a team,
-        // and deliberately mapped to nothing.
-        decided: mapped.has(row.name.toLowerCase()),
-        mappingId: mapping?.id ?? null,
-        teamId: mapping?.teamId ?? null,
-        teamName: mapping?.teamName ?? null,
-      };
-    }),
+    // Every Halo team an agent is actually in, whether or not it is
+    // mapped, with what would be suggested for the ones nobody has
+    // decided. The screen is a list of decisions rather than errors.
+    haloTeams: mapView,
+    mapSummary: summariseTeamMap(mapView),
     teams: teams.map((team) => ({ id: team.id, name: team.name, userCount: team.userCount })),
     willSet: plan.willSet,
     conflicts: plan.conflicts,
@@ -82,6 +72,8 @@ export async function preview(tenantId) {
     duplicates: plan.duplicates,
     agentsWithoutUser: plan.agentsWithoutUser,
     leaversWithoutUser: plan.leaversWithoutUser,
+    ignoredAgents: plan.ignoredAgents,
+    ignoredTeams: plan.ignoredTeams,
     usersWithoutAgent: plan.usersWithoutAgent,
     unchanged: plan.unchanged,
     matched: plan.matched,

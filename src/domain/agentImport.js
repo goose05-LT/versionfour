@@ -115,7 +115,14 @@ export function mapByName(mappings) {
   for (const row of Array.isArray(mappings) ? mappings : []) {
     const key = lowered(row?.haloTeamName);
     if (key === null) continue;
-    out.set(key, { teamId: row.teamId ?? null, note: row.note ?? null });
+    out.set(key, {
+      teamId: row.teamId ?? null,
+      // Ignored is a stronger statement than mapped to nothing: the
+      // agents on that Halo team are not ours to look at, so they are
+      // not matched, not counted and not listed.
+      ignored: row.ignored === true,
+      note: row.note ?? null,
+    });
   }
   return out;
 }
@@ -165,7 +172,20 @@ export function planAgentSync(agents, users, mappings, teamNames = new Map()) {
   // records: the live one has to win, not whichever Halo returns first.
   const inOrder = [...agents].sort((a, b) => Number(a.disabled) - Number(b.disabled));
 
+  // A Halo team somebody marked ignored. Its agents are dropped before
+  // anything else looks at them: not matched, not counted, not listed.
+  // Derbarl Internal IT is a client's own IT staff and has no business in
+  // a list of Lindentech people.
+  let ignoredAgents = 0;
+  const ignoredTeams = new Set();
+
   for (const agent of inOrder) {
+    const teamKey = agent.haloTeamName ? agent.haloTeamName.toLowerCase() : null;
+    if (teamKey && map.get(teamKey)?.ignored) {
+      ignoredAgents += 1;
+      ignoredTeams.add(agent.haloTeamName);
+      continue;
+    }
     const user = userForAgent(agent, byEmail);
     if (!user) {
       // An agent who has left and has no account here is not a job. It is
@@ -299,6 +319,9 @@ export function planAgentSync(agents, users, mappings, teamNames = new Map()) {
     // instance, and a list of them is noise sitting on top of the one list
     // that is a job.
     leaversWithoutUser,
+    // Dropped before anything looked at them, because somebody said so.
+    ignoredAgents,
+    ignoredTeams: [...ignoredTeams].sort(),
     usersWithoutAgent,
     unchanged,
     matched: matchedUserIds.size,

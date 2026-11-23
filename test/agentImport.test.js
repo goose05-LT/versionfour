@@ -293,3 +293,39 @@ test('the summary says nothing changed out loud rather than leaving it off', () 
   assert.match(said, /1 matched/);
   assert.match(said, /0 teams set/);
 });
+
+test('an ignored Halo team is dropped before anything looks at it', () => {
+  // Mapping to nothing still matches the agents and still lists them,
+  // which is right for Sales and wrong for a client's own IT staff.
+  const agents = normaliseAgents([
+    { id: 1, name: 'Ours', email: 'ours@lindentech.com.au', team: 'Solutions' },
+    { id: 2, name: 'Theirs', email: 'cowan@dyhs.org.au', team: 'Derbarl Internal IT' },
+  ]);
+  const plan = planAgentSync(agents, [], [
+    { haloTeamName: 'Derbarl Internal IT', teamId: null, ignored: true },
+  ], TEAM_NAMES);
+
+  assert.equal(plan.ignoredAgents, 1);
+  assert.deepEqual(plan.ignoredTeams, ['Derbarl Internal IT']);
+  // Not matched, not counted, not listed anywhere else.
+  assert.equal(plan.agentsWithoutUser.length, 1, 'only the one that is ours');
+  assert.equal(plan.agentsWithoutUser[0].name, 'Ours');
+  assert.equal(plan.unmappedTeams.find((t) => t.name === 'Derbarl Internal IT'), undefined);
+});
+
+test('ignored is stronger than mapped to nothing', () => {
+  const agents = normaliseAgents([
+    { id: 1, name: 'Sales person', email: 'sales@lindentech.com.au', team: 'Sales' },
+  ]);
+  const toNothing = planAgentSync(agents, [], [
+    { haloTeamName: 'Sales', teamId: null, ignored: false },
+  ], TEAM_NAMES);
+  assert.equal(toNothing.ignoredAgents, 0);
+  assert.equal(toNothing.agentsWithoutUser.length, 1, 'still listed');
+
+  const ignored = planAgentSync(agents, [], [
+    { haloTeamName: 'Sales', teamId: null, ignored: true },
+  ], TEAM_NAMES);
+  assert.equal(ignored.ignoredAgents, 1);
+  assert.equal(ignored.agentsWithoutUser.length, 0, 'gone entirely');
+});

@@ -197,3 +197,34 @@ Leavers matter more than joiners here. Somebody who left on Friday should not
 be able to open a client's documentation on Monday, and the Halo sync's
 "disabled in Halo but still has an account here" list is the first version of
 that answer.
+
+### The map suggests, in bulk, and can ignore
+
+Rebuilt 23/11/2026 after the first real use of it. Three things were
+wrong, and all three were the same mistake: the screen made somebody do
+by hand what it already knew.
+
+**It suggests.** A Halo team whose name matches one of ours matches
+itself, and six Halo service desk names normalise onto one Service Desk
+here. Where the words differ and the meaning does not, the pairing is
+written down rather than guessed: Developers, Solutions and Automations
+are Engineer, Finance is Billing, Triage is Service Desk. Every
+suggestion says why, and none of them decides: Accept all fills the
+screen in and still waits for Save.
+
+**Three are deliberately not suggested**, with the reason on screen.
+ALL is Halo's catch all. Derbarl Internal IT is a client's own IT staff.
+Administration covers management, accounts and reception, which are
+different teams here, and guessing puts somebody on the wrong one.
+
+**It saves once.** Fourteen teams is one decision made fourteen times,
+and saving each on its own is fourteen chances to be interrupted. A row
+changed and not yet saved is marked, because a screen full of pending
+changes that looks identical to a saved one is how somebody closes the
+tab and loses the lot.
+
+**A Halo team can be ignored**, which is a fourth state and stronger
+than mapping to nothing. Mapped to nothing still matches those agents
+and still lists them, which is right for Sales and wrong for Derbarl
+Internal IT. Ignored drops them before anything looks at them, and the
+screen says how many and from which team so they are not silently gone.

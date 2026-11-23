@@ -1910,8 +1910,12 @@ function drawContactPreview(holder, preview) {
   holder.append(card);
 }
 
-// The Halo team map, shown with the agent import because it is the decision
-// that import is useless without.
+// The Halo team map, shown with the agent import because it is the
+// decision that import is useless without.
+//
+// Everything is changed on the screen and saved once. Fourteen teams is
+// one decision made fourteen times, and saving each on its own is
+// fourteen chances to be interrupted halfway through.
 async function loadAgentMap() {
   const holder = $('import-config-agents');
   holder.replaceChildren(text('p', 'Reading Halo...', 'muted'));
@@ -1932,20 +1936,43 @@ async function loadAgentMap() {
   card.className = 'card';
   card.append(text('h2', 'What Halo calls a team, and what we call it'));
   card.append(text('p',
-    'Halo routes tickets, our teams say who is accountable, and they are not the same list. Nothing is mapped until somebody decides it, and an unmapped team changes nobody.',
+    'Halo routes tickets, our teams say who is accountable, and they are not the same list. Change as many as you like and save once.',
     'muted'));
 
+  const sum = preview.mapSummary ?? {};
   const counts = document.createElement('div');
   counts.className = 'stat-row';
   counts.append(
     stat(preview.liveAgentCount ?? preview.agentCount, 'agents still here'),
     stat(preview.matched, 'matched to an account here', preview.matched ? 'ok' : 'warn'),
     stat(preview.willSet.length, 'teams this would set', preview.willSet.length ? 'ok' : ''),
-    stat(preview.haloTeams.filter((t) => !t.decided).length, 'teams undecided',
-      preview.haloTeams.some((t) => !t.decided) ? 'warn' : ''),
+    stat(sum.undecided ?? 0, 'teams undecided', (sum.undecided ?? 0) ? 'warn' : ''),
+    stat(sum.ignored ?? 0, 'teams ignored'),
   );
   card.append(counts);
 
+  if (preview.ignoredAgents) {
+    card.append(text('p',
+      `${preview.ignoredAgents} agent${preview.ignoredAgents === 1 ? ' is' : 's are'} on an ignored team (${(preview.ignoredTeams ?? []).join(', ')}), and not in any of these numbers.`,
+      'muted'));
+  }
+
+  // Everything the rows need, held here until Save. Nothing is written
+  // until somebody presses it.
+  const pending = new Map();
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+
+  // Same shape as the asset type map: a suggestion is a prompt, and
+  // accepting all of them at once is the whole point of suggesting.
+  const waiting = sum.suggestionsWaiting ?? 0;
+  const acceptAll = text('button', `Accept all ${waiting} suggestions`, 'small primary');
+  acceptAll.type = 'button';
+  acceptAll.hidden = waiting === 0;
+  card.append(bar);
+
+  const rows = [];
   for (const row of preview.haloTeams) {
     const line = document.createElement('div');
     line.className = 'map-row';
@@ -1955,60 +1982,95 @@ async function loadAgentMap() {
     left.append(text('div',
       `${row.agents} agent${row.agents === 1 ? '' : 's'}${row.sample.length ? `: ${row.sample.join(', ')}` : ''}`,
       'muted'));
-    if (!row.decided) left.append(text('div', 'Nobody has decided this one', 'unwritten'));
-    else if (!row.teamId) left.append(text('div', 'Deliberately mapped to nothing', 'muted'));
+
+    // Four states, kept apart, and a suggestion is none of them.
+    if (row.ignored) left.append(text('div', 'Ignored: these agents are not looked at', 'muted'));
+    else if (row.decided && !row.teamId) left.append(text('div', 'Deliberately mapped to nothing', 'muted'));
+    else if (!row.decided && row.suggestedTeamName) {
+      left.append(text('div', `Suggested: ${row.suggestedTeamName}, because ${row.suggestionReason}`, 'intro'));
+    } else if (!row.decided) {
+      left.append(text('div',
+        row.deliberatelyUnsuggested
+          ? `Nothing suggested: ${row.suggestionReason}`
+          : 'Nobody has decided this one',
+        'unwritten'));
+    }
     line.append(left);
 
     const select = document.createElement('select');
-    const none = text('option', 'Maps to nothing');
-    none.value = '';
-    select.append(none);
+    const undecided = text('option', 'Not decided');
+    undecided.value = '';
+    select.append(undecided);
+    const nothing = text('option', 'Maps to nothing');
+    nothing.value = 'nothing';
+    select.append(nothing);
+    const ignore = text('option', 'Ignore this team entirely');
+    ignore.value = 'ignore';
+    select.append(ignore);
     for (const team of preview.teams) {
       const option = document.createElement('option');
-      option.value = team.id;
+      option.value = `team:${team.id}`;
       option.textContent = team.name;
-      if (row.teamId === team.id) option.selected = true;
       select.append(option);
     }
-    line.append(select);
 
-    const right = document.createElement('div');
-    right.className = 'head-actions';
-    const save = text('button', 'Save', 'small');
-    save.type = 'button';
-    save.addEventListener('click', async () => {
-      try {
-        await api('/api/users/halo-teams', {
-          method: 'PUT',
-          body: { haloTeamName: row.name, teamId: select.value || null },
-        });
-        toast('Mapping saved', 'ok');
-        loadAgentMap();
-      } catch (err) {
-        toast(err.message, 'bad');
-      }
-    });
-    right.append(save);
-    if (row.mappingId) {
-      const clear = text('button', 'Undecide', 'small');
-      clear.type = 'button';
-      clear.addEventListener('click', async () => {
-        try {
-          await api(`/api/users/halo-teams/${row.mappingId}`, { method: 'DELETE' });
-          loadAgentMap();
-        } catch (err) {
-          toast(err.message, 'bad');
-        }
-      });
-      right.append(clear);
-    }
-    line.append(right);
+    const current = row.ignored ? 'ignore'
+      : (row.decided ? (row.teamId ? `team:${row.teamId}` : 'nothing') : '');
+    select.value = current;
+
+    const mark = () => {
+      if (select.value === current) pending.delete(row.name);
+      else pending.set(row.name, select.value);
+      save.disabled = pending.size === 0;
+      save.textContent = pending.size
+        ? `Save ${pending.size} change${pending.size === 1 ? '' : 's'}`
+        : 'Nothing to save';
+      line.classList.toggle('is-changed', select.value !== current);
+    };
+    select.addEventListener('change', mark);
+    line.append(select);
+    rows.push({ row, select, mark });
     card.append(line);
   }
 
+  const save = text('button', 'Nothing to save', 'primary');
+  save.type = 'button';
+  save.disabled = true;
+  save.addEventListener('click', async () => {
+    const mappings = [...pending.entries()].map(([haloTeamName, value]) => {
+      if (value === '') return { haloTeamName, remove: true };
+      if (value === 'ignore') return { haloTeamName, ignored: true };
+      if (value === 'nothing') return { haloTeamName, teamId: null };
+      return { haloTeamName, teamId: value.slice('team:'.length) };
+    });
+    save.disabled = true;
+    save.textContent = 'Saving...';
+    try {
+      const result = await api('/api/users/halo-teams/bulk', { method: 'PUT', body: { mappings } });
+      toast(`${result.saved} saved, ${result.removed} put back to undecided`, 'ok');
+      loadAgentMap();
+    } catch (err) {
+      toast(err.message, 'bad');
+      save.disabled = false;
+    }
+  });
+
+  acceptAll.addEventListener('click', () => {
+    for (const { row, select, mark } of rows) {
+      if (row.decided || !row.suggestedTeamId) continue;
+      select.value = `team:${row.suggestedTeamId}`;
+      mark();
+    }
+    // Still not written. A suggestion accepted is a decision made, and a
+    // decision made is still a thing somebody presses Save on.
+    toast('Filled in. Nothing is written until you save.', 'ok');
+  });
+
+  bar.append(acceptAll, save);
+
   if (!preview.teams.length) {
     card.append(text('p',
-      'There are no teams to map onto yet. Admin, Teams is where they are typed.',
+      'There are no teams to map onto yet. Admin, Teams is where they are typed, and until one exists every row here can only be nothing or ignored.',
       'unwritten'));
   }
   if (!preview.haloTeams.length) {

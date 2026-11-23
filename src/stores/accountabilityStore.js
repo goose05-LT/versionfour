@@ -247,7 +247,7 @@ export async function takeRole(tenantId, id) {
 
 export async function listHaloTeamMap(tenantId) {
   const { rows } = await query(
-    `SELECT m.id, m.halo_team_name, m.team_id, m.note, m.version,
+    `SELECT m.id, m.halo_team_name, m.team_id, m.ignored, m.note, m.version,
             m.created_at, m.updated_at,
             t.name AS team_name
        FROM halo_team_map m
@@ -259,19 +259,66 @@ export async function listHaloTeamMap(tenantId) {
   return rows.map(camelKeys);
 }
 
-export async function saveHaloTeamMapping(tenantId, { haloTeamName, teamId = null, note = null }) {
+export async function saveHaloTeamMapping(tenantId, {
+  haloTeamName, teamId = null, ignored = false, note = null,
+}) {
   const { rows } = await query(
-    `INSERT INTO halo_team_map (tenant_id, halo_team_name, team_id, note)
-     VALUES ($1, $2, $3, $4)
+    `INSERT INTO halo_team_map (tenant_id, halo_team_name, team_id, ignored, note)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (tenant_id, lower(halo_team_name)) WHERE deleted_at IS NULL
      DO UPDATE SET team_id = EXCLUDED.team_id,
+                   ignored = EXCLUDED.ignored,
                    note = EXCLUDED.note,
                    version = halo_team_map.version + 1,
                    updated_at = now()
-     RETURNING id, halo_team_name, team_id, note, version`,
-    [tenantId, haloTeamName, teamId, note],
+     RETURNING id, halo_team_name, team_id, ignored, note, version`,
+    [tenantId, haloTeamName, ignored ? null : teamId, ignored, note],
   );
   return camelKeys(rows[0]);
+}
+
+// Several at once, in one transaction, because mapping fourteen teams is
+// one decision made fourteen times and saving them one at a time is
+// fourteen chances to be interrupted halfway.
+//
+// A row with `remove: true` puts that Halo team back to undecided, which
+// is not the same as mapping it to nothing.
+export async function saveHaloTeamMappings(tenantId, rows = []) {
+  return tx(async (client) => {
+    let saved = 0;
+    let removed = 0;
+
+    for (const row of rows) {
+      const name = String(row.haloTeamName ?? '').trim();
+      if (!name) continue;
+
+      if (row.remove) {
+        const { rowCount } = await client.query(
+          `UPDATE halo_team_map SET deleted_at = now(), updated_at = now()
+            WHERE tenant_id = $1 AND lower(halo_team_name) = lower($2)
+              AND deleted_at IS NULL`,
+          [tenantId, name],
+        );
+        removed += rowCount;
+        continue;
+      }
+
+      await client.query(
+        `INSERT INTO halo_team_map (tenant_id, halo_team_name, team_id, ignored, note)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (tenant_id, lower(halo_team_name)) WHERE deleted_at IS NULL
+         DO UPDATE SET team_id = EXCLUDED.team_id,
+                       ignored = EXCLUDED.ignored,
+                       note = EXCLUDED.note,
+                       version = halo_team_map.version + 1,
+                       updated_at = now()`,
+        [tenantId, name, row.ignored ? null : (row.teamId ?? null), row.ignored === true, row.note ?? null],
+      );
+      saved += 1;
+    }
+
+    return { saved, removed };
+  });
 }
 
 // Nothing is hard deleted. Removing a mapping puts that Halo team back to
