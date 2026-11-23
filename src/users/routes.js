@@ -103,39 +103,6 @@ router.post('/agent-sync', requireAdmin, async (req, res, next) => {
   }
 });
 
-// One Halo team name to one of ours, or deliberately to nothing.
-router.put('/halo-teams', requireAdmin, async (req, res, next) => {
-  try {
-    const haloTeamName = String(req.body?.haloTeamName ?? '').trim();
-    if (!haloTeamName) return res.status(400).json({ error: 'haloTeamName is required' });
-
-    const teamId = req.body?.teamId || null;
-    if (teamId !== null) {
-      const teams = await accountabilityStore.listTeams(req.user.tenantId);
-      if (!teams.some((team) => team.id === teamId)) {
-        return res.status(400).json({ error: 'That is not a team' });
-      }
-    }
-
-    const mapping = await accountabilityStore.saveHaloTeamMapping(req.user.tenantId, {
-      haloTeamName,
-      teamId,
-      ignored: req.body?.ignored === true,
-      note: String(req.body?.note ?? '').trim() || null,
-    });
-    await req.audit({
-      action: Actions.HALO_TEAM_MAPPED,
-      outcome: 'ok',
-      objectType: 'halo_team_map',
-      objectId: mapping.id,
-      detail: { haloTeamName, teamId },
-    });
-    return res.json({ mapping });
-  } catch (err) {
-    return next(err);
-  }
-});
-
 // Several at once. Mapping fourteen teams is one decision made fourteen
 // times, and saving them one at a time is fourteen chances to be
 // interrupted halfway through.
@@ -163,25 +130,6 @@ router.put('/halo-teams/bulk', requireAdmin, async (req, res, next) => {
     });
     return res.json(result);
   } catch (err) {
-    return next(err);
-  }
-});
-
-// Removing a mapping is not the same as mapping to nothing. It puts that
-// Halo team back to nobody having decided.
-router.delete('/halo-teams/:id', requireAdmin, async (req, res, next) => {
-  try {
-    await accountabilityStore.deleteHaloTeamMapping(req.user.tenantId, req.params.id);
-    await req.audit({
-      action: Actions.HALO_TEAM_MAPPED,
-      outcome: 'ok',
-      objectType: 'halo_team_map',
-      objectId: req.params.id,
-      detail: { removed: true },
-    });
-    return res.json({ ok: true });
-  } catch (err) {
-    if (err.name === 'NotFoundError') return res.status(404).json({ error: 'not found' });
     return next(err);
   }
 });

@@ -2465,78 +2465,16 @@ async function loadAgentSync() {
   );
   holder.append(counts);
 
-  // The map first, because an unmapped team is why nothing happens.
-  holder.append(text('h3', 'What Halo calls a team, and what we call it'));
-  holder.append(text('p',
-    'Halo routes tickets, these teams say who is accountable, and they are not the same list. Six Halo teams can be one team here. Nothing is mapped until somebody decides it.',
-    'muted'));
-
-  for (const row of preview.haloTeams) {
-    const line = document.createElement('div');
-    line.className = 'map-row';
-
-    const left = document.createElement('div');
-    left.append(text('strong', row.name));
-    left.append(text('div',
-      `${row.agents} agent${row.agents === 1 ? '' : 's'}${row.sample.length ? `: ${row.sample.join(', ')}` : ''}`,
-      'muted'));
-    // Three states, kept apart.
-    if (!row.decided) left.append(text('div', 'Nobody has decided this one', 'unwritten'));
-    else if (!row.teamId) left.append(text('div', 'Deliberately mapped to nothing', 'muted'));
-    line.append(left);
-
-    const select = document.createElement('select');
-    const none = text('option', 'Maps to nothing');
-    none.value = '';
-    select.append(none);
-    for (const team of preview.teams) {
-      const option = document.createElement('option');
-      option.value = team.id;
-      option.textContent = team.name;
-      if (row.teamId === team.id) option.selected = true;
-      select.append(option);
-    }
-    line.append(select);
-
-    const right = document.createElement('div');
-    right.className = 'head-actions';
-    const save = text('button', 'Save', 'small');
-    save.type = 'button';
-    save.addEventListener('click', async () => {
-      try {
-        await api('/api/users/halo-teams', {
-          method: 'PUT',
-          body: { haloTeamName: row.name, teamId: select.value || null },
-        });
-        toast('Mapping saved', 'ok');
-        loadAgentSync();
-      } catch (err) {
-        toast(err.message, 'bad');
-      }
-    });
-    right.append(save);
-
-    if (row.mappingId) {
-      const clear = text('button', 'Undecide', 'small');
-      clear.type = 'button';
-      clear.addEventListener('click', async () => {
-        try {
-          await api(`/api/users/halo-teams/${row.mappingId}`, { method: 'DELETE' });
-          toast('Back to undecided', 'ok');
-          loadAgentSync();
-        } catch (err) {
-          toast(err.message, 'bad');
-        }
-      });
-      right.append(clear);
-    }
-    line.append(right);
-    holder.append(line);
-  }
-
-  if (preview.haloTeams.length === 0) {
-    holder.append(text('p', 'No agent in Halo has a team on their record.', 'unwritten'));
-  }
+  // The map used to be drawn here as well, with a Save button on every
+  // row. Two screens doing the same job is how they drift apart, and this
+  // one drifted: it never grew the suggestions, the single save or the
+  // ignore option. There is one map now and it is in Import, where the
+  // schedule and the run already were.
+  const where = document.createElement('div');
+  where.className = 'notice';
+  where.append(text('span',
+    'The team map, the schedule and the run are under Import, Agents. This is what that sync currently says about the people here.'));
+  holder.append(where);
 
   agentSyncList(holder, 'What would change', preview.willSet,
     (row) => `${row.name}: ${row.from ?? 'no team'} to ${row.to}`,
@@ -2568,25 +2506,6 @@ async function loadAgentSync() {
     (row) => `${row.name} also has agent ${row.haloAgentId}${row.disabled ? ', disabled' : ''}. The live record won.`,
     null);
 
-  const actions = document.createElement('div');
-  actions.className = 'toolbar';
-  const run = text('button', 'Run it', 'primary');
-  run.type = 'button';
-  run.addEventListener('click', async () => {
-    run.disabled = true;
-    try {
-      const result = await api('/api/users/agent-sync', { method: 'POST' });
-      toast(result.summary, result.failed?.length ? 'bad' : 'ok');
-      loadUsers();
-      loadAgentSync();
-    } catch (err) {
-      toast(err.message, 'bad');
-    } finally {
-      run.disabled = false;
-    }
-  });
-  actions.append(run);
-  holder.append(actions);
 }
 
 // A list that says nothing rather than disappearing when it is empty: a

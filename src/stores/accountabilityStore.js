@@ -259,24 +259,6 @@ export async function listHaloTeamMap(tenantId) {
   return rows.map(camelKeys);
 }
 
-export async function saveHaloTeamMapping(tenantId, {
-  haloTeamName, teamId = null, ignored = false, note = null,
-}) {
-  const { rows } = await query(
-    `INSERT INTO halo_team_map (tenant_id, halo_team_name, team_id, ignored, note)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (tenant_id, lower(halo_team_name)) WHERE deleted_at IS NULL
-     DO UPDATE SET team_id = EXCLUDED.team_id,
-                   ignored = EXCLUDED.ignored,
-                   note = EXCLUDED.note,
-                   version = halo_team_map.version + 1,
-                   updated_at = now()
-     RETURNING id, halo_team_name, team_id, ignored, note, version`,
-    [tenantId, haloTeamName, ignored ? null : teamId, ignored, note],
-  );
-  return camelKeys(rows[0]);
-}
-
 // Several at once, in one transaction, because mapping fourteen teams is
 // one decision made fourteen times and saving them one at a time is
 // fourteen chances to be interrupted halfway.
@@ -319,19 +301,6 @@ export async function saveHaloTeamMappings(tenantId, rows = []) {
 
     return { saved, removed };
   });
-}
-
-// Nothing is hard deleted. Removing a mapping puts that Halo team back to
-// nobody having decided, which is a different screen state from mapped to
-// nothing.
-export async function deleteHaloTeamMapping(tenantId, id) {
-  const { rows } = await query(
-    `UPDATE halo_team_map SET deleted_at = now(), updated_at = now()
-      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
-    [tenantId, id],
-  );
-  if (!rows[0]) throw new NotFoundError('mapping not found');
-  return { ok: true };
 }
 
 // --- systems ----------------------------------------------------------------
