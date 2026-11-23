@@ -7726,18 +7726,83 @@ function cpButton(label, onClick, className = 'small') {
   return button;
 }
 
-const CLIENT_SECTIONS = [
-  { key: 'overview', name: 'Overview' },
-  { key: 'plan', name: 'Plan' },
-  { key: 'standards', name: 'Standards' },
-  { key: 'documents', name: 'Documents' },
-  { key: 'networks', name: 'Networks' },
-  { key: 'processes', name: 'Processes' },
-  { key: 'assets', name: 'Assets' },
-  { key: 'sites', name: 'Sites' },
-  { key: 'onboarding', name: 'Onboarding' },
-  { key: 'roadmap', name: 'Roadmap' },
+// The client page, in groups, because ten flat entries was a list rather
+// than a structure and nobody could see which ones belonged together.
+//
+// Sections marked `soon` are drawn, quietly, with a pane that says what
+// they will hold and which module builds them. Hiding them would make the
+// page look finished, and a page that looks finished is the one nobody
+// tells you is missing something.
+const CLIENT_GROUPS = [
+  {
+    name: 'The client',
+    sections: [
+      { key: 'overview', name: 'Overview' },
+      { key: 'users', name: 'Users', soon: {
+        what: 'The client\'s own people: who to ring, who signs things off, who has left.',
+        how: 'Pulled from HaloPSA, filtered on the way in, and able to be typed by hand where Halo does not know. A contact is never an account: nobody here can sign in to VersionFour.',
+        when: 'Module 1, the client area. Waiting on Halo permission to read users.',
+      } },
+      { key: 'sites', name: 'Sites' },
+    ],
+  },
+  {
+    name: 'Account management',
+    sections: [
+      { key: 'plan', name: 'Plan' },
+      { key: 'roadmap', name: 'Roadmap' },
+      { key: 'initiatives', name: 'Initiatives', soon: {
+        what: 'The approved work, in the order it is going to happen, with what it costs and when.',
+        how: 'A recommendation that has been reviewed and agreed becomes one. The same row, moved along, rather than a copy that loses the author and the evidence.',
+        when: 'Still to place. Designed in docs/STANDARDS.md.',
+      } },
+      { key: 'recommendations', name: 'Recommendations', soon: {
+        what: 'What a technician thinks this client should do, raised where they noticed it.',
+        how: 'A tech raises it, a TAM or a manager reviews it, and it becomes an initiative on the roadmap. Both see the same list, instead of a separate vCIO platform.',
+        when: 'Still to place. Designed in docs/STANDARDS.md.',
+      } },
+      { key: 'issues', name: 'Issues', soon: {
+        what: 'Something about this client that needs discussing and solving. Not a ticket.',
+        how: 'A ticket is work somebody is doing. An issue is a thing nobody has decided what to do about yet, and it stays open until it is solved rather than until it is closed.',
+        when: 'New on 23/11/2026, not yet placed in a module.',
+      } },
+    ],
+  },
+  {
+    name: 'How we work',
+    sections: [
+      { key: 'documents', name: 'Documentation' },
+      { key: 'standards', name: 'Standards' },
+      { key: 'processes', name: 'Processes' },
+    ],
+  },
+  {
+    name: 'Infrastructure',
+    sections: [
+      { key: 'assets', name: 'Assets' },
+      { key: 'networks', name: 'Networks' },
+      { key: 'racks', name: 'Rack diagrams', soon: {
+        what: 'What is in the rack, in which U, and what it is plugged into.',
+        how: 'Built here rather than drawn in Visio and forgotten, so it is beside the assets it describes and can be checked against them.',
+        when: 'Module 1, after users.',
+      } },
+    ],
+  },
+  {
+    name: 'Lifecycle',
+    sections: [
+      { key: 'onboarding', name: 'Onboarding' },
+      { key: 'offboarding', name: 'Offboarding', soon: {
+        what: 'Everything documented about this client, exported for whoever takes over, and the list of what Lindentech has to undo.',
+        how: 'Triggered, then approved. It is the largest deliberate data egress this product performs, so it is somebody\'s decision rather than a button.',
+        when: 'Module 7.',
+      } },
+    ],
+  },
 ];
+
+// Flat, for everything that just wants to look a section up.
+const CLIENT_SECTIONS = CLIENT_GROUPS.flatMap((group) => group.sections);
 
 async function openClient(id, section = 'overview') {
   let data;
@@ -7791,18 +7856,37 @@ function drawClientHead() {
 function drawClientNav() {
   const nav = $('cp-nav');
   nav.replaceChildren();
-  for (const section of CLIENT_SECTIONS) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('aria-current', String(section.key === state.client.section));
-    button.append(text('span', section.name));
-    // A count that has not been established yet is simply absent. Drawing a
-    // nought for something nobody has loaded is a claim, not a count.
-    const n = state.client.counts[section.key];
-    if (n !== undefined) button.append(text('span', String(n), 'n'));
-    button.addEventListener('click', () => showClientSection(section.key));
-    nav.append(button);
+  for (const group of CLIENT_GROUPS) {
+    nav.append(text('div', group.name, 'nav-group'));
+    for (const section of group.sections) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-current', String(section.key === state.client.section));
+      if (section.soon) button.classList.add('is-soon');
+      button.append(text('span', section.name));
+      // A count that has not been established yet is simply absent. Drawing
+      // a nought for something nobody has loaded is a claim, not a count.
+      const n = state.client.counts[section.key];
+      if (section.soon) button.append(text('span', 'soon', 'n'));
+      else if (n !== undefined) button.append(text('span', String(n), 'n'));
+      button.addEventListener('click', () => showClientSection(section.key));
+      nav.append(button);
+    }
   }
+}
+
+// A section that is not built says what it will be, how it will work and
+// which module builds it. An empty screen that says nothing teaches
+// nobody anything, and this page is also where the plan is visible.
+function renderSoon(pane, section) {
+  const card = cpCard(section.name);
+  card.append(text('p', section.soon.what, 'lede'));
+  card.append(text('p', section.soon.how, 'muted'));
+  const note = document.createElement('div');
+  note.className = 'notice';
+  note.textContent = `Not built yet. ${section.soon.when}`;
+  card.append(note);
+  pane.append(card);
 }
 
 async function showClientSection(key) {
@@ -7814,6 +7898,9 @@ async function showClientSection(key) {
   // section is one thing at a time.
   pane.classList.toggle('is-overview', key === 'overview');
   const { data } = state.client;
+
+  const section = CLIENT_SECTIONS.find((s) => s.key === key);
+  if (section?.soon) return renderSoon(pane, section);
 
   switch (key) {
     case 'overview': return renderClientOverview(pane, data);

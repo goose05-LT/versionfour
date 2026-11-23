@@ -147,14 +147,44 @@ asymmetry is the real shape rather than an oversight.
 
 ## The client page is the other side nav
 
-Stage 3 built it, and it is the pattern Admin now copies: a list of sections
-down the left, counts beside them, the thing itself on the right.
+Built first, and it is the pattern Admin copies: sections down the left,
+counts beside them, the thing itself on the right. Grouped on 23/11/2026,
+because ten flat entries was a list rather than a structure and nobody
+could see which ones belonged together.
 
 ```
-Client
-  Overview  Plan  Standards  Documents  Networks
-  Processes  Assets  Sites  Onboarding  Roadmap
+THE CLIENT            Overview, Users, Sites
+ACCOUNT MANAGEMENT    Plan, Roadmap, Initiatives, Recommendations, Issues
+HOW WE WORK           Documentation, Standards, Processes
+INFRASTRUCTURE        Assets, Networks, Rack diagrams
+LIFECYCLE             Onboarding, Offboarding
 ```
+
+**The groups answer different questions.** The client is who they are.
+Account management is the commercial relationship and what happens next.
+How we work is Lindentech's own way of doing things as it applies here.
+Infrastructure is what they have. Lifecycle is coming and going.
+
+**Plan sits in Account management** rather than with the client, which is a
+judgement call: it is what they buy, and the roadmap is what they buy next,
+so the two belong beside each other.
+
+### Sections that are not built are still drawn
+
+Users, Initiatives, Recommendations, Issues, Rack diagrams and Offboarding
+are marked **soon** and open a pane saying what they will hold, how they
+will work and which module builds them.
+
+Hiding them would make the page look finished, and **a page that looks
+finished is the one nobody tells you is missing something.** It also puts
+the plan where the work is rather than only in a document.
+
+### Issues are not tickets
+
+New on 23/11/2026. A ticket is work somebody is doing. An issue is a thing
+nobody has decided what to do about yet, and it stays open until it is
+solved rather than until it is closed. Halo owns the first. This owns the
+second, or there is no point having it.
 
 **A count is absent until something has established it.** A nought drawn for
 a section nobody has loaded is a claim rather than a count.

@@ -109,9 +109,15 @@ renderers take the pane as an argument.
 
 - **Layout.** The reason this stage is open again. The shell changed on
   23/11/2026 and the client page has not been looked at since
-- **Client contacts.** A client's own people, as a section beside Sites.
-  Never accounts: a client contact cannot sign in. Blocked on nothing, but
-  better after the Microsoft 365 question in stage 8
+- **Client contacts.** A client's own people, beside Sites. Never accounts.
+  Pulled from Halo with a filter on the way in, typed by hand where Halo
+  does not know, and overlaid by any other integration that knows about
+  people. **Blocked: the VersionFour application in Halo cannot read
+  /Users.** Designed in `docs/CLIENT_USERS.md`
+- **Rack diagrams.** What is in the rack, in which U, beside the assets it
+  describes rather than in a Visio nobody opens
+- **Issues**, which are not tickets. A ticket is work somebody is doing. An
+  issue is a thing nobody has decided what to do about yet
 - ~~Linking a document to the standard or process it supports.~~ Done
   23/11/2026. A document carries a What this supports block, pointing at a
   standard or a process
@@ -203,6 +209,9 @@ Steps now carry a team or a role, after the two were separated on
 
 ### What it needs
 
+- **A completion matrix.** What has to be implemented at onboarding, as a
+  grid rather than a list, so what is outstanding is visible at a glance
+  rather than counted. Glyn, 23/11/2026
 - **The template.** One good one beats five arguments about five
 - **A run against a real client**
 

@@ -1281,6 +1281,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 .nav-group:first-child { padding-top: 4px; }
 
+/* A section that is planned rather than built. Visible, because hiding it
+   makes the page look finished, and quiet, because it is not where the
+   work is today. */
+.client-nav button.is-soon { color: var(--ink-faint); }
+.client-nav button.is-soon .n { font-style: italic; }
+
 .nav-note {
   font-size: 12px;
   color: var(--ink-faint);
