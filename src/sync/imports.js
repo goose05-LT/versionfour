@@ -76,10 +76,13 @@ export const IMPORTS = [
   {
     key: 'contacts',
     integration: 'halo',
-    name: 'Contacts',
+    // Halo calls them Users and calls Lindentech's own people Agents.
+    // Using Halo's words here means the two imports read the way the
+    // system they come from reads.
+    name: 'Users',
     kind: 'contact_import',
     scheduleKey: 'contact_import_schedule',
-    reads: 'The people who work at a managed client. Halo holds 29,878 of them across 1,550 clients, so this asks per client rather than sweeping the lot.',
+    reads: 'The people who work at a managed client, which Halo calls users. Halo holds 29,878 of them across 1,550 clients, so this asks per client rather than sweeping the lot.',
     ownsRunRow: false,
     run: async (tenantId, { auditor }) => {
       const result = await contactImportService.apply(auditor, tenantId);

@@ -11,6 +11,7 @@ import {
   changedFields,
   describeImport,
   isAddress,
+  looksAutomated,
 } from '../src/domain/contactImport.js';
 
 // The shape of a real /Users row, checked against Halo on 23/11/2026.
@@ -214,4 +215,87 @@ test('duplicates are found across different names too', () => {
     contact({ id: 2, name: 'Accounts Payable', emailaddress: 'ap@campusperth.com' }),
   ], [], DEFAULT_FILTER);
   assert.deepEqual(plan.duplicates[0].names, ['Accounts', 'Accounts Payable']);
+});
+
+// --- there is no API user flag in Halo ---------------------------------------
+
+test('Halo has no API user field, so the name is all there is to go on', () => {
+  // Checked against 3,257 live contacts on 23/11/2026: no isapiuser, no
+  // api_user, no issystemuser, and `use` is "user" on every single one.
+  // isserviceaccount is true on 2,321 of them and misses the rest.
+  assert.equal(looksAutomated({ name: 'no-reply@artsource.net.au' }), true);
+  assert.equal(looksAutomated({ name: 'Scanner' }), true);
+  assert.equal(looksAutomated({ name: 'On-Premises Directory Synchronization' }), true);
+  assert.equal(looksAutomated({ name: 'Team Board Room System' }), true, 'Halo does not flag this one');
+  assert.equal(looksAutomated({ name: 'DHCP Service' }), true);
+  assert.equal(looksAutomated({ name: 'Service Account for CW Reports' }), true);
+  assert.equal(looksAutomated({ name: 'Somebody', email: 'alerts@example.com' }), true);
+  assert.equal(looksAutomated({ name: 'API User' }), true);
+  assert.equal(looksAutomated({ name: 'Somebody', email: 'api-integration@example.com' }), true);
+});
+
+test('the guess does not catch people', () => {
+  // The cost of a false positive here is a person quietly missing from a
+  // contact list, which is worse than a scanner being in one.
+  for (const name of [
+    'Jacquie Francis', 'Maree Overton', 'Andy Cure', 'Rosemary Service',
+    'Api Nguyen', 'Mark Roomer', 'Pierre-Yves Sarrat',
+  ]) {
+    assert.equal(looksAutomated({ name }), false, `${name} is a person`);
+  }
+});
+
+test('the guess is off unless somebody turns it on', () => {
+  assert.equal(DEFAULT_FILTER.excludeAutomated, false);
+  const board = contact({ name: 'Team Board Room System', isserviceaccount: false });
+  assert.equal(excludedBy(board, DEFAULT_FILTER), null, 'in by default');
+  assert.equal(excludedBy(board, { excludeAutomated: true }), 'automated');
+});
+
+test('a guess lists every single thing it caught, not a sample of five', () => {
+  // A flag somebody ticked in Halo needs an example. A pattern this file
+  // invented needs an audit.
+  const many = [];
+  for (let i = 0; i < 30; i += 1) {
+    many.push(contact({ id: 900 + i, name: `Scanner ${i}`, isserviceaccount: false }));
+  }
+  const plan = planContactImport(many, [], { excludeAutomated: true });
+  const bucket = plan.excluded.find((b) => b.reason === 'automated');
+  assert.equal(bucket.count, 30);
+  assert.equal(bucket.sample.length, 30, 'every one of them');
+  assert.equal(bucket.everyOne, true);
+});
+
+test('the reason says it is a guess, in the words on the screen', () => {
+  const plan = planContactImport(
+    [contact({ name: 'Scanner', isserviceaccount: false })], [], { excludeAutomated: true },
+  );
+  assert.match(plan.excluded[0].text, /guess rather than a flag/);
+});
+
+test('tightening a filter does not reach back, and says so', () => {
+  // Somebody ticks "leave out board rooms" expecting the board rooms to
+  // go. They do not: a filter decides what comes in. Saying nothing here
+  // would let somebody believe the list had been cleaned.
+  const boardroom = contact({ id: 77, name: 'Boardroom', isserviceaccount: false });
+  const existing = [{ id: 'row77', haloId: 77, name: 'Boardroom' }];
+
+  const loose = planContactImport([boardroom], existing, DEFAULT_FILTER);
+  assert.equal(loose.counts.nowExcluded, 0);
+
+  const tight = planContactImport([boardroom], existing, { excludeAutomated: true });
+  assert.equal(tight.counts.nowExcluded, 1);
+  assert.equal(tight.nowExcluded[0].name, 'Boardroom');
+  assert.match(tight.nowExcluded[0].text, /guess rather than a flag/);
+  // And it is not counted as an update or a deletion, because it is neither.
+  assert.equal(tight.counts.update, 0);
+  assert.equal(tight.counts.missing, 0);
+});
+
+test('a contact excluded and not already here is not reported as now excluded', () => {
+  const plan = planContactImport(
+    [contact({ id: 78, name: 'Boardroom', isserviceaccount: false })], [], { excludeAutomated: true },
+  );
+  assert.equal(plan.counts.nowExcluded, 0);
+  assert.equal(plan.counts.excluded, 1);
 });

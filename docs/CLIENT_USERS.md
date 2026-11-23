@@ -139,3 +139,42 @@ Two things the real data taught, which no amount of design would have:
 
 A second run straight after the first reported 0 new, 0 changed, 2,507
 already right, which is the test that matters.
+
+### There is no API user field in Halo
+
+Checked against 3,257 live contacts: no `isapiuser`, no `api_user`, no
+`issystemuser`, and `use` is "user" on every single one. What Halo has is
+`isserviceaccount`, which somebody ticks, true on 2,321 of the 3,257, and
+it misses things like "Team Board Room System".
+
+So there is a fifth switch that guesses from the name: API, scanner,
+no-reply, board room, directory sync and so on. It is **off by default**,
+and **everything it catches is listed by name** rather than sampled,
+because a pattern that silently removes people from a contact list is the
+worst thing in that file.
+
+Run against all 2,239 contacts that pass the default filter, it catches
+**16, with no false positives**: boardrooms, meeting rooms, two scanners,
+a no-reply, a quarantine mailbox, and three childcare rooms at Subicare.
+The one false positive the tests caught before it shipped was "Api
+Nguyen", who is a person, so a bare "api" no longer matches: it has to be
+API-something, or api in an address.
+
+### Tightening a filter does not reach back
+
+A filter decides what comes in. It does not remove what a looser one
+already brought, and somebody ticking "leave out board rooms" expecting
+the board rooms to vanish needs telling that they are still there. The
+preview lists them under "Already here, and the filter would now leave
+them out", and they stay exactly as they are.
+
+### Where the filter lives
+
+Admin, Import, Users. It sits **above the run history**, because
+configuration is what somebody came to do and history is what already
+happened. It was below, at 1023px down a 950px screen, which is the same
+as not existing.
+
+The import is called **Users** rather than Contacts, because that is what
+Halo calls them and Halo calls Lindentech's own people Agents. Two
+imports, the same two words the source system uses.

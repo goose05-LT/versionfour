@@ -13,8 +13,15 @@ export const DEFAULT_FILTER = Object.freeze({
   // Somebody who has left. Off, but it is a question worth asking of a
   // client, so it is a switch rather than a decision baked in.
   includeInactive: false,
-  // A shared mailbox is not a person to ring.
+  // A shared mailbox is not a person to ring. Halo's own flag, which is
+  // true on 2,321 of 3,257 sampled and catches most of them.
   includeServiceAccounts: false,
+  // Halo's flag is not complete. "Team Board Room System" is not flagged,
+  // and neither are some scanners and no-reply addresses. This is a guess
+  // based on the name, so it is off by default and everything it catches
+  // is listed by name, because a heuristic that silently drops people is
+  // the worst kind.
+  excludeAutomated: false,
   // For a client with 302 contacts, Halo's own key contact flag may be the
   // only sensible import.
   importantOnly: false,
@@ -31,9 +38,40 @@ export function normaliseFilter(filter) {
   return {
     includeInactive: bool('includeInactive'),
     includeServiceAccounts: bool('includeServiceAccounts'),
+    excludeAutomated: bool('excludeAutomated'),
     importantOnly: bool('importantOnly'),
     requireEmail: bool('requireEmail'),
   };
+}
+
+// Halo has no field for an API user, a system account or a room. It has
+// `isserviceaccount`, which somebody ticks, and which is true on 2,321 of
+// 3,257 sampled and missing on the rest: "Team Board Room System" is not
+// flagged, and neither is every scanner.
+//
+// So this is a guess, from the name and the address, and it is treated as
+// one: off unless somebody turns it on, and every single thing it catches
+// is listed by name so the guess can be checked. A pattern that silently
+// removes people from a contact list is the worst thing in this file.
+const AUTOMATED = new RegExp([
+  'no-?reply', 'do-?not-?reply', 'donotreply',
+  // "api" on its own is a person's name. Api Nguyen is somebody, and a
+  // pattern that quietly removes them from a contact list is worse than a
+  // scanner being in one. So it has to be API-something, or api in an
+  // address, before this says anything.
+  'api[\\s_-]?(user|account|service|key|integration|access)',
+  '(^|[^a-z])api[-_@]',
+  'service account', 'svc[-_]', '\\bsvc\\b',
+  'scanner', 'printer', 'copier', 'photocopier',
+  'board ?room', 'meeting ?room', 'conference ?room', '\\broom\\b',
+  'directory synchron', 'dirsync', 'azuread',
+  'dhcp', 'sql ?service', 'backup ?service',
+  'mailbox', 'postmaster', 'webmaster', 'noc@', 'alerts?@', 'monitoring@',
+].join('|'), 'i');
+
+export function looksAutomated(contact) {
+  if (!contact) return false;
+  return AUTOMATED.test(`${contact.name ?? ''} ${contact.email ?? contact.emailAsWritten ?? ''}`);
 }
 
 function trimmed(value) {
@@ -110,7 +148,8 @@ export function normaliseContacts(rows) {
 // Why a contact did not come in, in the words somebody would use.
 export const REASONS = {
   inactive: 'has left, according to Halo',
-  serviceAccount: 'is a service account rather than a person',
+  serviceAccount: 'is a service account rather than a person, according to Halo',
+  automated: 'looks automated from its name, which is a guess rather than a flag',
   prospect: 'is a prospect rather than a customer',
   notImportant: 'is not flagged as an important contact in Halo',
   noEmail: 'has no email address in Halo',
@@ -124,6 +163,7 @@ export function excludedBy(contact, filter) {
   if (contact.isProspect) return 'prospect';
   if (contact.inactive && !rules.includeInactive) return 'inactive';
   if (contact.isServiceAccount && !rules.includeServiceAccounts) return 'serviceAccount';
+  if (rules.excludeAutomated && looksAutomated(contact)) return 'automated';
   if (rules.importantOnly && !contact.isKeyContact) return 'notImportant';
   if (rules.requireEmail && !contact.email) {
     // Said apart, because one is a gap and the other is a mistake somebody
@@ -148,15 +188,26 @@ export function planContactImport(contacts, existing = [], filter = DEFAULT_FILT
   const create = [];
   const update = [];
   const excluded = new Map();
+  // Already here, and the filter would now leave them out. Tightening a
+  // filter does not reach back and remove what a looser one brought in,
+  // and somebody who ticks "leave out board rooms" expecting the board
+  // rooms to go needs telling that they are still there.
+  const nowExcluded = [];
   let unchanged = 0;
 
   for (const contact of contacts) {
     const why = excludedBy(contact, rules);
     if (why) {
+      const here = byHaloId.get(contact.haloId);
+      if (here) nowExcluded.push({ ...here, reason: why, text: REASONS[why] });
       if (!excluded.has(why)) excluded.set(why, { reason: why, text: REASONS[why], count: 0, sample: [] });
       const bucket = excluded.get(why);
       bucket.count += 1;
-      if (bucket.sample.length < 5) bucket.sample.push(contact.name ?? `Halo ${contact.haloId}`);
+      // A guess lists everything it caught. A flag somebody ticked in Halo
+      // needs an example, not an audit.
+      const cap = why === 'automated' ? 500 : 5;
+      if (bucket.sample.length < cap) bucket.sample.push(contact.name ?? `Halo ${contact.haloId}`);
+      bucket.everyOne = why === 'automated';
       continue;
     }
 
@@ -191,6 +242,7 @@ export function planContactImport(contacts, existing = [], filter = DEFAULT_FILT
     // genuinely has two and merging them here would invent a decision
     // nobody took. Reported, so somebody can go and fix Halo.
     duplicates: duplicateAddresses([...create, ...update]),
+    nowExcluded,
     excluded: [...excluded.values()].sort((a, b) => b.count - a.count),
     // Counted exactly, because a sample that looks like the whole list is
     // the thing this product exists to avoid.
@@ -200,6 +252,7 @@ export function planContactImport(contacts, existing = [], filter = DEFAULT_FILT
       update: update.length,
       unchanged,
       missing: missing.length,
+      nowExcluded: nowExcluded.length,
       excluded: [...excluded.values()].reduce((n, row) => n + row.count, 0),
     },
   };

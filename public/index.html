@@ -463,9 +463,12 @@
         <div class="client-pane" id="import-pane">
           <div id="import-head"></div>
           <div id="import-schedule"></div>
-          <div id="import-runs"></div>
 
-          <!-- The configuration each import needs, shown with that import.
+          <!-- The configuration each import needs, shown with that import,
+               and above the run history: configuration is what somebody
+               came here to do and history is what already happened. The
+               contact filter sat below the runs and was off the bottom of
+               a 950px screen, which is the same as not existing.
                The asset type map is moved in here by app.js at startup. -->
           <div id="import-config-assets" hidden></div>
           <div id="import-config-agents" hidden></div>
@@ -575,6 +578,9 @@
         </div>
       </div>
           </div>
+
+          <!-- What has already happened, last. -->
+          <div id="import-runs"></div>
         </div>
       </div>
     </section>

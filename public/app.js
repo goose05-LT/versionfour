@@ -1754,11 +1754,15 @@ async function loadContactFilter() {
   card.append(text('p',
     'Only the clients VersionFour manages, always. These switches decide which of their people. Nothing is written until a run happens, and what was left out is listed with the reason.',
     'muted'));
+  card.append(text('p',
+    'Halo has no field for an API user. It has a service account flag somebody ticks, which covers most of them and misses things like Team Board Room System. The last switch guesses from the name instead, so it is off by default and everything it catches is listed by name.',
+    'muted'));
 
   const boxes = {};
   const switches = [
     ['includeInactive', 'Bring in people Halo says have left'],
-    ['includeServiceAccounts', 'Bring in service accounts and shared mailboxes'],
+    ['includeServiceAccounts', 'Bring in service accounts and shared mailboxes, as flagged in Halo'],
+    ['excludeAutomated', 'Also leave out anything that looks automated from its name: API, scanner, no-reply, board room'],
     ['importantOnly', 'Only the contacts Halo flags as important'],
     ['requireEmail', 'Leave out anybody with no email address in Halo'],
   ];
@@ -1857,6 +1861,18 @@ function drawContactPreview(holder, preview) {
   list('Here and not in Halo', preview.missing, preview.capped?.missing,
     (r) => `${r.name}. Not removed: Halo may simply not have returned them.`);
 
+  // Tightening a filter does not reach back. Somebody who ticks a switch
+  // expecting the board rooms to disappear needs telling that they stay.
+  if (preview.nowExcluded?.length) {
+    card.append(text('h3', `Already here, and the filter would now leave them out (${preview.counts.nowExcluded})`));
+    card.append(text('p',
+      'These stay exactly as they are. A filter decides what comes in, it does not reach back and remove what a looser one already brought. Remove them on the client if you want them gone.',
+      'muted'));
+    const ul = document.createElement('ul');
+    for (const row of preview.nowExcluded) ul.append(text('li', `${row.name}: ${row.text}`));
+    card.append(ul);
+  }
+
   if (preview.duplicateCount) {
     card.append(text('h3', `The same address more than once in Halo (${preview.duplicateCount})`));
     card.append(text('p',
@@ -1881,6 +1897,7 @@ function drawContactPreview(holder, preview) {
       tr.append(text('td', row.text));
       tr.append(text('td', String(row.count), 'mono'));
       tr.append(text('td', row.sample.join(', '), 'muted'));
+      if (row.everyOne) tr.lastChild.append(text('div', 'Every one of them, because this one is a guess.', 'unwritten'));
       tbody.append(tr);
     }
     table.append(tbody);

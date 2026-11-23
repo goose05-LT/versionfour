@@ -100,6 +100,7 @@ function present(built) {
     update: sample(plan.update, shown),
     missing: sample(plan.missing, shown),
     excluded: plan.excluded,
+    nowExcluded: sample(plan.nowExcluded, (r) => ({ name: r.name, email: r.email ?? null, text: r.text })),
     duplicates: plan.duplicates.slice(0, 50),
     duplicateCount: plan.duplicates.length,
     // The lists are capped and the screen says so, because a capped list
