@@ -149,6 +149,20 @@ anything imported into the local database does not. After the 21/11/2026
 deploy production had the asset types, the technology domains and the
 standards, and zero assets, because the 7,939 locally were imported locally.
 
+### The local port is 4040, not 3000
+
+Changed 23/11/2026, because 3000 is taken by another application on
+Glyn's machine. `PORT` and `PUBLIC_ORIGIN` in `.env`, with the same
+defaults in `.env.example` and `src/config.js` so a fresh checkout with
+no `.env` lands on the same port rather than the one that clashes.
+
+**The Entra app registration still lists `localhost:3000`.** It has not
+been changed, because that is an edit to an identity configuration
+rather than a deploy. It costs nothing today: Entra is not configured
+locally, so local sign in is the break-glass password path, which does
+not use a redirect URI. Before anybody tries SSO locally, run the
+`az ad app update` above, which keeps the production URI and replaces
+the local one.
 ---
 
 ## Gotchas already paid for on Runway
@@ -273,7 +287,7 @@ Created 19/11/2026:
 | Sign in audience | `AzureADMyOrg`, single tenant |
 | Certificate thumbprint | `45BA3A3BC7DB52D8366C552127972F2A9114DAB0` |
 | Certificate expires | 18/11/2028 |
-| Redirect URIs | `http://localhost:3000/auth/callback` only |
+| Redirect URIs | `http://localhost:3000/auth/callback` only. **Local now runs on 4040**, so SSO against this registration does not work locally until the URI is added. Break-glass password login is unaffected |
 
 The private key is in `.env` as `ENTRA_PRIVATE_KEY`, and nowhere else. It was
 generated locally and never left this machine. **If that file is lost the
@@ -286,7 +300,7 @@ Both redirect URIs are registered as of 19/11/2026:
 whole list, because the command replaces rather than appends:
 
 ```bash
-az ad app update --id f0caa7a4-affe-418a-b087-3b3baa44ea4d --web-redirect-uris "http://localhost:3000/auth/callback" "https://versionfour-lindentech.azurewebsites.net/auth/callback" "https://<the new one>/auth/callback"
+az ad app update --id f0caa7a4-affe-418a-b087-3b3baa44ea4d --web-redirect-uris "http://localhost:4040/auth/callback" "https://versionfour-lindentech.azurewebsites.net/auth/callback" "https://<the new one>/auth/callback"
 ```
 
 **Production has no password path.** `PASSWORD_LOGIN_ENABLED` is `false`

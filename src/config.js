@@ -37,7 +37,7 @@ function pem(name) {
 const nodeEnv = str('NODE_ENV', 'development');
 const isProduction = nodeEnv === 'production';
 
-const publicOrigin = str('PUBLIC_ORIGIN', `http://localhost:${int('PORT', 3000)}`)
+const publicOrigin = str('PUBLIC_ORIGIN', `http://localhost:${int('PORT', 4040)}`)
   .replace(/\/+$/, '');
 
 const entra = {
@@ -62,7 +62,7 @@ entra.discoveryUrl = entra.tenantId
 const config = {
   nodeEnv,
   isProduction,
-  port: int('PORT', 3000),
+  port: int('PORT', 4040),
   publicOrigin,
   // VersionFour launches for Lindentech alone. The tenant row still exists,
   // and this names which one this process serves.
