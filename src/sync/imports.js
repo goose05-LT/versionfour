@@ -104,6 +104,14 @@ export const IMPORTS = [
   },
 ];
 
+// Which imports an integration has been told to run, as one settings row
+// per integration: { clients: true, assets: false, ... }. An absent row
+// means nobody has been asked, which is not the same as everything being
+// off, and the screens draw those two differently.
+export function enabledKey(integrationKey) {
+  return `${integrationKey}_imports_enabled`;
+}
+
 export const IMPORTS_BY_KEY = new Map(IMPORTS.map((row) => [row.key, row]));
 export const IMPORTS_BY_KIND = new Map(IMPORTS.map((row) => [row.kind, row]));
 

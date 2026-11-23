@@ -9,7 +9,9 @@ import express from 'express';
 import * as syncRunStore from '../stores/syncRunStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as scheduler from './scheduler.js';
-import { INTEGRATIONS, IMPORTS, IMPORTS_BY_KEY, importsFor, connectorFor } from './imports.js';
+import { INTEGRATIONS, IMPORTS, IMPORTS_BY_KEY, importsFor, connectorFor, enabledKey } from './imports.js';
+import * as settingsStore from '../stores/settingsStore.js';
+import { readiness, enabledImports, describeSetup } from '../domain/importReadiness.js';
 import { describeNext } from '../domain/syncSchedule.js';
 import { requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
@@ -18,23 +20,52 @@ const router = express.Router();
 
 router.use(requireAdmin);
 
-// Everything one import's screen needs: its schedule, when it would next
-// run, whether it is running now, and what it has done.
+// Has this import's own configuration been saved? One row per import,
+// looked up by the key that import's service uses, so there is no second
+// list of filter keys to keep in step.
+const FILTER_KEYS = Object.freeze({
+  clients: 'client_import_filter',
+  contacts: 'contact_import_filter',
+});
+
+async function filterSaved(tenantId, importKey) {
+  const key = FILTER_KEYS[importKey];
+  if (!key) return true;
+  return Boolean(await settingsStore.get(tenantId, key));
+}
+
+// Everything one import's screen needs: whether it is turned on, whether
+// it has been configured, its schedule, when it would next run, whether
+// it is running now, and what it has done.
 async function describeImport(tenantId, importRow) {
   const needs = connectorFor(importRow);
-  const [{ schedule, version, isDefault }, runs, last, running, connector] = await Promise.all([
+  const [
+    { schedule, version, isDefault }, runs, last, running, connector, chosen, saved,
+  ] = await Promise.all([
     scheduler.getSchedule(tenantId, importRow.scheduleKey),
     syncRunStore.list(tenantId, { kind: importRow.kind, limit: 20 }),
     syncRunStore.lastRun(tenantId, importRow.kind, { trigger: 'schedule' }),
     syncRunStore.isRunning(tenantId, importRow.kind),
     needs ? connectorStore.findForUse(tenantId, needs.kind, needs.provider) : null,
+    settingsStore.value(tenantId, enabledKey(importRow.integration), null),
+    filterSaved(tenantId, importRow.key),
   ]);
+
+  const { enabled } = enabledImports(chosen, importsFor(importRow.integration));
+  const state = readiness(importRow.key, {
+    enabled: enabled.has(importRow.key),
+    filterSaved: saved,
+    // Having run once is evidence somebody looked at the numbers.
+    hasRun: runs.some((run) => run.outcome === 'ok'),
+  });
 
   return {
     key: importRow.key,
     name: importRow.name,
     integration: importRow.integration,
     reads: importRow.reads,
+    // Turned on, configured, and whether it can run. Three facts, not one.
+    ...state,
     schedule,
     version,
     // Absent is not empty: never configured and configured-to-the-default
@@ -61,16 +92,28 @@ router.get('/', async (req, res, next) => {
       (row) => row.kind === needs.kind && row.provider === needs.provider,
     );
 
-    const integrations = INTEGRATIONS.map((integration) => ({
-      key: integration.key,
-      name: integration.name,
-      purpose: integration.purpose,
-      // Three states, kept apart: connected, set up but switched off, and
-      // never configured at all.
-      connected: isConfigured(integration.connector),
-      imports: importsFor(integration.key).map((row) => ({
-        key: row.key, name: row.name, reads: row.reads,
-      })),
+    const integrations = await Promise.all(INTEGRATIONS.map(async (integration) => {
+      const available = importsFor(integration.key);
+      const chosen = await settingsStore.value(tenantId, enabledKey(integration.key), null);
+      const { enabled, asked } = enabledImports(chosen, available);
+
+      return {
+        key: integration.key,
+        name: integration.name,
+        purpose: integration.purpose,
+        // Three states, kept apart: connected, set up but switched off,
+        // and never configured at all.
+        connected: isConfigured(integration.connector),
+        // Never asked is not the same as said no to everything.
+        asked,
+        setup: describeSetup({ asked, enabled: enabled.size, total: available.length }),
+        imports: available.map((row) => ({
+          key: row.key,
+          name: row.name,
+          reads: row.reads,
+          enabled: enabled.has(row.key),
+        })),
+      };
     }));
 
     await req.audit({
@@ -81,6 +124,37 @@ router.get('/', async (req, res, next) => {
     });
 
     return res.json({ integrations });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// What to import from one integration. Chosen when the integration is set
+// up, because credentials and what to read are two different decisions and
+// squashing them into one form is how somebody ends up importing 29,878
+// contacts they never asked for.
+router.put('/integrations/:key/imports', async (req, res, next) => {
+  try {
+    const integration = INTEGRATIONS.find((row) => row.key === req.params.key);
+    if (!integration) return res.status(404).json({ error: 'not an integration' });
+
+    const available = importsFor(integration.key);
+    const body = req.body?.imports ?? {};
+    // Never trust a computed value from the client: only the keys this
+    // integration actually has are stored, whatever was sent.
+    const chosen = Object.fromEntries(
+      available.map((row) => [row.key, body[row.key] === true]),
+    );
+
+    await settingsStore.put(req.user.tenantId, enabledKey(integration.key), chosen);
+    await req.audit({
+      action: Actions.SYNC_SCHEDULE_CHANGED,
+      outcome: 'ok',
+      objectType: 'integration',
+      objectId: integration.key,
+      detail: { change: 'what to import', ...chosen },
+    });
+    return res.json({ imports: chosen });
   } catch (err) {
     return next(err);
   }
@@ -135,6 +209,18 @@ router.post('/imports/:key/run', async (req, res, next) => {
     const connector = needs ? await connectorStore.findForUse(tenantId, needs.kind, needs.provider) : null;
     if (!connector || !connector.enabled) {
       return res.status(400).json({ error: `${needs?.provider ?? 'That connector'} is not connected. Add the credentials in Integrations first.` });
+    }
+
+    // Turned on, and configured. The browser hides the button for both of
+    // these, and the server refuses anyway: never trust a computed value
+    // from the client.
+    const described = await describeImport(tenantId, importRow);
+    if (!described.canRun) {
+      return res.status(400).json({
+        error: described.blockedBecause === 'notEnabled'
+          ? `${importRow.name} is not turned on for this integration. Integrations is where that is chosen.`
+          : `${importRow.name} has to be set up before its first run: ${described.outstanding.map((o) => o.label.toLowerCase()).join(', ')}.`,
+      });
     }
 
     const runRow = await syncRunStore.startManualRun(tenantId, importRow.kind, req.user.id);

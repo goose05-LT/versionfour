@@ -10,7 +10,8 @@ import * as syncRunStore from '../stores/syncRunStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { record, Actions } from '../audit/auditService.js';
 import { apply } from '../clients/clientImportService.js';
-import { IMPORTS, connectorFor } from './imports.js';
+import { IMPORTS, connectorFor, importsFor, enabledKey } from './imports.js';
+import { enabledImports } from '../domain/importReadiness.js';
 import {
   DEFAULT_SCHEDULE,
   describeNext,
@@ -156,6 +157,18 @@ export async function tick(tenantId, { now = Date.now(), log = console } = {}) {
   // connector not being configured, has nothing to do with the others.
   const outcomes = [];
   for (const importRow of IMPORTS) {
+    // Turned on when the integration was set up. A schedule is not
+    // permission: somebody could have left a schedule behind and then
+    // turned the import off, and the off switch has to win.
+    const chosen = await settingsStore.value(
+      tenantId, enabledKey(importRow.integration), null,
+    );
+    const { enabled } = enabledImports(chosen, importsFor(importRow.integration));
+    if (!enabled.has(importRow.key)) {
+      outcomes.push({ key: importRow.key, ran: false, reason: 'not turned on for this integration' });
+      continue;
+    }
+
     const { schedule } = await getSchedule(tenantId, importRow.scheduleKey);
     const decision = shouldAttempt(now, schedule);
     if (!decision.attempt) {

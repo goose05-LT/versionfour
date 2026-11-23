@@ -324,3 +324,30 @@ standard, and nothing else yet.
   of alignment. Deliberately deferred rather than forgotten, because a
   dashboard is a claim about what matters and this product does not yet know
   what that is. See the Overview section in `docs/BUILD_PHASES.md`
+
+### Integrations authenticate. Import decides what to read.
+
+Split on 23/11/2026. They were one screen in effect: the credentials went
+in and every import the registry knew about appeared, whether anybody
+wanted it or not.
+
+Now setting up an integration asks **what should we read from this**,
+and only what is chosen appears under Import. An import nobody turned on
+is drawn, quietly, saying it is off, because hiding it would make the
+list look like all there is. Turning one off later does not remove what
+it already brought in; it stops it running.
+
+**The first run is gated on configuration.** A client import with no top
+level chosen would bring in every client Halo has ever billed. A contact
+import with no filter would bring in 29,878 people. So the first run
+needs its filter saved, and the screen says which decision is missing and
+why rather than just refusing.
+
+**Only the first.** Having run once is evidence somebody looked at the
+numbers, and asking again every time is a dialog nobody reads.
+
+Three separate reasons nothing can run, each fixed somewhere different:
+no credentials, not turned on, not configured. The screen says which.
+The scheduler checks the same switch, because a schedule is not
+permission: somebody can leave a schedule behind and then turn the import
+off, and off has to win.

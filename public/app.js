@@ -1530,10 +1530,15 @@ function drawImportNav() {
       const button = document.createElement('button');
       button.type = 'button';
       button.setAttribute('aria-current', String(row.key === state.import.key));
+      // Turned off is a choice somebody made, so it is drawn quietly
+      // rather than hidden. Hiding it would make the list look like all
+      // there is.
+      if (!row.enabled) button.classList.add('is-soon');
       button.append(text('span', row.name));
       // An integration nobody has given credentials to cannot import
       // anything, and saying so beats a screen that looks ready.
       if (!integration.connected) button.append(text('span', 'not connected', 'n'));
+      else if (!row.enabled) button.append(text('span', 'off', 'n'));
       button.addEventListener('click', () => showImport(row.key));
       nav.append(button);
     }
@@ -1571,10 +1576,27 @@ async function showImport(key) {
   card.className = 'card';
   card.append(text('h2', detail.name));
   card.append(text('p', detail.reads, 'muted'));
+
+  // Three reasons nothing can run, kept apart, because each is fixed in a
+  // different place.
   if (!detail.connected) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
     warn.textContent = 'The connector this reads from is not set up, so nothing can run. Integrations is the screen next door.';
+    card.append(warn);
+  } else if (detail.blockedBecause === 'notEnabled') {
+    const warn = document.createElement('div');
+    warn.className = 'notice';
+    warn.textContent = `${detail.name} is turned off for this integration, which is a choice rather than a gap. Integrations, then "What to import", is where that changes.`;
+    card.append(warn);
+  } else if (detail.blockedBecause === 'notConfigured') {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.append(text('div',
+      `${detail.name} has to be set up before it runs for the first time.`));
+    for (const item of detail.outstanding ?? []) {
+      warn.append(text('div', `${item.label}. ${item.why}`, 'muted'));
+    }
     card.append(warn);
   }
   head.replaceChildren(card);
@@ -1651,7 +1673,9 @@ function drawImportSchedule(detail) {
 
   const run = text('button', detail.running ? 'It is running' : 'Run now', 'small');
   run.type = 'button';
-  run.disabled = detail.running || !detail.connected;
+  // The server refuses as well. This only stops somebody pressing a
+  // button that was always going to say no.
+  run.disabled = detail.running || !detail.connected || detail.canRun === false;
   run.addEventListener('click', async () => {
     run.disabled = true;
     run.textContent = 'Running...';
@@ -2164,7 +2188,14 @@ function integrationForm(entry, saved) {
 async function loadConnectors() {
   let result;
   try {
-    result = await api('/api/connectors');
+    // The imports each integration is set to read, so the card can say so
+    // beside the credentials. One list, read by both screens.
+    const [connectors, sync] = await Promise.all([
+      api('/api/connectors'),
+      api('/api/sync').catch(() => ({ integrations: [] })),
+    ]);
+    result = connectors;
+    state.import.integrations = sync.integrations;
   } catch (err) {
     toast(err.message, 'bad');
     return;
@@ -2212,6 +2243,17 @@ async function loadConnectors() {
       }
     }
 
+    // What to read from it, which is a different decision from the
+    // credentials and belongs beside them rather than inside them.
+    const integration = (state.import.integrations ?? []).find((i) => i.key === entry.provider);
+    if (entry.available && saved && integration?.imports?.length) {
+      card.append(text('div',
+        integration.asked
+          ? `Importing ${integration.imports.filter((i) => i.enabled).map((i) => i.name.toLowerCase()).join(', ') || 'nothing'}.`
+          : 'Nothing chosen to import yet.',
+        `app-state${integration.asked ? '' : ' bad'}`));
+    }
+
     const actions = document.createElement('div');
     actions.className = 'app-actions';
     const button = document.createElement('button');
@@ -2224,10 +2266,72 @@ async function loadConnectors() {
       openModal(`${saved ? 'Configure' : 'Add'} ${entry.label}`, integrationForm(entry, saved));
     });
     actions.append(button);
-    card.append(actions);
 
+    if (entry.available && saved && integration?.imports?.length) {
+      const what = text('button',
+        integration.asked ? 'What to import' : 'Choose what to import',
+        integration.asked ? 'small' : 'small primary');
+      what.type = 'button';
+      what.addEventListener('click', () => chooseImports(integration));
+      actions.append(what);
+    }
+
+    card.append(actions);
     host.append(card);
   }
+}
+
+// Which of an integration's imports are turned on. Credentials say we can
+// read it; this says what we want. An import nobody turned on is a choice
+// rather than a gap, and the Import screen draws it as one.
+async function chooseImports(integration) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  body.append(text('p',
+    `What should VersionFour read from ${integration.name}? Only what you choose appears under Import, and nothing runs until you go there and set it up.`,
+    'muted'));
+
+  const boxes = {};
+  for (const row of integration.imports) {
+    const wrap = document.createElement('label');
+    wrap.className = 'checkbox';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = row.enabled === true;
+    boxes[row.key] = box;
+    wrap.append(box, text('span', row.name));
+    body.append(wrap);
+    body.append(text('p', row.reads, 'muted hint'));
+  }
+
+  body.append(text('p',
+    'Turning one off later does not remove what it already brought in. It stops it running.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    const imports = Object.fromEntries(
+      Object.entries(boxes).map(([key, box]) => [key, box.checked]),
+    );
+    try {
+      await api(`/api/sync/integrations/${integration.key}/imports`, {
+        method: 'PUT', body: { imports },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      // Both screens read from the same list, so both are refreshed.
+      state.import.integrations = (await api('/api/sync')).integrations;
+      loadConnectors();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(integration.name, body);
 }
 
 // --- audit log --------------------------------------------------------------
