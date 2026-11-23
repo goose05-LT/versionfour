@@ -83,6 +83,12 @@ This sits in front of sign in rather than replacing it. Entra, the sessions
 and the audit log are unchanged, and a request from an allowed IP still has
 to sign in like any other.
 
+**Both halves were checked on the day, from both sides.** `/healthz` answers
+`200` from the office. A phone on mobile data gets Azure's own unstyled
+`Error 403 - Forbidden` page, not a VersionFour screen. Proving the allow
+from inside is half a test: a rule that lets the right people in and nobody
+out is the failure that looks exactly like success.
+
 ```bash
 az webapp config access-restriction show -g versionfour-rg -n versionfour-lindentech
 ```
