@@ -43,11 +43,48 @@ export function contactUrl(haloBaseUrl, haloId) {
   return `${root}/customer?userid=${userId}`;
 }
 
-// Deliberately only the one.
+// A client. Note `?&`, which is what Halo's own address bar produces, and
+// which is reproduced here rather than tidied to `?`. The two are
+// equivalent to every URL parser there is, but the one with evidence
+// behind it is the one Glyn pasted, and a link that works matters more
+// than a link that reads nicely.
 //
-// A client and a site have their own pages in Halo and the path for each
-// is a guess from here. A link that 404s is worse than no link, because
-// somebody clicks it at 2am and concludes the record is gone. When
-// somebody pastes a real example of each, they go in beside this one and
-// are tested the same way.
-export const NOT_LINKED_YET = Object.freeze(['client', 'site', 'asset', 'agent']);
+// Also note `customers` plural here against `customer` singular for a
+// contact. That is Halo, not a typo.
+export function clientUrl(haloBaseUrl, haloClientId) {
+  const root = base(haloBaseUrl);
+  const clientId = id(haloClientId);
+  if (!root || clientId === null) return null;
+  return `${root}/customers?&clientid=${clientId}`;
+}
+
+// A site needs its client as well as itself: Halo opens the client and
+// then selects the site within it. Both ids are on the sites table.
+export function siteUrl(haloBaseUrl, haloClientId, haloSiteId) {
+  const root = base(haloBaseUrl);
+  const clientId = id(haloClientId);
+  const siteId = id(haloSiteId);
+  // A site whose client id we do not hold cannot be opened, and half a
+  // link is no link.
+  if (!root || clientId === null || siteId === null) return null;
+  return `${root}/customers?&clientid=${clientId}&mainview=client`
+    + `&inactive=false&hideinternal=false&siteid=${siteId}`;
+}
+
+// An asset.
+//
+// The URL Halo's address bar produces carries the asset group tree it was
+// navigated through: selid, sellevel, selparentid. Those are where the
+// user had clicked, not what the record is, and VersionFour does not hold
+// them. So this is the record on its own.
+export function assetUrl(haloBaseUrl, haloAssetId) {
+  const root = base(haloBaseUrl);
+  const assetId = id(haloAssetId);
+  if (!root || assetId === null) return null;
+  return `${root}/assets?id=${assetId}`;
+}
+
+// Still no link for an agent. Nobody has pasted one, and the path would
+// be a guess. A link that 404s is worse than no link, because somebody
+// clicks it at 2am and concludes the record is gone.
+export const NOT_LINKED_YET = Object.freeze(['agent']);

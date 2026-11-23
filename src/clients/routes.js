@@ -8,6 +8,8 @@ import express from 'express';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
 import * as assetStore from '../stores/assetStore.js';
+import * as connectorStore from '../stores/connectorStore.js';
+import { clientUrl, siteUrl, assetUrl } from '../domain/haloLinks.js';
 import * as importService from './clientImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
@@ -115,16 +117,29 @@ router.get('/:id', async (req, res, next) => {
       detail: { name: client.name },
     });
 
-    const [sites, assets] = await Promise.all([
+    const [sites, assets, halo] = await Promise.all([
       siteStore.listForClient(req.user.tenantId, client.id),
       assetStore.listForClient(req.user.tenantId, client.id),
+      connectorStore.findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null),
     ]);
+
+    // Links back into whoever's Halo is connected, built here so the
+    // browser never has to know how a Halo URL is shaped.
+    const haloBase = halo?.config?.url ?? null;
+
     return res.json({
-      client,
+      client: { ...client, haloUrl: clientUrl(haloBase, client.haloId) },
       // The address is stored as jsonb. Formatted here with the same
       // function the import uses, so one comma rule serves both.
-      sites: sites.map((site) => ({ ...site, addressLine: formatAddress(site.address) })),
-      assets,
+      sites: sites.map((site) => ({
+        ...site,
+        addressLine: formatAddress(site.address),
+        haloUrl: siteUrl(haloBase, site.haloClientId ?? client.haloId, site.haloId),
+      })),
+      assets: assets.map((asset) => ({
+        ...asset,
+        haloUrl: assetUrl(haloBase, asset.haloId),
+      })),
     });
   } catch (err) {
     return handle(err, res, next);

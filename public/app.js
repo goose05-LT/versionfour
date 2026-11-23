@@ -7869,10 +7869,31 @@ function cpFacts(rows) {
     const item = document.createElement('div');
     item.className = 'fact';
     item.append(text('dt', label));
-    item.append(text('dd', value, className));
+    // A fact can be a link rather than a string, which is how an id
+    // becomes a way back to the system it came from.
+    if (value instanceof Node) {
+      const dd = document.createElement('dd');
+      if (className) dd.className = className;
+      dd.append(value);
+      item.append(dd);
+    } else {
+      item.append(text('dd', value, className));
+    }
     list.append(item);
   }
   return list;
+}
+
+// A link out to a vendor's own screen. Always a new tab, never a referrer,
+// and only ever a url the server built: the browser does not know how to
+// make one of these and should not learn.
+function haloLink(url, label) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.target = '_blank';
+  a.rel = 'noopener noreferrer';
+  a.textContent = label;
+  return a;
 }
 
 function cpEmpty(title, detail) {
@@ -8108,7 +8129,7 @@ async function renderClientOverview(pane, data) {
 
   const from = cpCard('Where this client came from');
   from.append(cpFacts([
-    ['Halo', client.haloId ? String(client.haloId) : 'not linked', client.haloId ? 'mono' : 'mono muted'],
+    ['Halo', client.haloUrl ? haloLink(client.haloUrl, `Halo ${client.haloId}`) : (client.haloId ? String(client.haloId) : 'not linked'), client.haloId ? 'mono' : 'mono muted'],
     ['Top level', client.topLevelName ?? 'none recorded'],
     ['Customer type', client.customerTypeName ?? 'none recorded'],
     ['Accounts id', client.accountsId ?? 'none recorded', 'mono'],
@@ -8949,7 +8970,7 @@ function renderClientAssets(pane, data) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const heading of ['Name', 'Type', 'Site', 'Status', 'Last synced']) {
+  for (const heading of ['Name', 'Type', 'Site', 'Status', 'Last synced', 'In Halo']) {
     hr.append(text('th', heading));
   }
   thead.append(hr);
@@ -8967,6 +8988,10 @@ function renderClientAssets(pane, data) {
     status.append(statusChip(asset.status));
     tr.append(status);
     tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
+    const inHalo = document.createElement('td');
+    if (asset.haloUrl) inHalo.append(haloLink(asset.haloUrl, 'Open in Halo'));
+    else inHalo.append(text('span', 'not from Halo', 'muted'));
+    tr.append(inHalo);
     tbody.append(tr);
   }
   table.append(tbody);
@@ -9290,7 +9315,11 @@ function renderClientSites(pane, data) {
     const status = document.createElement('td');
     status.append(statusChip(site.status));
     tr.append(status);
-    tr.append(text('td', site.haloId ? `Halo ${site.haloId}` : 'hand entered', 'mono muted'));
+    const fromCell = document.createElement('td');
+    fromCell.className = 'mono muted';
+    if (site.haloUrl) fromCell.append(haloLink(site.haloUrl, `Halo ${site.haloId}`));
+    else fromCell.append(text('span', site.haloId ? `Halo ${site.haloId}` : 'hand entered'));
+    tr.append(fromCell);
     tbody.append(tr);
   }
   table.append(tbody);

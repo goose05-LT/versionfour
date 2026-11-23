@@ -187,8 +187,29 @@ https://lindentech.halopsa.com/customer?userid=16872, and anybody else
 who connects their own Halo gets theirs. The browser never sees the
 connector config; the link is built on the server.
 
-**Only the contact link exists.** A client, a site, an asset and an agent
-all have pages in Halo too, and the path for each would be a guess from
-here. A link that 404s is worse than no link, because somebody clicks it
-at 2am and concludes the record is gone. One real example of each and
-they go in beside this one.
+Four of them now, each from a URL Glyn pasted:
+
+| | |
+|---|---|
+| Contact | `/customer?userid=16872` |
+| Client | `/customers?&clientid=84` |
+| Site | `/customers?&clientid=84&mainview=client&inactive=false&hideinternal=false&siteid=375` |
+| Asset | `/assets?id=1691` |
+
+Note `customer` singular for a contact against `customers` plural for a
+client, and the `?&` that Halo's own address bar produces. Both are
+reproduced rather than tidied: the form with evidence behind it is the
+one that works.
+
+A site carries its client as well as itself, because Halo opens the
+client and then selects the site within it. A site whose client id is
+missing gets no link, because half a link is no link.
+
+The asset URL Halo produces also carries selid, sellevel and selparentid,
+which are the asset group tree the person had navigated through rather
+than anything about the record. VersionFour does not hold them, so the
+link is the record on its own.
+
+**Still no link for an agent.** Nobody has pasted one and the path would
+be a guess. A link that 404s is worse than no link, because somebody
+clicks it at 2am and concludes the record is gone.
