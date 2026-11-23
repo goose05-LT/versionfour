@@ -192,6 +192,60 @@ tables free, pane ceiling at 1440.
 
 ---
 
+## Where the how-to lives
+
+One table, `subject_links`, for every subject that has a how-to. Added
+23/11/2026, migration `025_links.sql`.
+
+There were two: `standard_links` from migration 010 and `feature_links`
+from 012, the same five columns twice. Systems wanted a third and processes
+would have wanted a fourth. Both were empty, so this cost nothing today and
+would have cost a migration across live content later. Every row was copied
+across before either was dropped, so a link written between that being
+decided and deployed survived.
+
+Six kinds, in the order the picker offers them:
+
+| | |
+|---|---|
+| A process here | points at a `process_templates` row |
+| A standard here | points at a `standards` row |
+| A document here | a document, or an address |
+| A Halo KB article | an address |
+| A system, by address | an address |
+| Somewhere else | an address |
+
+**The two that stay inside VersionFour come first**, because a link that
+cannot rot beats one that can.
+
+**A label in our words, not the target's.** "How we onboard a Ninja agent"
+beats the title of whatever article it points at today, and the title is
+the thing that changes.
+
+**Only http and https.** `javascript:` in a link label is the oldest trick
+there is, and this one is clicked by a technician who assumes the
+application checked. Refused by `src/domain/links.js`, which is where the
+rules live and where they are tested.
+
+A standard and a plan inclusion keep the screens they had. Their stores now
+delegate, so the routes, the services and the browser did not change when
+the table did.
+
+### What is not built: documentation about a system, written here
+
+`documents.client_id` is `NOT NULL`, because clients is the spine and every
+document belongs to exactly one client. A system is Lindentech's, not a
+client's, so there is nowhere for "how we use NinjaRMM" to live in here.
+
+That is a decision rather than an oversight. Lindentech already writes this
+in Halo KB in a house format, so the link out is the right answer today.
+Giving VersionFour its own internal documentation means either a nullable
+`client_id`, which weakens the rule everything leans on, or an explicit idea
+of documentation Lindentech owns. Worth doing when something genuinely
+cannot live in Halo, and not before.
+
+---
+
 ## Systems: delete or retire
 
 **Delete is offered only when nothing points at the system.** Where

@@ -4,6 +4,9 @@
 // Every query is scoped by tenant. Nothing is hard deleted.
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+// Links live in one table for every subject now. These wrappers keep the
+// names the standards routes already use.
+import * as linkStore from './linkStore.js';
 
 const DOMAIN_COLUMNS = `
   id, tenant_id, key, name, description, position,
@@ -130,8 +133,9 @@ export async function listStandards(tenantId, { domainId = null, includeUnpublis
   const { rows } = await query(
     `SELECT ${prefixed(STANDARD_COLUMNS, 's')},
             d.name AS domain_name, d.key AS domain_key, d.position AS domain_position,
-            (SELECT count(*)::integer FROM standard_links l
-              WHERE l.standard_id = s.id AND l.deleted_at IS NULL) AS link_count,
+            (SELECT count(*)::integer FROM subject_links l
+              WHERE l.subject_type = 'standard' AND l.subject_id = s.id
+                AND l.deleted_at IS NULL) AS link_count,
             (SELECT count(*)::integer FROM client_standards c
               WHERE c.standard_id = s.id AND c.deleted_at IS NULL) AS exception_count
        FROM standards s
@@ -224,41 +228,19 @@ export async function deleteStandard(tenantId, id) {
   return { ok: true };
 }
 
+// A standard's links are rows in subject_links like everything else's. The
+// standardId stays in the signature so the routes and the screen did not
+// have to change when the table did.
 export async function listLinks(tenantId, standardId) {
-  const { rows } = await query(
-    `SELECT ${prefixed(LINK_COLUMNS, 'l')}, p.name AS process_name
-       FROM standard_links l
-       LEFT JOIN process_templates p ON p.id = l.process_template_id
-      WHERE l.tenant_id = $1 AND l.standard_id = $2 AND l.deleted_at IS NULL
-      ORDER BY l.position, l.label`,
-    [tenantId, standardId],
-  );
-  return rows.map(camelKeys);
+  return linkStore.listFor(tenantId, 'standard', standardId);
 }
 
 export async function addLink(tenantId, standardId, data) {
-  const { rows } = await query(
-    `INSERT INTO standard_links
-       (tenant_id, standard_id, kind, label, url, process_template_id, position)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     RETURNING ${LINK_COLUMNS}`,
-    [
-      tenantId, standardId, data.kind, data.label, data.url ?? null,
-      data.processTemplateId ?? null, data.position ?? 0,
-    ],
-  );
-  return camelKeys(rows[0]);
+  return linkStore.add(tenantId, { ...data, subjectType: 'standard', subjectId: standardId });
 }
 
 export async function removeLink(tenantId, id) {
-  const { rows } = await query(
-    `UPDATE standard_links SET deleted_at = now()
-      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
-      RETURNING id`,
-    [tenantId, id],
-  );
-  if (!rows[0]) throw new NotFoundError('link not found');
-  return { ok: true };
+  return linkStore.remove(tenantId, id);
 }
 
 // --- what a client does differently -----------------------------------------

@@ -100,6 +100,8 @@ export const Actions = {
   NETWORKS_READ: 'network.list.read',
   NETWORK_CHANGED: 'network.changed',
   SEARCH_RUN: 'search.run',
+  // Where the how-to lives, for anything that has one.
+  LINK_CHANGED: 'link.changed',
 };
 
 // detail is for what happened, never for what came back. A vendor response,

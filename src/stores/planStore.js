@@ -2,6 +2,8 @@
 // The only place with SQL for any of them.
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+// Links live in one table for every subject now.
+import * as linkStore from './linkStore.js';
 
 const PLAN_COLUMNS = `
   id, tenant_id, key, name, summary, audience, position, retired_at,
@@ -450,60 +452,26 @@ export async function setValue(tenantId, planId, featureId, data) {
   return camelKeys(rows[0]);
 }
 
+// An inclusion's links are rows in subject_links like everything else's.
+// `featureId` stays in these signatures so the routes, the service and the
+// screen did not have to change when the table did.
 export async function listFeatureLinks(tenantId) {
-  const { rows } = await query(
-    `SELECT l.id, l.tenant_id, l.feature_id, l.kind, l.label, l.url,
-            l.process_template_id, l.standard_id, l.position,
-            p.name AS process_name, s.title AS standard_title
-       FROM feature_links l
-       LEFT JOIN process_templates p ON p.id = l.process_template_id
-       LEFT JOIN standards s ON s.id = l.standard_id
-      WHERE l.tenant_id = $1 AND l.deleted_at IS NULL
-      ORDER BY l.position, l.label`,
-    [tenantId],
-  );
-  return rows.map(camelKeys);
+  const rows = await linkStore.listForType(tenantId, 'plan_feature');
+  // The matrix keys them by feature, and did so before this moved.
+  return rows.map((row) => ({ ...row, featureId: row.subjectId }));
 }
 
 export async function listLinksForFeature(tenantId, featureId) {
-  const { rows } = await query(
-    `SELECT l.id, l.feature_id, l.kind, l.label, l.url,
-            l.process_template_id, l.standard_id, l.position,
-            p.name AS process_name, s.title AS standard_title,
-            d.name AS standard_domain
-       FROM feature_links l
-       LEFT JOIN process_templates p ON p.id = l.process_template_id
-       LEFT JOIN standards s ON s.id = l.standard_id
-       LEFT JOIN technology_domains d ON d.id = s.domain_id
-      WHERE l.tenant_id = $1 AND l.feature_id = $2 AND l.deleted_at IS NULL
-      ORDER BY l.position, l.label`,
-    [tenantId, featureId],
-  );
-  return rows.map(camelKeys);
+  const rows = await linkStore.listFor(tenantId, 'plan_feature', featureId);
+  return rows.map((row) => ({ ...row, featureId: row.subjectId }));
 }
 
 export async function removeFeatureLink(tenantId, id) {
-  const { rows } = await query(
-    `UPDATE feature_links SET deleted_at = now()
-      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL RETURNING id`,
-    [tenantId, id],
-  );
-  if (!rows[0]) throw new NotFoundError('link not found');
-  return { ok: true };
+  return linkStore.remove(tenantId, id);
 }
 
 export async function addFeatureLink(tenantId, featureId, data) {
-  const { rows } = await query(
-    `INSERT INTO feature_links
-       (tenant_id, feature_id, kind, label, url, process_template_id, standard_id, position)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     RETURNING id, feature_id, kind, label, url, process_template_id, standard_id, position`,
-    [
-      tenantId, featureId, data.kind, data.label, data.url ?? null,
-      data.processTemplateId ?? null, data.standardId ?? null, data.position ?? 0,
-    ],
-  );
-  return camelKeys(rows[0]);
+  return linkStore.add(tenantId, { ...data, subjectType: 'plan_feature', subjectId: featureId });
 }
 
 // --- which plans a client holds ---------------------------------------------

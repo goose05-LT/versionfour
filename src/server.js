@@ -29,6 +29,7 @@ import onboardingRoutes from './onboarding/routes.js';
 import accountabilityRoutes from './accountability/routes.js';
 import documentRoutes from './documents/routes.js';
 import networkRoutes from './documents/networkRoutes.js';
+import linkRoutes from './links/routes.js';
 import searchRoutes from './search/routes.js';
 import * as assetService from './assets/assetService.js';
 import * as scheduler from './sync/scheduler.js';
@@ -122,6 +123,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/accountability', accountabilityRoutes);
   app.use('/api/documents', documentRoutes);
   app.use('/api/networks', networkRoutes);
+  app.use('/api/links', linkRoutes);
   app.use('/api/search', searchRoutes);
 
   app.use(express.static(PUBLIC_DIR, {

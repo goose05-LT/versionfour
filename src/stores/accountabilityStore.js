@@ -293,7 +293,12 @@ export async function listSystems(tenantId, { includeRetired = true } = {}) {
   const { rows } = await query(
     `SELECT ${prefixed(SYSTEM_COLUMNS, 's')},
             (SELECT count(*)::integer FROM subject_systems x
-              WHERE x.system_id = s.id AND x.deleted_at IS NULL) AS link_count
+              WHERE x.system_id = s.id AND x.deleted_at IS NULL) AS link_count,
+            -- Where the how-to lives, which is a different question from
+            -- what points at this system.
+            (SELECT count(*)::integer FROM subject_links l
+              WHERE l.subject_type = 'system' AND l.subject_id = s.id
+                AND l.deleted_at IS NULL) AS knowledge_count
        FROM systems s
       WHERE s.tenant_id = $1 AND s.deleted_at IS NULL
         AND ($2::boolean OR s.retired_at IS NULL)

@@ -7246,7 +7246,7 @@ async function renderSystems() {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const heading of ['System', 'Vendor', 'Named on', '']) hr.append(text('th', heading));
+  for (const heading of ['System', 'Vendor', 'Knowledge', 'Named on', '']) hr.append(text('th', heading));
   thead.append(hr);
   table.append(thead);
   const tbody = document.createElement('tbody');
@@ -7278,6 +7278,17 @@ async function renderSystems() {
     tr.append(nameCell);
 
     tr.append(text('td', system.vendor ?? 'none recorded', system.vendor ? '' : 'muted'));
+
+    // Where the how-to lives. Nothing written down is a job rather than an
+    // error, and it is said in those words rather than left blank.
+    const knowCell = document.createElement('td');
+    const know = text('button',
+      system.knowledgeCount ? String(system.knowledgeCount) : 'nothing written',
+      system.knowledgeCount ? 'row-open' : 'row-open unwritten');
+    know.type = 'button';
+    know.addEventListener('click', () => openSystemLinks(system));
+    knowCell.append(know);
+    tr.append(knowCell);
 
     // The count is the thing that decides whether it can be deleted, so it
     // opens the list rather than just stating a number.
@@ -7353,6 +7364,194 @@ async function renderSystems() {
   }
 
   holder.replaceChildren(body);
+}
+
+// --- where the how-to lives --------------------------------------------------
+//
+// One block, used on a system and ready for anything else that has a
+// how-to, because the answer is the same shape everywhere and two
+// nearly-identical screens is how they drift apart.
+
+async function openSystemLinks(system) {
+  const body = document.createElement('div');
+  body.append(text('p', 'Reading...', 'muted'));
+  openModal(system.name, body, { wide: true });
+  await drawLinks(body, 'system', system.id, {
+    intro: 'How Lindentech uses this, and where that is written down. A link into VersionFour cannot rot; a link out can, so it carries a label in our words rather than the title of whatever it points at today.',
+    onChange: () => { state.raci.systems = null; renderSystems(); },
+  });
+}
+
+async function drawLinks(holder, subjectType, subjectId, { intro = null, onChange = null } = {}) {
+  holder.replaceChildren();
+  const admin = state.user?.role === 'admin';
+
+  let links;
+  try {
+    links = (await api(`/api/links/${subjectType}/${subjectId}`)).links;
+  } catch (err) {
+    holder.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  if (intro) holder.append(text('p', intro, 'muted'));
+
+  const redraw = () => {
+    drawLinks(holder, subjectType, subjectId, { intro, onChange });
+    if (onChange) onChange();
+  };
+
+  if (!links.length) {
+    holder.append(cpEmpty('Nothing written down',
+      'Which is not the same as there being nothing to say. Somebody knows how this works, and right now only they do.'));
+  }
+
+  const WHERE = {
+    process: 'process',
+    standard: 'standard',
+    document: 'document',
+    kb: 'Halo KB',
+    system: 'system',
+    url: 'link',
+  };
+
+  for (const link of links) {
+    const row = document.createElement('div');
+    row.className = 'link-row';
+    row.append(text('span', WHERE[link.kind] ?? link.kind, 'kind'));
+
+    // A link into VersionFour opens the thing. A link out is an anchor, so
+    // the address is visible before it is clicked.
+    const target = link.processName ?? link.standardTitle ?? link.documentTitle;
+    if (link.url && !target) {
+      const a = document.createElement('a');
+      a.href = link.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = link.label;
+      row.append(a);
+      row.append(text('span', link.url.replace(/^https?:\/\//, ''), 'muted mono'));
+    } else {
+      row.append(text('span', link.label));
+      // Named rather than left as an id, and said plainly when the thing it
+      // pointed at has since gone.
+      row.append(text('span', target ?? 'points at something that no longer exists',
+        target ? 'muted' : 'unwritten'));
+    }
+
+    if (admin) {
+      const remove = text('button', 'Remove', 'small');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        try {
+          await api(`/api/links/${link.id}`, { method: 'DELETE' });
+          redraw();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      row.append(remove);
+    }
+    holder.append(row);
+  }
+
+  if (admin) {
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    const add = text('button', 'Add a link', 'small');
+    add.type = 'button';
+    add.addEventListener('click', () => addLinkForm(holder, subjectType, subjectId, redraw));
+    bar.append(add);
+    holder.append(bar);
+  }
+}
+
+async function addLinkForm(holder, subjectType, subjectId, done) {
+  const [kinds, processes, standards] = await Promise.all([
+    api('/api/links/kinds').then((r) => r.kinds).catch(() => []),
+    api('/api/processes/templates').then((r) => r.templates ?? []).catch(() => []),
+    api('/api/standards').then((r) => r.standards ?? []).catch(() => []),
+  ]);
+
+  const form = document.createElement('div');
+  form.className = 'form';
+
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'What it points at'));
+  const kind = document.createElement('select');
+  for (const row of kinds) {
+    const option = document.createElement('option');
+    option.value = row.key;
+    option.textContent = row.label;
+    kind.append(option);
+  }
+  kindWrap.append(kind);
+
+  const labelWrap = document.createElement('label');
+  labelWrap.append(text('span', 'Call it what it is, in our words'));
+  const label = document.createElement('input');
+  label.placeholder = 'How we onboard a Ninja agent';
+  labelWrap.append(label);
+
+  const urlWrap = document.createElement('label');
+  urlWrap.append(text('span', 'Address'));
+  const url = document.createElement('input');
+  url.placeholder = 'https://';
+  urlWrap.append(url);
+
+  const pickWrap = document.createElement('label');
+  pickWrap.append(text('span', 'Which one'));
+  const pick = document.createElement('select');
+  pickWrap.append(pick);
+
+  const fillPick = () => {
+    pick.replaceChildren();
+    const rows = kind.value === 'process' ? processes : standards;
+    for (const row of rows) {
+      const option = document.createElement('option');
+      option.value = row.id;
+      option.textContent = row.name ?? row.title;
+      pick.append(option);
+    }
+    if (!rows.length) {
+      const none = text('option', kind.value === 'process' ? 'No processes written yet' : 'No standards yet');
+      none.value = '';
+      pick.append(none);
+    }
+  };
+
+  const sync = () => {
+    const inside = kind.value === 'process' || kind.value === 'standard';
+    pickWrap.hidden = !inside;
+    urlWrap.hidden = inside;
+    if (inside) fillPick();
+  };
+  kind.addEventListener('change', sync);
+  sync();
+
+  form.append(kindWrap, labelWrap, pickWrap, urlWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Add it', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    const body = { kind: kind.value, label: label.value };
+    if (kind.value === 'process') body.processTemplateId = pick.value || null;
+    else if (kind.value === 'standard') body.standardId = pick.value || null;
+    else body.url = url.value;
+    try {
+      await api(`/api/links/${subjectType}/${subjectId}`, { method: 'POST', body });
+      toast('Link added', 'ok');
+      done();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  form.append(actions);
+
+  holder.replaceChildren(form);
 }
 
 // What is pointing at a system, named rather than counted, so somebody can
