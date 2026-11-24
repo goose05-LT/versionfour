@@ -394,3 +394,132 @@ the shorter alternative and every server engineer knows it.
 Video conferencing likewise gets its own type. A Logitech Teams Room is
 a **room system** made of several devices, so the type is the room and
 the parts hang off it with `part_of`.
+
+---
+
+## What Halo actually holds in a field, read 24/11/2026
+
+Glyn: *"I think we need to consider the field mappings in Halo to
+VersionFour. So, we should have asset types to map, then field mappings.
+Custom fields etc to whatever."* Right, and the design above was written
+before anybody had looked at what Halo returns. Having looked, three
+things in it are wrong.
+
+This is a probe of the live tenant, on asset 2 and asset type 111
+`WINDOWS_SERVER`. Nothing was written.
+
+### Definitions are cheap, values are not
+
+`GET /AssetType/{id}?includedetails=true` returns a `fields` array: every
+field on that Halo type, with `field_id`, `field_name`, `type` and
+`sequence`. Fifty-nine types means fifty-nine small calls, and that is
+the whole catalogue of what there is to map from. The mapping screen can
+be built without touching a single asset.
+
+**`GET /Asset` never returns field values.** Not with `includedetails`,
+not with `includefields`, tried both. The values are only on
+`GET /Asset/{id}`, in a `fields` array. So reading them for the 7,939
+assets behind managed clients is 7,939 requests.
+
+That is the fact that decides the build order. App Service kills a
+request at 230 seconds, and the preview sweep already runs close enough
+to that to be worth watching. A field value import cannot be a button
+that blocks: it is a background job with progress, or it is nothing.
+
+### Three values per asset are already free
+
+`key_field`, `key_field2` and `key_field3` on the cheap list call are
+**custom field values**. Which three they are is per type, and
+`/AssetType/{id}` names them: on `WINDOWS_SERVER` they are Model, OS
+Version and Purchase Cost.
+
+So there are two tiers, and the first one costs nothing:
+
+| | What it reads | What it costs |
+|---|---|---|
+| Key fields | Three per type, chosen in Halo | Nothing. Already in the sweep |
+| Everything else | Every field on the type | One request per asset |
+
+### The type codes, and the one we refuse
+
+Halo declares a field's type as a one character code:
+
+| Halo | Means | Ours |
+|---|---|---|
+| `X` | text | text |
+| `D` | date | date |
+| `C` | currency | number |
+| `H` | hyperlink | text |
+| `10` | rich text | long text |
+| `V`, `6` | a lookup list | pick one, choices read from `/Lookup` |
+| `P` | **password** | **refused** |
+
+`Remote Access Password` on the server type is a `P`. So is anything else
+somebody adds later with the same intent.
+
+**Password fields are not offered for mapping, and the refusal is
+visible rather than silent.** They appear in the list, greyed, with the
+reason: stored client credentials are a decision this product has not
+taken yet, and importing one through a side door is how that decision
+gets taken by accident. The house rule is in CLAUDE.md and it is the
+right rule. A field somebody cannot see is a field they will assume is
+missing and ask for twice; a field they can see refused is an answer.
+
+This is enforced on the server. A `P` field rejected by a dropdown that
+does not list it is not refused, it is hidden.
+
+### Three quirks that will otherwise look like bugs
+
+**Fields appear twice.** On type 111, Serial Number (`field_id` 117) is
+there at sequence 9 and again at sequence 12, and Manufacturer (146) at
+11 and 13. On the asset, one copy carries `value` and the other has no
+`value` key at all. Mapping keys on `field_id` and deduplicates; reading
+a value prefers the copy that has one.
+
+**A missing `value` key and `value: ""` are different.** Halo omits the
+key on a field never set and sends an empty string on one cleared. That
+is exactly the absent-is-not-empty distinction this product is built on,
+handed to us for free, and it would be a shame to flatten it.
+
+**A declared type is not the data.** `warrantyExpirationDate` is declared
+`X`, text, and holds `1796644800000`, an epoch in milliseconds. So a
+mapped value is coerced to our type and a value that will not coerce is
+recorded as a failure against that asset rather than stored as rubbish or
+dropped in silence.
+
+### Two corrections to the design above
+
+**Values do not go in `assets.body`.** That was written before
+`assets.fields` existed. `body` is overwritten wholesale by every import,
+which is the entire reason hand-typed values got a column of their own.
+Imported values need the same protection in the other direction, so they
+get `assets.imported_fields`:
+
+```
+assets.fields           typed by a person. No import ever writes it
+assets.imported_fields  written by the import. No person ever types it
+```
+
+One field key, read from both. The person's value wins and is labelled;
+the imported value is shown beside it when the two disagree, which is the
+conflict a person resolves rather than a silent overwrite. Neither column
+can destroy the other, because neither is ever written by the other's
+code path.
+
+**`source_path` is the wrong shape.** Halo has no path to a custom field:
+it has a numbered array. So the mapping stores a `source_key`, which is
+`field:117` for a custom field or `keyfield:1` for one of the free three,
+and a `source_label` recording what Halo called it on the day it was
+mapped, so a rename in Halo shows as a rename rather than as a field that
+vanished.
+
+### The order, revised
+
+1. `asset_field_sources`, the mapping screen, and the key field import.
+   This is the whole model and costs no extra requests
+2. The per-asset fetch as a background job, with progress and a
+   per-client scope so it can be run for one client rather than all
+3. The conflict path, once there is something to conflict with
+
+Step 1 is worth having on its own: three real values on every server, a
+map that says where they came from, and no new load on Halo.
