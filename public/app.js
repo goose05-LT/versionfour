@@ -2793,8 +2793,42 @@ const INCLUSION_MARK = {
   addon: 'Add-on', payg: 'PAYG', quoted: 'Quoted',
 };
 
+// What a client gets, in the order somebody reads it: what they have,
+// then what they could have, then what they would pay for, then what
+// they do not get, and last the ones nobody has decided. Undecided is at
+// the bottom rather than the top because it is the smallest list and the
+// least useful answer to "what do they get".
+const INCLUSION_ORDER = ['yes', 'optional', 'addon', 'payg', 'quoted', 'project', 'no'];
+
+function inclusionRank(feature) {
+  if (!feature.decided) return INCLUSION_ORDER.length + 1;
+  const at = INCLUSION_ORDER.indexOf(feature.included);
+  return at === -1 ? INCLUSION_ORDER.length : at;
+}
+
+// The tiles above the table are the filter. The numbers were already
+// there and already counted the right things, so making them the control
+// beats a second row of buttons that could disagree with them.
+const INCLUSION_FILTERS = [
+  { key: 'all', label: 'everything', match: () => true },
+  { key: 'included', label: 'included', match: (f) => f.decided && f.included === 'yes' },
+  {
+    key: 'optional',
+    label: 'optional or add-on',
+    match: (f) => f.decided && (f.included === 'optional' || f.included === 'addon'),
+  },
+  {
+    key: 'payg',
+    label: 'PAYG or quoted',
+    match: (f) => f.decided && (f.included === 'payg' || f.included === 'quoted' || f.included === 'project'),
+  },
+  { key: 'excluded', label: 'not included', match: (f) => f.decided && f.included === 'no' },
+  { key: 'undecided', label: 'undecided', match: (f) => !f.decided },
+  { key: 'overridden', label: 'different for this client', match: (f) => f.origin === 'override' },
+];
+
 state.standards = { tab: 'library', domains: [], list: [], clientId: null, alignment: null };
-state.plans = { tab: 'matrix', matrix: null, clientId: null };
+state.plans = { tab: 'matrix', matrix: null, clientId: null, filter: 'all' };
 state.onboarding = { runs: [], templates: [], current: null };
 
 // Standards for the pickers. Fetched rather than read off the Standards
@@ -4231,16 +4265,38 @@ async function openClientPlan(clientId, into = undefined) {
     }
     const counts = document.createElement('div');
     counts.className = 'stat-row';
-    counts.append(
-      stat(result.counts.included, 'included', 'ok'),
-      stat(result.counts.optional + result.counts.addon, 'optional or add-on', 'warn'),
-      stat(result.counts.payg + result.counts.quoted, 'PAYG or quoted'),
-      stat(result.counts.excluded, 'not included'),
-      stat(result.counts.undecided, 'undecided', result.counts.undecided ? 'warn' : ''),
-      stat(result.counts.overridden, 'different for this client',
-        result.counts.overridden ? 'warn' : ''),
-    );
+    const kinds = {
+      all: '', included: 'ok', optional: 'warn', payg: '', excluded: '',
+      undecided: result.counts.undecided ? 'warn' : '',
+      overridden: result.counts.overridden ? 'warn' : '',
+    };
+    for (const filter of INCLUSION_FILTERS) {
+      const n = result.features.filter(filter.match).length;
+      const tile = stat(n, filter.label, kinds[filter.key] ?? '');
+      tile.classList.add('is-filter');
+      tile.setAttribute('role', 'button');
+      tile.tabIndex = 0;
+      tile.setAttribute('aria-pressed', String(state.plans.filter === filter.key));
+      // A filter that would empty the table is drawn, so the nought is
+      // still readable, and refuses the click rather than showing a
+      // blank screen somebody has to undo.
+      if (n === 0 && filter.key !== 'all') tile.classList.add('is-empty');
+      else {
+        const pick = () => {
+          state.plans.filter = state.plans.filter === filter.key ? 'all' : filter.key;
+          openClientPlan(clientId);
+        };
+        tile.addEventListener('click', pick);
+        tile.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+        });
+      }
+      counts.append(tile);
+    }
     head.append(counts);
+    head.append(text('p',
+      'The tiles are the filter. Click one to see only those, and again to go back to everything.',
+      'muted hint'));
   }
 
   const add = text('button', 'Put them on a plan');
@@ -4275,7 +4331,31 @@ async function openClientPlan(clientId, into = undefined) {
   thead.append(hr);
   const tbody = document.createElement('tbody');
 
-  for (const feature of result.features) {
+  const chosen = INCLUSION_FILTERS.find((f) => f.key === state.plans.filter)
+    ?? INCLUSION_FILTERS[0];
+  // Sorted by what they get rather than by name, because the question
+  // this screen answers is "what do they get", and an alphabetical list
+  // makes somebody read all thirty nine rows to find out.
+  const shown = result.features
+    .filter(chosen.match)
+    .slice()
+    .sort((a, b) => (inclusionRank(a) - inclusionRank(b)) || a.name.localeCompare(b.name));
+
+  if (chosen.key !== 'all') {
+    const note = document.createElement('div');
+    note.className = 'notice';
+    note.append(text('span', `Showing ${shown.length} of ${result.features.length}: ${chosen.label}. `));
+    const clear = text('button', 'Show everything', 'link');
+    clear.type = 'button';
+    clear.addEventListener('click', () => {
+      state.plans.filter = 'all';
+      openClientPlan(clientId);
+    });
+    note.append(clear);
+    holder.append(note);
+  }
+
+  for (const feature of shown) {
     const tr = document.createElement('tr');
 
     const nameCell = document.createElement('td');
@@ -8065,6 +8145,16 @@ function cpFacts(rows) {
 // A link out to a vendor's own screen. Always a new tab, never a referrer,
 // and only ever a url the server built: the browser does not know how to
 // make one of these and should not learn.
+// A way out into the system of record, drawn as a button rather than a
+// link. It is an action somebody takes, it sits with the other actions
+// top right, and one per joined system: today Halo, and whatever else
+// gets a client mapping later.
+function psaButton(url, label) {
+  const a = haloLink(url, label);
+  a.className = 'psa-button';
+  return a;
+}
+
 function haloLink(url, label) {
   const a = document.createElement('a');
   a.href = url;
@@ -8175,6 +8265,16 @@ const CLIENT_GROUPS = [
       } },
     ],
   },
+  // Last, because it is about the record rather than about the client:
+  // which outside systems know this client exists and what they are
+  // joined to. Where you go when a field looks wrong and you need to
+  // know which system to go and fix.
+  {
+    name: 'Integrations',
+    sections: [
+      { key: 'integrations', name: 'Connected systems' },
+    ],
+  },
 ];
 
 // Flat, for everything that just wants to look a section up.
@@ -8214,6 +8314,9 @@ async function openClient(id, section = 'overview') {
         CLIENT_SECTIONS.filter((s) => s.types)
           .map((s) => [s.key, assetsOfTypes(data.assets, s.types).length]),
       ),
+      // How many systems this client is actually joined to. Not how many
+      // exist, and not how many have credentials.
+      integrations: data.integrations?.active ?? 0,
     },
     showInactiveSites: false,
   };
@@ -8258,10 +8361,15 @@ function drawClientHead() {
 
   const chips = $('cp-chips');
   chips.replaceChildren(statusChip(client.status));
-  // Only when this client is actually joined to Halo. A link that goes
-  // nowhere is worse than no link, and a tenant with no Halo connected
-  // should not see one at all.
-  if (client.haloUrl) chips.append(haloLink(client.haloUrl, 'Open in Halo'));
+  // One button per system this client is actually joined to. Not per
+  // system that exists, and not per system with credentials: a way out
+  // that goes nowhere is worse than no way out. The Integrations section
+  // is where the ones that are not joined explain themselves.
+  for (const row of state.client.data.integrations?.rows ?? []) {
+    if (row.state === 'mapped' && row.url) {
+      chips.append(psaButton(row.url, `Open in ${row.name}`));
+    }
+  }
 }
 
 // Which groups are open, remembered per browser the same way the theme
@@ -8280,9 +8388,10 @@ function openGroups() {
   } catch {
     saved = null;
   }
-  // Never chosen and chosen-nothing are different, and the first gets the
-  // group somebody is most likely to want.
-  state.clientNavOpen = new Set(Array.isArray(saved) ? saved : ['The client']);
+  // Everything closed until somebody opens something. Seven groups and
+  // twenty one entries is a wall, and the one thing a rail must do is
+  // let you see its shape at a glance.
+  state.clientNavOpen = new Set(Array.isArray(saved) ? saved : []);
   return state.clientNavOpen;
 }
 
@@ -8383,6 +8492,7 @@ async function showClientSection(key) {
     case 'sites': return renderClientSites(pane, data);
     case 'onboarding': return renderClientOnboarding(pane, data);
     case 'roadmap': return renderClientRoadmap(pane, data);
+    case 'integrations': return renderClientIntegrations(pane, data);
     default: return undefined;
   }
 }
@@ -9234,6 +9344,62 @@ async function renderClientProcesses(pane, data) {
     list.append(el);
   }
   pane.append(list);
+}
+
+// Which outside systems know about this client. Four states, kept
+// visibly apart, because "nothing is connected" and "we have not built
+// that yet" are the two somebody would otherwise confuse, and only one
+// of them is anybody's job today.
+const INTEGRATION_STATE = {
+  mapped: { word: 'joined', chip: 'chip ok' },
+  connectedNotMapped: { word: 'not joined to this client', chip: 'chip warn' },
+  notConnected: { word: 'not set up', chip: 'chip' },
+  notBuilt: { word: 'nothing reads from it yet', chip: 'chip' },
+};
+
+function renderClientIntegrations(pane, data) {
+  const result = data.integrations ?? { rows: [], active: 0, anyActive: false };
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Connected systems'));
+  head.append(text('p',
+    'The outside systems that know about this client, and what each one is joined to. When a field on this client looks wrong, this is the page that says which system to go and fix.',
+    'muted'));
+  pane.append(head);
+
+  if (!result.anyActive) {
+    pane.append(cpEmpty(
+      'No active integrations',
+      'Nothing is currently joined to this client, so everything recorded about them was typed here by a person. The systems below say why each one is not.',
+    ));
+  }
+
+  for (const row of result.rows) {
+    const card = cpCard(null);
+    const title = document.createElement('div');
+    title.className = 'section-head';
+    title.append(text('b', row.name));
+    const state = INTEGRATION_STATE[row.state] ?? { word: row.state, chip: 'chip' };
+    title.append(text('span', state.word, state.chip));
+    if (row.category) title.append(text('span', row.category, 'chip'));
+    card.append(title);
+    card.append(text('p', row.detail, 'muted'));
+
+    if (row.state === 'mapped') {
+      card.append(cpFacts([
+        [row.idLabel ?? 'Id', row.externalId ?? 'none', 'mono'],
+        ['Last brought in', when(row.lastSyncedAt) ?? 'never synced',
+          row.lastSyncedAt ? 'when' : 'when muted'],
+      ]));
+      if (row.url) {
+        const bar = document.createElement('div');
+        bar.className = 'toolbar';
+        bar.append(psaButton(row.url, `Open in ${row.name}`));
+        card.append(bar);
+      }
+    }
+    pane.append(card);
+  }
 }
 
 // Domains, Internet, VPN, Voice, Backups and the two application

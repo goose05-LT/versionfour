@@ -269,6 +269,21 @@ input[type="checkbox"] {
 .stat.good .n { color: var(--ok); }
 .stat.warn .n { color: var(--warn); }
 .stat.bad .n { color: var(--bad); }
+.stat.ok .n { color: var(--ok); }
+
+/* A tile that is also the filter. The numbers were already there and
+   already counted the right things, so they become the control rather
+   than growing a second row of buttons that could disagree with them. */
+.stat.is-filter { cursor: pointer; }
+.stat.is-filter:hover { border-color: var(--border-strong); }
+.stat.is-filter[aria-pressed="true"] {
+  border-color: var(--brand-dark);
+  box-shadow: inset 0 -3px 0 var(--brand-dark);
+}
+/* A filter that would empty the table. The nought still has to be
+   readable, so it is drawn and simply does not take the click. */
+.stat.is-filter.is-empty { cursor: default; opacity: 0.55; }
+.stat.is-filter.is-empty:hover { border-color: var(--border); }
 
 /* A field that changed, on the preview. */
 .change {
@@ -1263,6 +1278,32 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    could mean the screen failed to load it. */
 .client-facts dd.none { font-weight: 400; color: var(--ink-faint); }
 
+/* The way out into the system of record. An action somebody takes, so it
+   is a button beside the other actions rather than a link in a sentence.
+   One per system this client is actually joined to. */
+.psa-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 5px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.psa-button::after {
+  content: "\2197";
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+.psa-button:hover {
+  border-color: var(--brand-dark);
+  background: var(--surface-sunk);
+}
+
 .client-layout {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -1331,23 +1372,34 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .nav-group:first-child { padding-top: 4px; }
 
 /* A group on the client rail, which is a heading you can also close.
-   The flat version read as more items rather than as structure: at
-   --ink-faint on --surface it was the quietest thing in the rail, so in
-   both themes the eye found fifteen links and no sections. It now has a
-   rule above it, the page ink, and a chevron that says it opens. */
+   Two attempts at this. The first only changed the colour, and Glyn
+   still could not see the sections in either theme, which is the clue:
+   the heading was ELEVEN pixels and its children were fourteen, so the
+   parent was physically smaller than everything it contained and no
+   amount of grey was going to fix that.
+
+   Hierarchy needs more than one channel, and colour is the weakest one
+   available. So the header now gets a filled band, which reads as the
+   lid of a container rather than as another item in a list; full
+   contrast ink, while the items stay soft until one is current; and the
+   items are indented, so children sit visibly under their parent. Size
+   is the one channel left pointing the wrong way, and that is fine once
+   the other three agree. */
 .client-nav .nav-group {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  background: none;
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  margin-top: 6px;
-  padding: 10px 8px 6px;
-  color: var(--ink-soft);
+  background: var(--surface-sunk);
+  /* The strong border, not the soft one. The band is only 1.07 against
+     the card in either theme, so the edge is what makes it read as a
+     block and the edge has to be visible. */
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  margin-top: 10px;
+  padding: 7px 9px;
+  color: var(--ink);
   /* Repeated because .client-nav button sets 14px and sits ahead of the
      plain .nav-group rule on specificity. */
   font-size: 11px;
@@ -1355,12 +1407,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   cursor: pointer;
   text-align: left;
 }
-.client-nav .nav-group:first-child {
-  border-top: 0;
-  margin-top: 0;
-  padding-top: 6px;
-}
-.client-nav .nav-group:hover { color: var(--ink); }
+.client-nav .nav-group:first-child { margin-top: 0; }
+.client-nav .nav-group:hover { border-color: var(--brand-dark); }
+/* The children of an open group, indented so the band above them reads
+   as what they belong to. */
+.client-nav .nav-group[aria-expanded="true"] + button { margin-top: 2px; }
+.client-nav button:not(.nav-group) { margin-left: 10px; width: calc(100% - 10px); }
 .client-nav .nav-group .chev {
   font-size: 10px;
   color: var(--ink-faint);

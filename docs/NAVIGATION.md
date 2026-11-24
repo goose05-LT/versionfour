@@ -204,11 +204,44 @@ control somebody is most likely to press do nothing, so it closes and
 shows a small **here** instead. Nobody loses their place and nobody
 wonders why the chevron lied.
 
-**The headings now read as headings.** They were `--ink-faint` on
-`--surface`, the quietest thing in the rail, so in both themes the eye
-found fifteen links and no sections. They are `--ink-soft`, bold, with a
-rule above each one. Reported by Glyn, who could not see the sections in
-either light or dark.
+**Everything is closed on arrival.** Seven groups and twenty one entries
+is a wall, and the first job of a rail is to let you see its shape.
+
+### What good UX actually says about this, because colour was the wrong lever
+
+Two attempts. The first only darkened the heading, and Glyn still could
+not see the sections in either theme. That is the useful clue, and the
+reason is arithmetic rather than taste:
+
+**The heading was 11px and its children were 14px.** The parent was
+physically smaller than everything it contained. No amount of grey was
+going to fix a hierarchy that is inverted on size.
+
+The rule worth remembering: **hierarchy is carried by several channels at
+once, and colour is the weakest one available.** The channels are size,
+weight, case, colour, space, indentation and enclosure, and a heading
+that loses on size has to win on at least two others. Colour alone also
+fails WCAG 1.4.1, and it fails first for the people who most need the
+structure.
+
+So the group header now wins on three:
+
+| Channel | Before | After |
+|---|---|---|
+| Enclosure | none | a filled band with a `--border-strong` edge |
+| Colour | `--ink-faint` | `--ink`, 15:1 on the band in both themes |
+| Indentation | children flush with the heading | children inset 10px under it |
+| Size | 11px vs 14px | unchanged, and now it does not matter |
+
+The band is only 1.07 against the card in either theme, which is why the
+edge is the strong border rather than the soft one: **the border is what
+makes it read as a block**, not the fill. Items stay `--ink-soft` until
+one is current, so the heading is the loudest thing in its group until
+you pick something inside it.
+
+The same reasoning applies anywhere else this comes up. If a label and
+the thing it labels are close in colour, the answer is almost never a
+darker grey.
 
 **Plan sits in Account management** rather than with the client, which is a
 judgement call: it is what they buy, and the roadmap is what they buy next,
@@ -233,10 +266,13 @@ stay on screen in every section:
 | Team | Who looks after them |
 | Account manager | Who owns the relationship |
 
-**"Open in Halo" appears only when this client is actually joined to
-Halo**, built from the connected tenant's own address. A tenant with no
-PSA connected never sees it, and a link that goes nowhere is worse than
-no link.
+**A button per joined system, top right.** It was a link in the chip
+row; it is an action somebody takes, so it is drawn as a button beside
+the other actions. One per system this client is **actually joined to**,
+built from the connected tenant's own address. A tenant with no PSA
+connected never sees one, and a way out that goes nowhere is worse than
+no way out. Today that is Halo. It becomes a row of buttons the moment
+anything else carries a client mapping.
 
 **The sync chip left the header.** When a record last came in is a
 question about the record, so it is on Overview under "Where this client
@@ -282,6 +318,35 @@ as text and fails if a section filters on a key that is not a real type.
 The failure it exists for is silent: rename a key and the section
 quietly reads "no domains recorded", which looks exactly like an honest
 answer.
+
+### Integrations, last, because it is about the record
+
+Added 24/11/2026. Which outside systems know about this client, and what
+each one is joined to. It is where somebody goes when a field looks
+wrong and they need to know which system to go and fix, which is the
+whole reason "the system of record is named on screen" is a rule.
+
+**Four states, and they are four different facts.** Built by
+`src/domain/clientIntegrations.js`, server side, because the browser
+must never decide what counts as connected.
+
+| | |
+|---|---|
+| `mapped` | Connected, and this client has an id in it. Carries the id, when it last brought anything in, and the way out |
+| `connectedNotMapped` | We hold credentials; this client is not joined to anything in it. A gap in the mapping, not a statement about the client |
+| `notConnected` | The connector exists and nobody has set it up |
+| `notBuilt` | Nothing reads from it yet. In the connector list, not in the product |
+
+The two that get confused are the last two, and the difference is
+whether it is anybody's job today. **Credentials that exist but are
+switched off are not a connection**, so they read as `notConnected`.
+
+**Only a joined integration reports a sync date.** A date on anything
+else would read as "this came in then", and nothing came in.
+
+With nothing joined the section says **No active integrations** and then
+lists every system with the reason, because a bare list of names with no
+explanation is exactly what makes somebody guess.
 
 ### Sections that are not built are still drawn
 
@@ -410,6 +475,30 @@ something that was never a system: a licence SKU typed into the wrong list.
 The list is a table, with vendor as a column and the URL under the name. It
 was a row of chips, which made the vendor, the count and the status all look
 like the same kind of thing, and none of them look like a setting.
+
+---
+
+## A client's plan: sorted by what they get, filtered by the tiles
+
+Changed 24/11/2026. The matrix came back in whatever order the query
+produced, which meant reading all forty two rows to answer "what do they
+get".
+
+**Sorted by inclusion**, in the order somebody reads it: included, then
+optional, add-on, PAYG, quoted, quoted project, not included, and
+undecided last. Undecided is at the bottom rather than the top because
+it is the smallest list and the least useful answer to the question the
+screen exists for. Alphabetical within each band.
+
+**The tiles are the filter.** The counts were already there and already
+counted the right things, so they became the control rather than growing
+a second row of buttons that could disagree with them. Click one to see
+only those, click it again for everything, and a notice above the table
+says what is hidden with a way back.
+
+A tile whose count is nought is **drawn and does not take the click**.
+The nought is a fact worth reading, and a filter that empties the table
+is a thing somebody then has to undo.
 
 ---
 

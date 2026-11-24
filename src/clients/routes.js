@@ -11,6 +11,8 @@ import * as assetStore from '../stores/assetStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as planStore from '../stores/planStore.js';
 import { clientUrl, siteUrl, assetUrl } from '../domain/haloLinks.js';
+import { describeClientIntegrations } from '../domain/clientIntegrations.js';
+import { CATALOGUE } from '../connectors/index.js';
 import * as importService from './clientImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
@@ -118,7 +120,7 @@ router.get('/:id', async (req, res, next) => {
       detail: { name: client.name },
     });
 
-    const [sites, assets, halo, plans] = await Promise.all([
+    const [sites, assets, halo, plans, connectors] = await Promise.all([
       siteStore.listForClient(req.user.tenantId, client.id),
       assetStore.listForClient(req.user.tenantId, client.id),
       connectorStore.findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null),
@@ -126,15 +128,24 @@ router.get('/:id', async (req, res, next) => {
       // comes with the client rather than only when the Plan section is
       // opened.
       planStore.listClientPlans(req.user.tenantId, client.id),
+      // Every credential row, so the Integrations section can tell a
+      // connector nobody set up apart from one nothing reads from yet.
+      connectorStore.listForDisplay(req.user.tenantId).catch(() => []),
     ]);
 
     // Links back into whoever's Halo is connected, built here so the
     // browser never has to know how a Halo URL is shaped.
     const haloBase = halo?.config?.url ?? null;
+    const withHalo = { ...client, haloUrl: clientUrl(haloBase, client.haloId) };
 
     return res.json({
-      client: { ...client, haloUrl: clientUrl(haloBase, client.haloId) },
+      client: withHalo,
       plans,
+      // Which outside systems know about this client. Built here, because
+      // the browser must never decide what counts as connected.
+      integrations: describeClientIntegrations({
+        catalogue: CATALOGUE, configured: connectors, client: withHalo,
+      }),
       // The address is stored as jsonb. Formatted here with the same
       // function the import uses, so one comma rule serves both.
       sites: sites.map((site) => ({
