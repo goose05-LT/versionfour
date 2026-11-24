@@ -9955,10 +9955,176 @@ function drawAsset(pane, detail, cameFrom) {
       `${asset.typeName} has no fields yet`,
       'Nobody has said what VersionFour captures about this kind of thing. An administrator sets that up once, on the Assets screen under Admin, and every asset of this type gets it.',
     ));
-    return;
+  } else {
+    drawAssetFields(pane, detail, cameFrom);
   }
 
-  drawAssetFields(pane, detail, cameFrom);
+  // Always drawn, even where there are no fields: how a thing relates to
+  // the rest of the kit is documentation in its own right, and often the
+  // only documentation there is.
+  drawAssetLinks(pane, detail, cameFrom);
+}
+
+// What this asset is to the others. One row per fact, read from this
+// end: the iLO's page says it manages the server, the server's page
+// says it is managed by the iLO, and there is one row behind both.
+function drawAssetLinks(pane, detail, cameFrom) {
+  const { asset, links = [], relations = [] } = detail;
+
+  const card = cpCard(null);
+  const h = document.createElement('h2');
+  h.append(text('span', 'How it relates to other kit '));
+  h.append(text('span', String(links.length), links.length ? 'chip' : 'chip warn'));
+  card.append(h);
+
+  if (!links.length) {
+    card.append(text('p',
+      'Nothing recorded. An out-of-band controller and the server it manages, a panel and the room system it is part of, a UPS and what it powers: all of that is documentation, and none of it comes from an import.',
+      'muted'));
+  } else {
+    for (const group of groupLinksByLabel(links)) {
+      const block = document.createElement('div');
+      block.className = 'section-block';
+      block.append(text('div', `This ${asset.typeName ?? 'asset'} ${group.label}`, 'intro'));
+      for (const link of group.rows) {
+        const row = document.createElement('div');
+        row.className = 'link-row';
+        const open = text('button', link.other.name ?? 'an asset', 'row-open');
+        open.type = 'button';
+        open.addEventListener('click', () => openAsset(link.other.id));
+        row.append(open);
+        if (link.other.typeName) row.append(text('span', link.other.typeName, 'chip'));
+        if (link.note) row.append(text('span', link.note, 'muted'));
+        // A link a machine inferred and a link somebody drew are
+        // different claims, so the screen says which.
+        if (link.source !== 'manual') row.append(text('span', `from ${link.source}`, 'chip'));
+        row.append(cpButton('Remove', async () => {
+          if (!window.confirm(`Remove "${asset.name} ${link.label} ${link.other.name}"?`)) return;
+          try {
+            await api(`/api/assets/${asset.id}/links/${link.id}`, { method: 'DELETE' });
+            toast('Removed', 'ok');
+            openAsset(asset.id);
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        }));
+        block.append(row);
+      }
+      card.append(block);
+    }
+  }
+
+  card.append(cpButton('Link it to something', () => linkAssetDialog(asset, relations), 'small'));
+  pane.append(card);
+}
+
+function groupLinksByLabel(links) {
+  const groups = new Map();
+  for (const link of links) {
+    if (!groups.has(link.label)) groups.set(link.label, []);
+    groups.get(link.label).push(link);
+  }
+  return [...groups.entries()].map(([label, rows]) => ({ label, rows }));
+}
+
+function linkAssetDialog(asset, relations) {
+  const form = document.createElement('div');
+  form.className = 'stack';
+
+  const kind = document.createElement('select');
+  for (const r of relations) {
+    const option = document.createElement('option');
+    option.value = r.key;
+    option.textContent = `This ${asset.typeName ?? 'asset'} ${r.label}...`;
+    kind.append(option);
+  }
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'Relationship'), kind);
+  form.append(kindWrap);
+
+  const hint = text('p', '', 'muted hint');
+  const showHint = () => {
+    hint.textContent = relations.find((r) => r.key === kind.value)?.hint ?? '';
+  };
+  kind.addEventListener('change', showHint);
+  showHint();
+  form.append(hint);
+
+  // A type ahead rather than a dropdown. This client has 1,053 assets
+  // and a select with 1,053 options is a list nobody can use.
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = 'Start typing the other asset’s name';
+  const searchWrap = document.createElement('label');
+  searchWrap.append(text('span', 'The other asset'), search);
+  form.append(searchWrap);
+
+  const results = document.createElement('div');
+  results.className = 'pick-list';
+  form.append(results);
+
+  let chosen = null;
+  const chosenLine = text('p', 'Nothing chosen yet.', 'muted');
+  form.append(chosenLine);
+
+  // Only this client's assets, which is also the rule the server
+  // enforces: a link across two clients would be a way to see an asset
+  // belonging to a client somebody cannot open.
+  const pool = (state.client?.data?.assets ?? []).filter((a) => a.id !== asset.id);
+
+  const draw = () => {
+    const term = search.value.trim().toLowerCase();
+    results.replaceChildren();
+    if (term.length < 2) {
+      results.append(text('p', `Type at least two letters. ${pool.length} assets to choose from.`, 'muted'));
+      return;
+    }
+    const found = pool.filter((a) => a.name.toLowerCase().includes(term)).slice(0, 12);
+    if (!found.length) {
+      results.append(text('p', 'Nothing matches, among this client’s assets.', 'muted'));
+      return;
+    }
+    for (const candidate of found) {
+      const pick = text('button', `${candidate.name} — ${candidate.typeName ?? 'unmapped'}`, 'row-open');
+      pick.type = 'button';
+      pick.addEventListener('click', () => {
+        chosen = candidate;
+        chosenLine.textContent = `Chosen: ${candidate.name}`;
+        chosenLine.className = '';
+      });
+      results.append(pick);
+    }
+  };
+  search.addEventListener('input', draw);
+  draw();
+
+  const note = document.createElement('input');
+  note.type = 'text';
+  note.maxLength = 500;
+  note.placeholder = 'Optional. Why, or anything worth knowing';
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'Note'), note);
+  form.append(noteWrap);
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton('Link them', async () => {
+    if (!chosen) { toast('Choose the other asset first', 'bad'); return; }
+    try {
+      await api(`/api/assets/${asset.id}/links`, {
+        method: 'POST',
+        body: { toAssetId: chosen.id, relation: kind.value, note: note.value },
+      });
+      closeModal();
+      toast('Linked', 'ok');
+      openAsset(asset.id);
+    } catch (err) {
+      toast(err.payload?.error ?? err.message, 'bad');
+    }
+  }, 'primary'));
+  form.append(bar);
+
+  openModal(`Link ${asset.name} to something`, form);
 }
 
 function drawAssetFields(pane, detail, cameFrom) {

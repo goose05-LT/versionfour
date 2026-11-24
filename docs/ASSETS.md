@@ -335,3 +335,62 @@ form and somebody not daring to is knowing that.
 **The key never changes.** It is generated from the label once and then
 fixed, because it is what every value is stored under. Renaming "Expiry"
 to "Expires on" must not orphan what people typed.
+
+---
+
+## How one asset relates to another
+
+Built 24/11/2026, migration 030. Asked for by Glyn: an iLO manages a
+server, a Logitech panel is part of a meeting room system.
+
+**One row, read from both ends.** "A manages B" and "B is managed by A"
+are the same fact. It is stored once and the far end renders with the
+inverse word. Storing both directions is how two rows that are meant to
+agree stop agreeing, and then nobody knows which is true.
+
+Seven relations, each with an inverse, and the short list is deliberate
+for the same reason there are six field types:
+
+| | | |
+|---|---|---|
+| manages | is managed by | An out-of-band controller and the machine it controls |
+| is part of | contains | A camera in a meeting room system |
+| is installed on | runs | Software or a VM and what it sits on |
+| is connected to | is connected to | Symmetric: neither end is the parent |
+| powers | is powered by | A UPS, a PDU, and what depends on it |
+| backs up | is backed up by | What protects what |
+| replaces | was replaced by | So history survives a retirement |
+
+**Both ends must be the same client**, and that is not tidiness. Every
+read of client data is checked against one client, so a link spanning
+two would be a way to see an asset belonging to a client somebody cannot
+open. The server establishes it from the database; the browser's claim
+is not consulted.
+
+**A relation the code no longer knows is still shown.** Somebody
+recorded it. Losing it because a vocabulary changed would be the worst
+possible way to handle a vocabulary change.
+
+**`source` is on the row from the start.** Everything is `manual`
+today. When a connector starts inferring topology, a link somebody drew
+and a link a machine guessed are different claims and the screen already
+says which.
+
+### This is what a rack diagram is made of
+
+Worth building once as a real relationship rather than twice, as a
+drawing and a list that disagree. `part_of` and `connected_to` are most
+of what a rack needs; what is missing is position, which belongs on the
+diagram rather than on the relationship.
+
+### Naming out-of-band management
+
+Recommended 24/11/2026, not yet created: **one** type called
+Out-of-band Management, kind `device`, with a Flavour pick list of iLO,
+iDRAC, IPMI, XCC, CIMC. Vendor-neutral name, vendor as a field, so Halo
+and Ninja have one mapping target rather than five for one idea. BMC is
+the shorter alternative and every server engineer knows it.
+
+Video conferencing likewise gets its own type. A Logitech Teams Room is
+a **room system** made of several devices, so the type is the room and
+the parts hang off it with `part_of`.

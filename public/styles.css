@@ -1536,6 +1536,32 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   .client-nav button { white-space: nowrap; }
 }
 
+/* One relationship between two assets. The far asset's name is the
+   button, because following it is the usual reason to be reading one. */
+.link-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.link-row:first-of-type { border-top: 0; }
+
+/* The type ahead on the link dialog. Capped, because a client with a
+   thousand assets would otherwise push the buttons off the screen. */
+.pick-list {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px;
+  background: var(--surface-sunk);
+}
+.pick-list button { text-align: left; }
+
 /* --- documents ------------------------------------------------------------- */
 
 .doc-list { display: grid; gap: 8px; }

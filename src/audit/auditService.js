@@ -53,6 +53,8 @@ export const Actions = {
   ASSET_READ: 'asset.read',
   ASSET_FIELDS_SAVED: 'asset.fields.saved',
   ASSET_FIELD_CHANGED: 'asset.field.changed',
+  ASSET_LINKED: 'asset.linked',
+  ASSET_UNLINKED: 'asset.unlinked',
   PROCESS_READ: 'process.read',
   PROCESS_TEMPLATE_CHANGED: 'process.template.changed',
   PROCESS_ADOPTED: 'process.adopted',

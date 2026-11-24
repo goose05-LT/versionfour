@@ -7,11 +7,13 @@ import * as assetService from './assetService.js';
 import * as assetStore from '../stores/assetStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
 import * as assetFieldStore from '../stores/assetFieldStore.js';
+import * as assetLinkStore from '../stores/assetLinkStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { assetUrl } from '../domain/haloLinks.js';
 import {
   FIELD_TYPES, validateField, validateValues, groupBySection, completeness,
 } from '../domain/assetFields.js';
+import { RELATIONS, validateRelationship, describeFor } from '../domain/assetLinks.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -327,11 +329,16 @@ router.get('/:id', async (req, res, next) => {
     const halo = await connectorStore
       .findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null);
 
+    const links = await assetLinkStore.listForAsset(req.user.tenantId, asset.id);
+
     return res.json({
       asset: { ...asset, haloUrl: assetUrl(halo?.config?.url ?? null, asset.haloId) },
       fields,
       groups: groupBySection(fields),
       completeness: completeness(fields, asset.fields ?? {}),
+      // One row per fact, read from this asset's point of view.
+      links: describeFor(asset.id, links),
+      relations: RELATIONS,
     });
   } catch (err) {
     return handle(err, res, next);
@@ -370,6 +377,64 @@ router.put('/:id/fields', async (req, res, next) => {
       completeness: completeness(fields, saved.fields ?? {}),
       dropped: checked.dropped,
     });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- how one asset relates to another ---------------------------------------
+
+router.post('/:id/links', async (req, res, next) => {
+  try {
+    const from = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!from) return res.status(404).json({ error: 'not found' });
+
+    const to = await assetStore.findForDetail(req.user.tenantId, String(req.body?.toAssetId ?? ''));
+    // The far asset returns the same 404 as one that does not exist, so
+    // this cannot be used to find out whether an id is real.
+    if (!to) return res.status(404).json({ error: 'not found' });
+
+    // Established here from the database, never taken from the browser.
+    const checked = validateRelationship({
+      fromAssetId: from.id,
+      toAssetId: to.id,
+      relationKey: req.body?.relation,
+      note: req.body?.note,
+    }, { sameClient: from.clientId === to.clientId });
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
+
+    const saved = await assetLinkStore.create(req.user.tenantId, {
+      clientId: from.clientId,
+      ...checked.value,
+      userId: req.user.id,
+    });
+    await req.audit({
+      action: Actions.ASSET_LINKED, outcome: 'ok',
+      objectType: 'asset', objectId: from.id, clientId: from.clientId,
+      detail: { relation: saved.relation, to: to.name },
+    });
+
+    const links = await assetLinkStore.listForAsset(req.user.tenantId, from.id);
+    return res.status(201).json({ links: describeFor(from.id, links) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/:id/links/:linkId', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!asset) return res.status(404).json({ error: 'not found' });
+
+    const removed = await assetLinkStore.remove(req.user.tenantId, req.params.linkId);
+    await req.audit({
+      action: Actions.ASSET_UNLINKED, outcome: 'ok',
+      objectType: 'asset', objectId: asset.id, clientId: asset.clientId,
+      detail: { relation: removed.relation },
+    });
+
+    const links = await assetLinkStore.listForAsset(req.user.tenantId, asset.id);
+    return res.json({ links: describeFor(asset.id, links) });
   } catch (err) {
     return handle(err, res, next);
   }
