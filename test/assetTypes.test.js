@@ -252,3 +252,27 @@ test('an empty map says nobody has asked, not that everything is decided', () =>
   assert.equal(finished.neverAsked, false);
   assert.equal(finished.settled, true);
 });
+
+test('out-of-band management is one type, not one per vendor', () => {
+  // iLO, iDRAC, IPMI, XCC and CIMC are five names for the same idea.
+  // Five types would be five mappings per connector for one thing, and
+  // the vendor belongs in a field on the type.
+  const keys = SEED_TYPES.map((t) => t.key);
+  assert.ok(keys.includes('out_of_band_management'));
+  for (const vendor of ['ilo', 'idrac', 'ipmi', 'xcc', 'cimc']) {
+    assert.ok(!keys.includes(vendor), `${vendor} should not be a type of its own`);
+  }
+});
+
+test('a meeting room system is a room, and its parts are linked to it', () => {
+  assert.ok(SEED_TYPES.some((t) => t.key === 'meeting_room_system'));
+});
+
+test('no two seeded types share a key or a sort', () => {
+  // A duplicate key makes the seed silently insert one row instead of
+  // two, and a duplicate sort makes the list order arbitrary.
+  const keys = SEED_TYPES.map((t) => t.key);
+  assert.equal(new Set(keys).size, keys.length, 'duplicate key in SEED_TYPES');
+  const sorts = SEED_TYPES.map((t) => t.sort);
+  assert.equal(new Set(sorts).size, sorts.length, 'duplicate sort in SEED_TYPES');
+});

@@ -11,7 +11,7 @@ import * as assetLinkStore from '../stores/assetLinkStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { assetUrl } from '../domain/haloLinks.js';
 import {
-  FIELD_TYPES, validateField, validateValues, groupBySection, completeness,
+  FIELD_TYPES, validateField, validateValues, groupBySection, completeness, uniqueKey,
 } from '../domain/assetFields.js';
 import { RELATIONS, validateRelationship, describeFor } from '../domain/assetLinks.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
@@ -45,14 +45,28 @@ router.get('/types', async (req, res, next) => {
 
 router.post('/types', requireAdmin, async (req, res, next) => {
   try {
-    const key = String(req.body?.key ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const name = String(req.body?.name ?? '').trim();
+    const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
+    if (name === '') return res.status(400).json({ error: 'A type needs a name' });
     const kind = ['device', 'record', 'service'].includes(req.body?.kind) ? req.body.kind : 'device';
-    if (key === '' || name === '') {
-      return res.status(400).json({ error: 'A key and a name are required' });
-    }
+
+    // The key is derived from the name rather than demanded from the
+    // caller. It used to be required, which meant the Add a type button
+    // could not work at all: nobody adding "Out-of-band Management" on
+    // a screen should have to know there is such a thing as a key, and
+    // the browser was quite reasonably not sending one.
+    const existing = await assetTypeStore.listTypes(req.user.tenantId, { includeDeleted: true });
+    const key = req.body?.key
+      ? String(req.body.key).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_')
+      : uniqueKey(name, existing.map((t) => t.key));
+    if (!key) return res.status(400).json({ error: 'That name does not make a usable key' });
+
     const type = await assetTypeStore.createType(req.user.tenantId, {
-      key, name, kind, sort: Number.parseInt(req.body?.sort, 10) || 500,
+      key,
+      name,
+      kind,
+      // On the end of the list, not in the middle of the seeded ones.
+      sort: Number.parseInt(req.body?.sort, 10)
+        || (Math.max(0, ...existing.map((t) => t.sort ?? 0)) + 10),
     });
     await req.audit({
       action: Actions.ASSET_TYPE_CHANGED,

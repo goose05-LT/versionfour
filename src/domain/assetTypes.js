@@ -29,6 +29,16 @@ export const SEED_TYPES = Object.freeze([
   { key: 'monitor', name: 'Monitor', kind: 'device', sort: 170 },
   { key: 'docking_station', name: 'Docking Station', kind: 'device', sort: 180 },
   { key: 'mobile_device', name: 'Mobile Device', kind: 'device', sort: 190 },
+  // One type for every out-of-band controller, not one per vendor.
+  // iLO, iDRAC, IPMI, XCC and CIMC are five names for the same idea,
+  // and five types would mean five mappings per connector for one
+  // thing. The vendor belongs in a field on the type, which is what
+  // asset_type_fields is for.
+  { key: 'out_of_band_management', name: 'Out-of-band Management', kind: 'device', sort: 195 },
+  // A Teams or Zoom room is a room, not a device: compute unit, camera,
+  // microphone, panel. The type is the room system and the parts hang
+  // off it with a `part_of` relationship.
+  { key: 'meeting_room_system', name: 'Meeting Room System', kind: 'device', sort: 196 },
   { key: 'other_hardware', name: 'Other Hardware', kind: 'device', sort: 200 },
 
   // Records: documentation Halo happens to store as an asset.
