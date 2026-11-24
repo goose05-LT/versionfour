@@ -8,18 +8,34 @@
   --brand-dark: #5B9B25;
   /* Brand green used as text. The dark one is too dark on a dark surface
      and the light one too light on white, so it is a variable rather than
-     a judgement made at each call site. */
-  --brand-text: #5B9B25;
+     a judgement made at each call site.
+     Darker than --brand-dark on purpose: #5B9B25 on white is 3.4:1, and
+     every link in the app is drawn in it. This is 4.8:1. It is the text
+     variant of the brand rather than a third brand colour, which is why
+     it lives on this one variable and nowhere else. */
+  --brand-text: #4a7f1e;
+  /* What goes on top of a brand fill. Dark, and the same dark in both
+     themes, because the green underneath does not change: white on
+     #9FCF67 is 1.8:1 and white on #5B9B25 is 3.1:1, so both fail. Dark
+     ink on them is 9.4:1 and 5.5:1. */
+  --on-brand: #1b2016;
 
   --ink: #1b2016;
   --ink-soft: #5a6354;
   --ink-faint: #8a9382;
 
   --surface: #ffffff;
-  --surface-sunk: #f5f7f2;
-  --page: #fbfcfa;
-  --border: #e2e7dc;
-  --border-strong: #c9d2bf;
+  --surface-sunk: #eef2e8;
+  /* Deeper than the cards on it, and that gap is the whole of light
+     mode's structure. It was #fbfcfa against a #ffffff card, which is a
+     1.02 ratio: two whites, no edges, everything flat. Dark mode never
+     had the problem because #0f120e against #1b1f19 is obvious.
+
+     The card still has a border and a shadow; what it did not have was
+     anything to be raised ABOVE. */
+  --page: #f1f4ec;
+  --border: #dbe2d2;
+  --border-strong: #bcc8b0;
 
   --ok: #2f7a3e;
   --warn: #9a6b12;
@@ -31,7 +47,9 @@
   --radius: 10px;
   --radius-sm: 6px;
   --gap: 16px;
-  --shadow: 0 1px 2px rgba(27, 32, 22, 0.06);
+  /* Two stops rather than one. A single 1px shadow at 6% on a page that
+     was almost the same colour as the card did nothing at all. */
+  --shadow: 0 1px 2px rgba(27, 32, 22, 0.05), 0 1px 1px rgba(27, 32, 22, 0.04);
 
   --font: "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "Cascadia Mono", Consolas, "SF Mono", monospace;
@@ -108,11 +126,16 @@ body {
   line-height: 1.5;
 }
 
-a { color: var(--brand-dark); }
+/* --brand-text, which is already defined once and overridden in BOTH
+   dark selectors. This was --brand-dark with a dark override written
+   only inside the prefers-color-scheme media query, so somebody on a
+   light machine who chose Dark in the header got the dark green on a
+   dark surface and the header's own choice was ignored.
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) a { color: var(--brand); }
-}
+   Not anchors that are drawn as buttons: this rule is (0,2,1) in the
+   old form and beat .psa-button's (0,1,0), which turned the Open in
+   HaloPSA label the same green as its own fill. */
+a:not(.psa-button) { color: var(--brand-text); }
 
 [hidden] { display: none !important; }
 
@@ -189,6 +212,10 @@ main > p,
   gap: 12px;
   margin-bottom: 16px;
 }
+/* The actions go hard right. They were sitting against the title, which
+   put "Open in HaloPSA" in the middle of nowhere: an action belongs
+   where actions are, not trailing the thing it acts on. */
+.page-head > .head-actions { margin-left: auto; }
 
 h1 { font-size: 22px; margin: 0; font-weight: 600; }
 h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
@@ -547,14 +574,23 @@ button {
 button:hover:not(:disabled) { border-color: var(--brand-dark); }
 button:disabled { opacity: 0.55; cursor: default; }
 
+/* The brand green, used as the brand colour. It was the dark green with
+   white text, which is 3.1:1 and below AA, and it hovered TO the light
+   green while keeping the white, which is 1.8:1 and very nearly
+   invisible. Dark ink on the brand is 9.4:1, and hovering to the dark
+   green keeps 5.5:1, so the one text colour works in both states. */
 button.primary {
-  background: var(--brand-dark);
-  border-color: var(--brand-dark);
-  color: #ffffff;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
   width: 100%;
 }
 
-button.primary:hover:not(:disabled) { background: var(--brand); border-color: var(--brand); }
+button.primary:hover:not(:disabled) {
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+}
 
 button.link {
   border: none;
@@ -1281,27 +1317,30 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* The way out into the system of record. An action somebody takes, so it
    is a button beside the other actions rather than a link in a sentence.
    One per system this client is actually joined to. */
+/* Filled, because it is the one thing on this header somebody actually
+   clicks, and an outlined button next to an outlined chip next to an
+   outlined card is a page with no focal point. */
 .psa-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--brand);
   border-radius: var(--radius-sm);
-  padding: 5px 11px;
-  background: var(--surface);
-  color: var(--ink);
+  padding: 6px 13px;
+  background: var(--brand);
+  color: var(--on-brand);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
 }
 .psa-button::after {
   content: "\2197";
-  color: var(--ink-faint);
+  opacity: 0.7;
   font-weight: 400;
 }
 .psa-button:hover {
+  background: var(--brand-dark);
   border-color: var(--brand-dark);
-  background: var(--surface-sunk);
 }
 
 .client-layout {
@@ -1408,6 +1447,25 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   text-align: left;
 }
 .client-nav .nav-group:first-child { margin-top: 0; }
+
+/* Expand all or collapse all. Quiet, right aligned and above the
+   groups, because it is a convenience rather than one of the places you
+   can go. */
+.client-nav .nav-all {
+  justify-content: flex-end;
+  margin: 0 0 8px;
+  padding: 2px 4px;
+  width: 100%;
+  background: none;
+  border: 0;
+  color: var(--ink-faint);
+  font-size: 12px;
+  cursor: pointer;
+}
+.client-nav .nav-all:hover { color: var(--brand-text); background: none; }
+/* It sits before the first group, so that group is no longer the first
+   child and has to be told not to push away from it. */
+.client-nav .nav-all + .nav-group { margin-top: 0; }
 .client-nav .nav-group:hover { border-color: var(--brand-dark); }
 /* The children of an open group, indented so the band above them reads
    as what they belong to. */
@@ -1427,6 +1485,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   text-transform: none;
   font-weight: 600;
   color: var(--brand-text);
+  /* On the card rather than on the band it sits in. The band is only a
+     shade off the brand text in light mode, 4.26:1, and this is small
+     bold text that means something. */
+  background: var(--surface);
+  border-radius: 999px;
+  padding: 1px 6px;
 }
 
 /* A section that is planned rather than built. Visible, because hiding it

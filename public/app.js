@@ -8737,10 +8737,30 @@ function toggleGroup(name) {
   drawClientNav();
 }
 
+function setAllGroups(openThem) {
+  state.clientNavOpen = new Set(openThem ? CLIENT_GROUPS.map((g) => g.name) : []);
+  try {
+    localStorage.setItem(NAV_OPEN_KEY, JSON.stringify([...state.clientNavOpen]));
+  } catch {
+    // A browser refusing storage is not a reason to refuse the click.
+  }
+  drawClientNav();
+}
+
 function drawClientNav() {
   const nav = $('cp-nav');
   nav.replaceChildren();
   const open = openGroups();
+
+  // One control, because two buttons for opposite states means one of
+  // them is always the wrong one to press. It says what it will do.
+  const allOpen = CLIENT_GROUPS.every((g) => open.has(g.name));
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'nav-all';
+  toggle.textContent = allOpen ? 'Collapse all' : 'Expand all';
+  toggle.addEventListener('click', () => setAllGroups(!allOpen));
+  nav.append(toggle);
 
   for (const group of CLIENT_GROUPS) {
     const here = group.sections.some((s) => s.key === state.client.section);
