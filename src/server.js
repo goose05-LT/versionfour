@@ -128,15 +128,32 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/links', linkRoutes);
   app.use('/api/search', searchRoutes);
 
+  // `no-cache` rather than a time, and the difference matters more than
+  // it sounds. It does not mean do not store: it means store it and ask
+  // every time, so the usual answer is a 304 with an empty body and the
+  // browser reuses what it has.
+  //
+  // This was `max-age=1h` in production, which means the browser does
+  // not ask at all. Glyn deployed four changes on 24/11/2026 and could
+  // not see any of them, because his copy of app.js was forty minutes
+  // old and had another twenty to run. **A deploy nobody can see is a
+  // deploy that did not happen**, and there is no build step here to put
+  // a hash in the filename, so revalidation is the lever available.
+  //
+  // The cost is one conditional request per file per page load. The
+  // alternative is shipping a fix and being told it is not there.
+  const noCache = (res) => res.setHeader('Cache-Control', 'no-cache');
+
   app.use(express.static(PUBLIC_DIR, {
     index: 'index.html',
-    maxAge: config.isProduction ? '1h' : 0,
+    setHeaders: noCache,
   }));
 
   // Anything not an API path falls through to the single page app, which
   // decides whether to show the sign in screen.
   app.get(/^(?!\/api\/).*/, (req, res, next) => {
     if (req.method !== 'GET') return next();
+    noCache(res);
     return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
 
