@@ -114,19 +114,19 @@ renderers take the pane as an argument.
 - ~~Domains, Internet, VPN, Voice, Backups, Applications.~~ Done
   23/11/2026, and none of them is a new table: every one was already an
   asset type, so a section is the asset list asked a narrower question
-- **Asset types and their fields, owned on screen.** The sections above
-  follow the type list, which makes this the thing that decides whether
-  VersionFour works for a company that is not Lindentech. The types are
-  already editable. The **fields** are not: an asset carries header
-  columns plus a JSONB `body`, and nothing yet says which fields a
-  Backup Information record should have, or renders them. That is the
-  next piece of this module. The hard part is not the schema, it is
-  keeping it simple enough that somebody adds a type without being
-  walked through it
+- ~~Asset types and their fields, owned on screen.~~ Done 24/11/2026,
+  migration 029. Add a type, set what it captures, fill it in on an
+  asset detail page that did not exist before. Values live in their own
+  column rather than in body, because the import writes body wholesale
+  and would have destroyed them silently. See docs/ASSETS.md
+- **Mapping a vendor field onto one of ours.** Steps 3 to 5 of the plan
+  in docs/ASSETS.md. Not started, and worth having real hand typed
+  fields in use first: what people actually fill in is the best guide to
+  what is worth mapping
 - **Linking an asset to a process.** `subject_links` already exists and
-  already carries six kinds; `'asset'` is not one of the subjects, and
-  an asset has no detail page to put the block on. Both are small and
-  neither is useful until the fields above exist
+  already carries six kinds; `'asset'` is not one of the subjects. The
+  detail page it needs now exists, so this is a one line migration and a
+  block on that page
 - **The Assets section is everything.** The typed sections are the same
   rows asked a narrower question, so an asset appears in both. That is
   deliberate: Assets is the index and nothing is hidden from it

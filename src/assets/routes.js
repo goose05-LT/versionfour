@@ -6,6 +6,12 @@ import express from 'express';
 import * as assetService from './assetService.js';
 import * as assetStore from '../stores/assetStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
+import * as assetFieldStore from '../stores/assetFieldStore.js';
+import * as connectorStore from '../stores/connectorStore.js';
+import { assetUrl } from '../domain/haloLinks.js';
+import {
+  FIELD_TYPES, validateField, validateValues, groupBySection, completeness,
+} from '../domain/assetFields.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -188,11 +194,182 @@ router.post('/import/apply', requireAdmin, async (req, res, next) => {
 
 router.get('/summary', async (req, res, next) => {
   try {
-    const [byType, totals] = await Promise.all([
+    const [byType, totals, fields] = await Promise.all([
       assetStore.countsByType(req.user.tenantId),
       assetStore.counts(req.user.tenantId),
+      // How many fields each type has, so the type list can say which
+      // ones nobody has set up yet.
+      assetFieldStore.listAll(req.user.tenantId),
     ]);
-    return res.json({ byType, counts: totals });
+    const fieldCounts = {};
+    for (const field of fields) {
+      fieldCounts[field.assetTypeId] = (fieldCounts[field.assetTypeId] ?? 0) + 1;
+    }
+    return res.json({ byType, counts: totals, fieldCounts });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- the fields a type has --------------------------------------------------
+//
+// Reading is open to anybody signed in, because the client page draws a
+// form from them. Changing them is an administrator's job: a field list
+// is a decision about what the whole tenant documents.
+
+router.get('/types/:id/fields', async (req, res, next) => {
+  try {
+    return res.json({
+      fields: await assetFieldStore.listForType(req.user.tenantId, req.params.id),
+      fieldTypes: FIELD_TYPES,
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/types/:id/fields', requireAdmin, async (req, res, next) => {
+  try {
+    const existing = await assetFieldStore.listForType(req.user.tenantId, req.params.id);
+    const checked = validateField(req.body ?? {}, {
+      taken: existing.map((f) => f.key),
+    });
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
+
+    // A new field goes on the end rather than at the top, because the
+    // order of a form is a decision somebody already made.
+    const field = {
+      ...checked.field,
+      position: existing.length === 0
+        ? 0
+        : Math.max(...existing.map((f) => f.position)) + 1,
+    };
+    const saved = await assetFieldStore.create(req.user.tenantId, req.params.id, field);
+    await req.audit({
+      action: Actions.ASSET_FIELD_CHANGED, outcome: 'ok',
+      objectType: 'asset_type_field', objectId: saved.id,
+      detail: { change: 'field added', assetTypeId: req.params.id, key: saved.key },
+    });
+    return res.status(201).json({ field: saved });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/fields/:id', requireAdmin, async (req, res, next) => {
+  try {
+    // The key is never changed: it is what every value already typed is
+    // stored under. Carried through from the body rather than taken from
+    // the request, so a client sending one cannot move the data.
+    const checked = validateField({ ...req.body, key: 'kept' }, {});
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
+
+    const saved = await assetFieldStore.update(
+      req.user.tenantId, req.params.id, checked.field,
+      { version: req.body?.version ?? null },
+    );
+    await req.audit({
+      action: Actions.ASSET_FIELD_CHANGED, outcome: 'ok',
+      objectType: 'asset_type_field', objectId: saved.id,
+      detail: { change: 'field changed', key: saved.key },
+    });
+    return res.json({ field: saved });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/fields/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const removed = await assetFieldStore.remove(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.ASSET_FIELD_CHANGED, outcome: 'ok',
+      objectType: 'asset_type_field', objectId: removed.id,
+      detail: { change: 'field removed', key: removed.key },
+    });
+    // Nothing typed is destroyed. The values stay in assets.fields and
+    // come back if the field does, and the screen says so.
+    return res.json({ removed: true, key: removed.key });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/types/:id/fields/order', requireAdmin, async (req, res, next) => {
+  try {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+    const moved = await assetFieldStore.reorder(req.user.tenantId, req.params.id, ids);
+    return res.json({ moved });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- one asset ---------------------------------------------------------------
+
+router.get('/:id', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    // A record belonging to a client the user cannot see returns the same
+    // 404 as one that does not exist.
+    if (!asset) return res.status(404).json({ error: 'not found' });
+
+    const fields = asset.assetTypeId
+      ? await assetFieldStore.listForType(req.user.tenantId, asset.assetTypeId)
+      : [];
+
+    await req.audit({
+      action: Actions.ASSET_READ, outcome: 'ok',
+      objectType: 'asset', objectId: asset.id, clientId: asset.clientId,
+      detail: { name: asset.name },
+    });
+
+    const halo = await connectorStore
+      .findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null);
+
+    return res.json({
+      asset: { ...asset, haloUrl: assetUrl(halo?.config?.url ?? null, asset.haloId) },
+      fields,
+      groups: groupBySection(fields),
+      completeness: completeness(fields, asset.fields ?? {}),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/:id/fields', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!asset) return res.status(404).json({ error: 'not found' });
+    if (!asset.assetTypeId) {
+      return res.status(400).json({
+        error: 'This asset has no VersionFour type yet, so there are no fields to fill in. The type map is on the Assets import.',
+      });
+    }
+
+    const fields = await assetFieldStore.listForType(req.user.tenantId, asset.assetTypeId);
+    // Never trust a computed value from the client. The browser sends
+    // what somebody typed and this decides what is stored.
+    const checked = validateValues(fields, req.body?.values ?? {});
+    if (!checked.ok) {
+      return res.status(400).json({ error: checked.problems[0].error, problems: checked.problems });
+    }
+
+    const saved = await assetStore.saveFields(
+      req.user.tenantId, req.params.id, checked.values,
+      { version: req.body?.version ?? null },
+    );
+    await req.audit({
+      action: Actions.ASSET_FIELDS_SAVED, outcome: 'ok',
+      objectType: 'asset', objectId: saved.id, clientId: saved.clientId,
+      detail: { change: 'fields saved', answered: Object.keys(checked.values).length },
+    });
+    return res.json({
+      asset: saved,
+      completeness: completeness(fields, saved.fields ?? {}),
+      dropped: checked.dropped,
+    });
   } catch (err) {
     return handle(err, res, next);
   }

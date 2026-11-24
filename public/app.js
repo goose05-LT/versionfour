@@ -1233,21 +1233,55 @@ async function loadAssets() {
     return;
   }
 
+  state.assetFieldCounts = summary.fieldCounts ?? {};
+
   $('asset-counts').replaceChildren(
     text('span', `${summary.counts.active} active`, 'chip ok'),
     text('span', `${summary.counts.inactive} inactive`, 'chip warn'),
     text('span', `${summary.counts.archived} archived`, 'chip'),
   );
 
+  // Every type, not only the ones with assets against them. A type
+  // somebody added five minutes ago has nought assets and still has to
+  // be on the screen where its fields are set up.
+  await ensureAssetTypes(true);
+  const counted = new Map(summary.byType.map((r) => [r.typeId ?? null, r.n]));
+  const unmapped = summary.byType.find((r) => !r.typeName);
+
   const body = $('asset-type-rows');
   body.replaceChildren();
-  for (const row of summary.byType) {
+  $('asset-type-add').hidden = state.user.role !== 'admin';
+
+  for (const type of state.assetTypes ?? []) {
     const tr = document.createElement('tr');
-    // A null type name is not a type called nothing. It is an asset nobody
-    // has mapped yet, and it has to read that way.
-    tr.append(text('td', row.typeName ?? 'not mapped yet', row.typeName ? '' : 'muted'));
-    tr.append(text('td', row.kind ?? '', 'muted'));
-    tr.append(text('td', String(row.n), 'mono'));
+    tr.append(text('td', type.name));
+    tr.append(text('td', type.kind ?? '', 'muted'));
+    tr.append(text('td', String(counted.get(type.id) ?? 0), 'mono'));
+
+    const fieldCount = (state.assetFieldCounts ?? {})[type.id] ?? 0;
+    // Nought fields is the normal starting state and not a problem, so it
+    // reads as an invitation rather than a warning.
+    tr.append(text('td', fieldCount === 0 ? 'none yet' : `${fieldCount}`,
+      fieldCount === 0 ? 'muted' : 'mono'));
+
+    const actions = document.createElement('td');
+    if (state.user.role === 'admin') {
+      actions.append(cpButton('Fields', () => openTypeFields(type)));
+      actions.append(cpButton('Rename', () => editAssetType(type)));
+    }
+    tr.append(actions);
+    body.append(tr);
+  }
+
+  // A null type name is not a type called nothing. It is an asset nobody
+  // has mapped yet, and it has to read that way.
+  if (unmapped) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', 'not mapped yet', 'muted'));
+    tr.append(text('td', '', 'muted'));
+    tr.append(text('td', String(unmapped.n), 'mono'));
+    tr.append(text('td', '', 'muted'));
+    tr.append(text('td', ''));
     body.append(tr);
   }
 
@@ -1261,6 +1295,302 @@ async function loadAssets() {
 
   if (state.user.role === 'admin') await loadTypeMap();
 }
+
+// --- asset types, and the fields each one captures ---------------------------
+//
+// The list is Lindentech's today and somebody else's tomorrow, which is
+// the whole reason it lives in a table rather than in the code. Keeping
+// the editor boring is the design: every documentation tool that has
+// died did so with sixty empty fields per asset.
+
+const ASSET_KINDS = [
+  ['device', 'Device', 'Has a serial number. A switch, a laptop.'],
+  ['record', 'Record', 'Documentation the PSA happens to store as an asset.'],
+  ['service', 'Service', 'Bought rather than racked. A domain, a SaaS product.'],
+];
+
+function editAssetType(type = null) {
+  const form = document.createElement('div');
+  form.className = 'stack';
+
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.maxLength = 60;
+  name.value = type?.name ?? '';
+  name.placeholder = 'Firewall, Domain, Backup Information';
+  const nameLabel = document.createElement('label');
+  nameLabel.append(text('span', 'Name'), name);
+  form.append(nameLabel);
+
+  const kind = document.createElement('select');
+  for (const [value, label, hint] of ASSET_KINDS) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = `${label} - ${hint}`;
+    if ((type?.kind ?? 'device') === value) option.selected = true;
+    kind.append(option);
+  }
+  const kindLabel = document.createElement('label');
+  kindLabel.append(text('span', 'Kind'), kind);
+  form.append(kindLabel);
+  form.append(text('p',
+    'Kind decides how it is grouped and nothing else. It is not a permission and it does not change what fields it can have.',
+    'muted hint'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton(type ? 'Save' : 'Add it', async () => {
+    const payload = { name: name.value.trim(), kind: kind.value };
+    if (payload.name === '') { toast('A type needs a name', 'bad'); return; }
+    try {
+      if (type) {
+        await api(`/api/assets/types/${type.id}`, {
+          method: 'PATCH', body: { ...payload, version: type.version },
+        });
+      } else {
+        await api('/api/assets/types', { method: 'POST', body: payload });
+      }
+      closeModal();
+      toast('Saved', 'ok');
+      loadAssets();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'primary'));
+  form.append(bar);
+
+  openModal(type ? `Rename ${type.name}` : 'Add an asset type', form);
+}
+
+async function openTypeFields(type) {
+  const body = document.createElement('div');
+  body.append(text('p', 'Reading...', 'muted'));
+  openModal(`Fields for ${type.name}`, body, { wide: true });
+  drawTypeFields(body, type);
+}
+
+async function drawTypeFields(body, type) {
+  let result;
+  try {
+    result = await api(`/api/assets/types/${type.id}/fields`);
+  } catch (err) {
+    body.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+  const fields = result.fields ?? [];
+  body.replaceChildren();
+
+  body.append(text('p',
+    'What a person is asked when they document one of these. Keep it to what somebody will actually fill in: a form nobody finishes is worse than a shorter one they do.',
+    'muted'));
+
+  if (!fields.length) {
+    body.append(cpEmpty(
+      'No fields yet',
+      'Assets of this type still import, still appear everywhere, and simply have nothing to fill in. Add the two or three things somebody would go looking for.',
+    ));
+  } else {
+    const card = document.createElement('div');
+    card.className = 'card flush';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const h of ['Field', 'Type', 'Section', 'Required', '']) hr.append(text('th', h));
+    thead.append(hr);
+    const tbody = document.createElement('tbody');
+
+    for (const [index, field] of fields.entries()) {
+      const tr = document.createElement('tr');
+      const nameCell = document.createElement('td');
+      nameCell.append(text('div', field.label));
+      if (field.help) nameCell.append(text('div', field.help, 'muted'));
+      // The key is what the values are stored under and never changes,
+      // so it is worth being able to see.
+      nameCell.append(text('div', field.key, 'mono muted'));
+      tr.append(nameCell);
+
+      const typeName = (result.fieldTypes ?? []).find((t) => t.key === field.fieldType);
+      const typeCell = document.createElement('td');
+      typeCell.append(text('div', typeName?.label ?? field.fieldType));
+      if (field.fieldType === 'select') {
+        typeCell.append(text('div', (field.options ?? []).join(', '), 'muted'));
+      }
+      tr.append(typeCell);
+
+      tr.append(text('td', field.section ?? 'none', field.section ? '' : 'muted'));
+      tr.append(text('td', field.required ? 'yes' : 'no', field.required ? '' : 'muted'));
+
+      const actions = document.createElement('td');
+      actions.append(cpButton('Edit', () => editTypeField(type, field, body)));
+      if (index > 0) {
+        actions.append(cpButton('Up', () => moveTypeField(type, fields, index, -1, body)));
+      }
+      if (index < fields.length - 1) {
+        actions.append(cpButton('Down', () => moveTypeField(type, fields, index, 1, body)));
+      }
+      actions.append(cpButton('Remove', () => removeTypeField(type, field, body)));
+      tr.append(actions);
+      tbody.append(tr);
+    }
+    table.append(thead, tbody);
+    card.append(table);
+    body.append(card);
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton('Add a field', () => editTypeField(type, null, body), 'primary'));
+  body.append(bar);
+}
+
+async function moveTypeField(type, fields, index, by, body) {
+  const ids = fields.map((f) => f.id);
+  const to = index + by;
+  [ids[index], ids[to]] = [ids[to], ids[index]];
+  try {
+    await api(`/api/assets/types/${type.id}/fields/order`, { method: 'PUT', body: { ids } });
+    drawTypeFields(body, type);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function removeTypeField(type, field, body) {
+  // Nothing typed is destroyed, and saying so is the difference between
+  // somebody tidying a form and somebody not daring to.
+  const ok = window.confirm(
+    `Remove "${field.label}" from ${type.name}?\n\n`
+    + 'Anything already typed into it is kept and simply stops being shown. '
+    + 'Putting the field back brings it all into view again.',
+  );
+  if (!ok) return;
+  try {
+    await api(`/api/assets/fields/${field.id}`, { method: 'DELETE' });
+    toast('Removed', 'ok');
+    drawTypeFields(body, type);
+    loadAssets();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+function editTypeField(type, field, listBody) {
+  const form = document.createElement('div');
+  form.className = 'stack';
+
+  const label = document.createElement('input');
+  label.type = 'text';
+  label.maxLength = 60;
+  label.value = field?.label ?? '';
+  label.placeholder = 'Expiry date, Registrar, Retention';
+  const labelWrap = document.createElement('label');
+  labelWrap.append(text('span', 'Label'), label);
+  form.append(labelWrap);
+
+  const kind = document.createElement('select');
+  for (const t of ASSET_FIELD_TYPES) {
+    const option = document.createElement('option');
+    option.value = t.key;
+    option.textContent = `${t.label} - ${t.hint}`;
+    if ((field?.fieldType ?? 'text') === t.key) option.selected = true;
+    kind.append(option);
+  }
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'Type'), kind);
+  form.append(kindWrap);
+  // Changing the type of a field people have already filled in is a real
+  // decision, so it says so rather than quietly accepting it.
+  if (field) {
+    const warn = text('p',
+      'Changing the type does not convert what is already stored. A date typed as text stays text until somebody retypes it.',
+      'muted hint');
+    form.append(warn);
+  }
+
+  const options = document.createElement('textarea');
+  options.rows = 4;
+  options.value = (field?.options ?? []).join('\n');
+  options.placeholder = 'One choice per line';
+  const optionsWrap = document.createElement('label');
+  optionsWrap.append(text('span', 'Choices'), options);
+  form.append(optionsWrap);
+
+  const toggleOptions = () => { optionsWrap.hidden = kind.value !== 'select'; };
+  kind.addEventListener('change', toggleOptions);
+  toggleOptions();
+
+  const section = document.createElement('input');
+  section.type = 'text';
+  section.maxLength = 40;
+  section.value = field?.section ?? '';
+  section.placeholder = 'Leave empty unless the form is long';
+  const sectionWrap = document.createElement('label');
+  sectionWrap.append(text('span', 'Section'), section);
+  form.append(sectionWrap);
+
+  const help = document.createElement('input');
+  help.type = 'text';
+  help.maxLength = 160;
+  help.value = field?.help ?? '';
+  help.placeholder = 'One line under the box, if it needs one';
+  const helpWrap = document.createElement('label');
+  helpWrap.append(text('span', 'Help'), help);
+  form.append(helpWrap);
+
+  const required = document.createElement('input');
+  required.type = 'checkbox';
+  required.checked = field?.required === true;
+  const requiredWrap = document.createElement('label');
+  requiredWrap.className = 'checkbox';
+  requiredWrap.append(required, text('span',
+    'Required. Blocks a save when empty, so use it only where a blank really is wrong.'));
+  form.append(requiredWrap);
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton(field ? 'Save' : 'Add it', async () => {
+    const payload = {
+      label: label.value,
+      fieldType: kind.value,
+      options: options.value.split('\n'),
+      section: section.value,
+      help: help.value,
+      required: required.checked,
+    };
+    try {
+      if (field) {
+        await api(`/api/assets/fields/${field.id}`, {
+          method: 'PATCH', body: { ...payload, version: field.version },
+        });
+      } else {
+        await api(`/api/assets/types/${type.id}/fields`, { method: 'POST', body: payload });
+      }
+      toast('Saved', 'ok');
+      openTypeFields(type);
+      loadAssets();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'primary'));
+  bar.append(cpButton('Back', () => openTypeFields(type)));
+  form.append(bar);
+
+  openModal(field ? `Edit ${field.label}` : `Add a field to ${type.name}`, form);
+}
+
+// Mirrors src/domain/assetFields.js. The browser has no bundler, so the
+// two are kept in step by test/assetFieldsUi.test.js rather than by
+// somebody remembering.
+const ASSET_FIELD_TYPES = [
+  { key: 'text', label: 'Text', hint: 'One line' },
+  { key: 'longtext', label: 'Long text', hint: 'Several lines' },
+  { key: 'number', label: 'Number', hint: 'A count or a size' },
+  { key: 'date', label: 'Date', hint: 'Renewal, expiry, last tested' },
+  { key: 'boolean', label: 'Yes or no', hint: 'Unanswered is not no' },
+  { key: 'select', label: 'Pick one', hint: 'From a list you write' },
+];
+
+$('asset-type-add').addEventListener('click', () => editAssetType(null));
 
 async function loadTypeMap() {
   $('asset-map-card').hidden = false;
@@ -9452,7 +9782,7 @@ async function renderTypedAssets(pane, data, section) {
     const tbody = document.createElement('tbody');
     for (const asset of rows) {
       const tr = document.createElement('tr');
-      tr.append(text('td', asset.name));
+      tr.append(assetNameCell(asset));
       tr.append(text('td', asset.typeName ?? 'unmapped'));
       tr.append(text('td', asset.siteName ?? 'no site', asset.siteName ? '' : 'muted'));
       const status = document.createElement('td');
@@ -9495,13 +9825,190 @@ function typeLabel(key) {
 // Fetched once per session, by anybody rather than only an administrator,
 // because the client page needs the names and the type map behind them is
 // an admin screen.
-async function ensureAssetTypes() {
-  if (state.assetTypes?.length) return;
+async function ensureAssetTypes(force = false) {
+  if (!force && state.assetTypes?.length) return;
   try {
     state.assetTypes = (await api('/api/assets/types')).types ?? [];
   } catch {
     // A failure here costs a nicer label and nothing else.
   }
+}
+
+// A way into one asset. Assets were a table with no way in, which meant
+// everything documented about a device had to live in somebody's head or
+// in Halo.
+function assetNameCell(asset) {
+  const cell = document.createElement('td');
+  const open = text('button', asset.name, 'row-open');
+  open.type = 'button';
+  open.addEventListener('click', () => openAsset(asset.id));
+  cell.append(open);
+  return cell;
+}
+
+// One asset: what it is, where it is, and the fields its type asks for.
+// Opened over the client page and returning to whatever section it came
+// from, because an asset is a thing you look at rather than a place you
+// navigate to.
+async function openAsset(id) {
+  const pane = $('cp-pane');
+  const cameFrom = state.client.section;
+  pane.replaceChildren(text('p', 'Reading...', 'muted'));
+
+  let detail;
+  try {
+    detail = await api(`/api/assets/${id}`);
+  } catch (err) {
+    pane.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+  drawAsset(pane, detail, cameFrom);
+}
+
+function drawAsset(pane, detail, cameFrom) {
+  const { asset, groups } = detail;
+  pane.replaceChildren();
+
+  const head = cpCard(null);
+  const back = text('button', 'Back', 'link');
+  back.type = 'button';
+  back.addEventListener('click', () => showClientSection(cameFrom));
+  head.append(back);
+  head.append(text('h2', asset.name));
+
+  const chips = document.createElement('div');
+  chips.className = 'toolbar';
+  chips.append(statusChip(asset.status));
+  if (asset.typeName) chips.append(text('span', asset.typeName, 'chip'));
+  else chips.append(text('span', `unmapped: Halo calls it ${asset.sourceTypeName ?? 'nothing'}`, 'chip warn'));
+  if (asset.haloUrl) chips.append(psaButton(asset.haloUrl, 'Open in Halo'));
+  head.append(chips);
+  pane.append(head);
+
+  const facts = cpCard('What it is');
+  facts.append(cpFacts([
+    ['Client', asset.clientName],
+    ['Site', asset.siteName ?? 'no site recorded', asset.siteName ? '' : 'muted'],
+    ['Inventory number', asset.inventoryNumber ?? 'none', asset.inventoryNumber ? 'mono' : 'mono muted'],
+    ['Username', asset.username ?? 'none recorded', asset.username ? '' : 'muted'],
+    ['Business owner', asset.businessOwner ?? 'none recorded', asset.businessOwner ? '' : 'muted'],
+    ['Technical owner', asset.technicalOwner ?? 'none recorded', asset.technicalOwner ? '' : 'muted'],
+    // Where it came from and when. The two facts that decide whether
+    // anything above can be trusted at 2am.
+    ['From', asset.source === 'halo' ? 'HaloPSA' : (asset.source ?? 'typed here')],
+    ['Last brought in', when(asset.lastSyncedAt) ?? 'never synced',
+      asset.lastSyncedAt ? 'when' : 'when muted'],
+  ]));
+  pane.append(facts);
+
+  // An asset with no VersionFour type has no fields to fill in, and the
+  // reason is a mapping decision somebody has not taken rather than
+  // anything about this device.
+  if (!asset.assetTypeId) {
+    pane.append(cpEmpty(
+      'Nothing to fill in yet',
+      `Nobody has mapped the Halo type "${asset.sourceTypeName ?? 'unknown'}" onto one of ours, so this asset has no fields. The type map is on the Assets import under Admin.`,
+    ));
+    return;
+  }
+
+  if (!groups.length) {
+    pane.append(cpEmpty(
+      `${asset.typeName} has no fields yet`,
+      'Nobody has said what VersionFour captures about this kind of thing. An administrator sets that up once, on the Assets screen under Admin, and every asset of this type gets it.',
+    ));
+    return;
+  }
+
+  drawAssetFields(pane, detail, cameFrom);
+}
+
+function drawAssetFields(pane, detail, cameFrom) {
+  const { asset, groups, completeness: done } = detail;
+  const values = asset.fields ?? {};
+
+  const card = cpCard(null);
+  const h = document.createElement('h2');
+  h.append(text('span', `What we have recorded `));
+  // Half documented and fully documented must not look the same.
+  h.append(text('span', `${done.answered} of ${done.total}`,
+    `chip ${done.answered === done.total ? 'ok' : 'warn'}`));
+  card.append(h);
+  if (done.missingRequired.length) {
+    card.append(text('p', `Still needed: ${done.missingRequired.join(', ')}.`, 'muted'));
+  }
+
+  const inputs = new Map();
+  for (const group of groups) {
+    if (group.section) card.append(text('h3', group.section));
+    for (const field of group.fields) {
+      const wrap = document.createElement('label');
+      const name = document.createElement('span');
+      name.append(text('span', field.label));
+      if (field.required) name.append(text('span', ' required', 'chip warn'));
+      wrap.append(name);
+
+      let input;
+      if (field.fieldType === 'longtext') {
+        input = document.createElement('textarea');
+        input.rows = 4;
+      } else if (field.fieldType === 'select') {
+        input = document.createElement('select');
+        // Unanswered is a real state and needs its own option, or the
+        // first choice becomes an answer nobody gave.
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = 'not answered';
+        input.append(blank);
+        for (const option of field.options ?? []) {
+          const o = document.createElement('option');
+          o.value = option;
+          o.textContent = option;
+          input.append(o);
+        }
+      } else if (field.fieldType === 'boolean') {
+        input = document.createElement('select');
+        for (const [value, labelText] of [['', 'not answered'], ['true', 'Yes'], ['false', 'No']]) {
+          const o = document.createElement('option');
+          o.value = value;
+          o.textContent = labelText;
+          input.append(o);
+        }
+      } else {
+        input = document.createElement('input');
+        input.type = field.fieldType === 'number' ? 'number'
+          : (field.fieldType === 'date' ? 'date' : 'text');
+      }
+
+      const current = values[field.key];
+      if (current !== undefined && current !== null) input.value = String(current);
+      inputs.set(field.key, { field, input });
+      wrap.append(input);
+      if (field.help) wrap.append(text('span', field.help, 'muted hint'));
+      card.append(wrap);
+    }
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const save = cpButton('Save', async () => {
+    save.disabled = true;
+    const payload = {};
+    for (const [key, { input }] of inputs) payload[key] = input.value;
+    try {
+      await api(`/api/assets/${asset.id}/fields`, {
+        method: 'PUT', body: { values: payload, version: asset.version },
+      });
+      toast('Saved', 'ok');
+      openAsset(asset.id);
+    } catch (err) {
+      toast(err.payload?.error ?? err.message, 'bad');
+      save.disabled = false;
+    }
+  }, 'primary');
+  bar.append(save);
+  card.append(bar);
+  pane.append(card);
 }
 
 function renderClientAssets(pane, data) {
@@ -9535,7 +10042,7 @@ function renderClientAssets(pane, data) {
   const tbody = document.createElement('tbody');
   for (const asset of data.assets) {
     const tr = document.createElement('tr');
-    tr.append(text('td', asset.name));
+    tr.append(assetNameCell(asset));
     // The vendor's own type is shown where ours has not been decided, rather
     // than a blank that reads as untyped.
     tr.append(text('td', asset.typeName ?? asset.sourceTypeName ?? 'unmapped',

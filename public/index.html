@@ -437,9 +437,20 @@
         </table>
       </div>
 
+      <div class="card" id="asset-type-head">
+        <h2>Our asset types</h2>
+        <p class="muted">What VersionFour captures, and the fields it captures for
+          each. This list is yours: the starting set came from a probe of Halo and
+          nothing in the code depends on it. The client page follows it, so adding
+          a type here is what makes a section appear there.</p>
+        <div class="toolbar">
+          <button type="button" class="small" id="asset-type-add">Add a type</button>
+        </div>
+      </div>
+
       <div class="card flush" id="asset-type-card">
         <table>
-          <thead><tr><th>Our type</th><th>Kind</th><th>Assets</th></tr></thead>
+          <thead><tr><th>Our type</th><th>Kind</th><th>Assets</th><th>Fields</th><th></th></tr></thead>
           <tbody id="asset-type-rows"></tbody>
         </table>
         <div id="assets-empty" class="empty" hidden></div>

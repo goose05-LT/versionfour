@@ -272,3 +272,66 @@ work outside this codebase.
 **Steps 1 and 2 are worth doing on their own.** They give hand written
 asset documentation, which is most of what ITGlue was actually used for,
 and nothing in them depends on the mapping existing.
+
+---
+
+## Built 24/11/2026: steps 1 and 2
+
+`asset_type_fields` (migration 029), the editor under Admin, and an asset
+detail page. Steps 3 to 5, the vendor mapping, are not built.
+
+### What changed from the design
+
+**Values went in a column of their own, not in `body`.** The design said
+`body`. Reading the import first showed why that was wrong: it writes
+`body` wholesale on every update, so a hand typed value living there
+would be destroyed by the next sync, silently. `assets.fields` is a
+column the import never names, which makes "hand written beats imported"
+structural rather than a convention somebody has to remember.
+
+### The type list is now editable, which it was not
+
+Add a type, rename one, set its kind. The routes existed and no screen
+used them, so the seeded list was effectively the only list. The client
+page's infrastructure sections follow this list, so **adding a type here
+is what makes a section appear there** for somebody who is not
+Lindentech.
+
+### Three empty states on an asset, because they are three facts
+
+| | |
+|---|---|
+| No VersionFour type | Nobody has mapped the vendor's type. Names the Halo type and points at the type map |
+| Type with no fields | Nobody has said what we capture about this kind of thing. An administrator decides it once |
+| Type with fields, none answered | A job, and the header counts it: "0 of 3" |
+
+### Rules the browser does not get to decide
+
+Values are validated server side, and `test/assetFields.test.js` holds
+the reasons:
+
+- **A date that is not a real day is refused.** `2026-02-31` parses into
+  March and would otherwise be stored as a day nobody typed
+- **A pick list only takes its own choices.** Checked on the server, not
+  in the dropdown
+- **Blank is allowed everywhere except a required field.** A half filled
+  record is the normal state of documentation, not an error
+- **A blank is not stored at all**, so unanswered and answered-with-
+  nothing stay different
+- **False is an answer.** It survives, and it counts towards completeness.
+  Somebody said no, and treating that as a gap would send them back to a
+  question they have answered
+- **A value for a field that no longer exists is dropped, not refused.**
+  The usual cause is a field removed while a form was open, and losing
+  the rest of somebody's typing over it would be worse
+
+### Removing a field hides it, it does not destroy anything
+
+The field is soft deleted and the values stay in `assets.fields` under
+the same key. Putting the field back brings them all into view. The
+confirmation says so, because the difference between somebody tidying a
+form and somebody not daring to is knowing that.
+
+**The key never changes.** It is generated from the label once and then
+fixed, because it is what every value is stored under. Renaming "Expiry"
+to "Expires on" must not orphan what people typed.

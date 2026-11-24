@@ -9,7 +9,7 @@ const COLUMNS = `
   status, archived_at, archived_by, halo_inactive, criticality,
   business_owner, technical_owner, username,
   ninja_id, automate_id, auvik_id, datto_id, itglue_url,
-  body, last_synced_at, version, created_at, updated_at, deleted_at
+  body, fields, last_synced_at, version, created_at, updated_at, deleted_at
 `;
 
 const IMPORT_COLUMNS = `
@@ -72,11 +72,11 @@ export async function counts(tenantId) {
 // worklist, and the screen that shows it is the point of the mapping table.
 export async function countsByType(tenantId) {
   const { rows } = await query(
-    `SELECT t.name AS type_name, t.kind, count(*)::integer AS n
+    `SELECT t.id AS type_id, t.name AS type_name, t.kind, count(*)::integer AS n
        FROM assets a
        LEFT JOIN asset_types t ON t.id = a.asset_type_id AND t.deleted_at IS NULL
       WHERE a.tenant_id = $1 AND a.deleted_at IS NULL AND a.status <> 'archived'
-      GROUP BY t.name, t.kind, t.sort
+      GROUP BY t.id, t.name, t.kind, t.sort
       ORDER BY t.sort NULLS LAST`,
     [tenantId],
   );
@@ -89,6 +89,47 @@ export async function findById(tenantId, id) {
     [tenantId, id],
   );
   return camelKeys(rows[0]) ?? null;
+}
+
+// The detail page. Everything a person reads about one asset in a single
+// call, including the names behind the ids, because a page that fires
+// four requests to draw one record is four chances to be half drawn.
+export async function findForDetail(tenantId, id) {
+  const { rows } = await query(
+    `SELECT a.${COLUMNS.trim().split(/\s*,\s*/).join(', a.')},
+            t.name AS type_name, t.kind AS type_kind, t.key AS type_key,
+            s.name AS site_name,
+            c.name AS client_name
+       FROM assets a
+       LEFT JOIN asset_types t ON t.id = a.asset_type_id AND t.deleted_at IS NULL
+       LEFT JOIN sites s ON s.id = a.site_id AND s.deleted_at IS NULL
+       JOIN clients c ON c.id = a.client_id AND c.deleted_at IS NULL
+      WHERE a.tenant_id = $1 AND a.id = $2 AND a.deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
+// The hand typed values. Deliberately the only thing this writes: the
+// import never names this column, which is what makes "hand written
+// beats imported" structural rather than a convention.
+export async function saveFields(tenantId, id, values, { version = null } = {}) {
+  const { rows } = await query(
+    `UPDATE assets
+        SET fields = $3::jsonb, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+        AND ($4::integer IS NULL OR version = $4)
+      RETURNING ${COLUMNS}`,
+    [tenantId, id, JSON.stringify(values ?? {}), version],
+  );
+  if (rows.length > 0) return camelKeys(rows[0]);
+
+  const { rows: exists } = await query(
+    'SELECT 1 FROM assets WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL',
+    [tenantId, id],
+  );
+  if (exists.length === 0) throw new NotFoundError('That asset does not exist');
+  throw new ConflictError('This asset was changed by somebody else. Reload and try again.');
 }
 
 function valuesFor(a) {

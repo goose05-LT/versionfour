@@ -48,6 +48,11 @@ export const Actions = {
   ASSET_TYPE_MAPPED: 'asset.type.mapped',
   ASSET_TYPE_CHANGED: 'asset.type.changed',
   ASSET_TYPE_EXCLUDED: 'asset.type.excluded',
+  // Opening one asset is a read of client data, so it is recorded the
+  // same way opening a client is.
+  ASSET_READ: 'asset.read',
+  ASSET_FIELDS_SAVED: 'asset.fields.saved',
+  ASSET_FIELD_CHANGED: 'asset.field.changed',
   PROCESS_READ: 'process.read',
   PROCESS_TEMPLATE_CHANGED: 'process.template.changed',
   PROCESS_ADOPTED: 'process.adopted',
