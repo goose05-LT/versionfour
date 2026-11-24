@@ -16,10 +16,10 @@ hiding things rather than offering them.
 | The page | The thing itself |
 
 ```
-Overview  Clients  Assets  Processes  Standards  Plans  Onboarding  Admin
+Overview  Clients  Processes  Standards  Plans  Onboarding  Admin
 ```
 
-Eight, and the eighth is only drawn for administrators. Search is in the
+Seven, and the seventh is only drawn for administrators. Search is in the
 header beside them, because searching is not a kind of work, it is how you
 get to one.
 
@@ -40,6 +40,7 @@ Admin
   Teams         groups of people
   Roles         jobs people hold
   Systems       where the work happens
+  Assets        our asset types, and the fields each one captures
   Integrations  the credentials for Halo, Ninja, Unifi
   Import        what gets read from them, and on what schedule
   Audit log     who looked at what
@@ -94,8 +95,18 @@ somebody takes, not one they inherit from a deploy.
 
 **With the import that is useless without them.** The asset type map is on
 the Assets import, the Halo team map is on the Agents import. Both used to
-be somewhere else: the type map was on the Assets screen, which is now just
-what Lindentech has, and the team map was on People.
+be somewhere else: the type map was on the Assets screen and the team map
+was on People.
+
+**And the Assets screen followed the map into Admin**, 24/11/2026. Once the
+map and the filter had moved, what was left in the top bar was the list of
+our asset types and the fields each one captures. That is configuration:
+set up once, administrator only, and not something anybody opens in the
+course of a normal day, which is the same three tests Import and
+Integrations pass. The top bar is for kinds of work, and "decide what
+VersionFour records about a firewall" is not one. Glyn found it by looking
+for it under Admin and not finding it, which is the shortest possible
+argument that it belonged there.
 
 Configuring the Halo credential and deciding that "Service Desk | Level 2"
 means "Service Desk" here are different jobs, done by different people, on

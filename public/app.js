@@ -1288,12 +1288,10 @@ async function loadAssets() {
   const empty = $('assets-empty');
   if (summary.counts.total === 0) {
     emptyState(empty, 'No assets imported yet',
-      'Nothing has been pulled from Halo. Preview the asset import below.');
+      'Nothing has been pulled from Halo, which is not the same as there being nothing to pull. The Import screen, under Assets, is where that starts.');
   } else {
     empty.hidden = true;
   }
-
-  if (state.user.role === 'admin') await loadTypeMap();
 }
 
 // --- asset types, and the fields each one captures ---------------------------
@@ -1959,7 +1957,9 @@ async function showImport(key) {
   // The configuration each import needs is filled by the screen that owns
   // it, so there is one of each rather than two that nearly agree.
   if (key === 'clients') loadImportFilter();
-  if (key === 'assets') { loadAssetFilter(); loadAssets(); }
+  // The type map reads the same counts the Assets screen does, so both are
+  // loaded here. The map is what this screen owns; the type list is not.
+  if (key === 'assets') { loadAssetFilter(); loadTypeMap(); }
   if (key === 'agents') loadAgentMap();
   if (key === 'contacts') loadContactFilter();
 }
@@ -7603,6 +7603,10 @@ const ADMIN_SECTIONS = [
   { key: 'teams', name: 'Teams' },
   { key: 'roles', name: 'Roles' },
   { key: 'systems', name: 'Systems' },
+  // Asset types are configuration, not client data: what VersionFour
+  // captures about a thing, and the fields it captures. It sat in the top
+  // bar while it still held the type map, and the map has moved to Import.
+  { key: 'assets', name: 'Assets', view: 'assets' },
   { key: 'integrations', name: 'Integrations', view: 'connectors' },
   { key: 'import', name: 'Import', view: 'import' },
   { key: 'audit', name: 'Audit log', view: 'audit' },
@@ -7616,6 +7620,10 @@ function adminHolder(section) {
 
 function adoptAdminSections() {
   if (state.admin.adopted) return;
+  // The type map and the asset filter are written inside the Assets markup
+  // and belong to Import. Moving them now rather than on the first visit
+  // to Import means they are never briefly on the wrong screen.
+  adoptImportConfig();
   const pane = $('admin-pane');
   for (const section of ADMIN_SECTIONS) {
     if (section.view) {
@@ -7655,6 +7663,7 @@ function showAdminSection(key) {
   if (key === 'teams') renderTeams();
   if (key === 'roles') renderRoles();
   if (key === 'systems') renderSystems();
+  if (key === 'assets') loadAssets();
   if (key === 'integrations') loadConnectors();
   if (key === 'import') loadSync();
   if (key === 'audit') loadAudit({ reset: true });
@@ -9796,7 +9805,7 @@ async function renderTypedAssets(pane, data, section) {
   if (!data.assets.length) {
     pane.append(cpEmpty(
       'Nothing has been imported for this client yet',
-      'No assets of any kind have been pulled in, so this says nothing about whether they have any. The Assets import under Admin is where that starts.',
+      'No assets of any kind have been pulled in, so this says nothing about whether they have any. Admin, Import, Assets is where that starts.',
     ));
     return;
   }
@@ -9845,7 +9854,7 @@ async function renderTypedAssets(pane, data, section) {
     warn.append(text('div',
       `${unmapped.length} of this client's assets have a Halo type nobody has mapped yet, so they are in Assets and cannot be in here.`));
     warn.append(text('div',
-      'The type map is on the Assets import under Admin. Until a type is mapped, this section can only be honest about what it does not know.',
+      'The type map is on Admin, Import, Assets. Until a type is mapped, this section can only be honest about what it does not know.',
       'muted'));
     note.append(warn);
     pane.append(note);
@@ -9945,7 +9954,7 @@ function drawAsset(pane, detail, cameFrom) {
   if (!asset.assetTypeId) {
     pane.append(cpEmpty(
       'Nothing to fill in yet',
-      `Nobody has mapped the Halo type "${asset.sourceTypeName ?? 'unknown'}" onto one of ours, so this asset has no fields. The type map is on the Assets import under Admin.`,
+      `Nobody has mapped the Halo type "${asset.sourceTypeName ?? 'unknown'}" onto one of ours, so this asset has no fields. The type map is on Admin, Import, Assets.`,
     ));
     return;
   }
