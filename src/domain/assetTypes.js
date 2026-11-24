@@ -224,7 +224,12 @@ export function mappingSummary(view) {
     assetsMapped: mapped.reduce((sum, row) => sum + row.assetCount, 0),
     assetsExcluded: excluded.reduce((sum, row) => sum + row.assetCount, 0),
     suggestionsWaiting: undecided.filter((row) => row.suggestedTypeKey).length,
+    // Nobody has asked Halo what its types are yet. An empty map and a
+    // finished one both have nothing left to decide, and rendering them
+    // the same put "all decided" above six noughts on a tenant that had
+    // never run an import. Nothing decided is not everything decided.
+    neverAsked: view.length === 0,
     // Nothing left to decide, which is different from everything mapped.
-    settled: undecided.length === 0,
+    settled: view.length > 0 && undecided.length === 0,
   };
 }

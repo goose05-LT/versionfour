@@ -1604,10 +1604,28 @@ async function loadTypeMap() {
   state.assetTypes = result.types;
 
   const chip = $('map-state');
+  // Three states, not two. Never asked and all decided both have nothing
+  // outstanding, and drawing them the same is how a tenant that has run
+  // nothing gets told it is finished.
   // Settled is not the same as mapped: some types were deliberately left out.
-  chip.textContent = result.summary.settled ? 'all decided' : `${result.summary.unmapped} to decide`;
-  chip.className = result.summary.settled ? 'chip ok' : 'chip warn';
+  if (result.summary.neverAsked) {
+    chip.textContent = 'nothing read yet';
+    chip.className = 'chip';
+  } else {
+    chip.textContent = result.summary.settled ? 'all decided' : `${result.summary.unmapped} to decide`;
+    chip.className = result.summary.settled ? 'chip ok' : 'chip warn';
+  }
 
+  // Six noughts say nothing a person can act on. The sentence does.
+  const mapEmpty = $('map-empty');
+  mapEmpty.hidden = !result.summary.neverAsked;
+  if (result.summary.neverAsked) {
+    emptyState(mapEmpty,
+      'Nobody has asked Halo what its asset types are',
+      'The map fills in the first time an asset import runs, and nothing can be decided before then. Preview the import below: it reads the types without writing anything.');
+  }
+
+  $('map-summary').hidden = result.summary.neverAsked;
   $('map-summary').replaceChildren(
     stat(result.summary.types, 'Halo types'),
     stat(result.summary.mapped, 'mapped', 'good'),

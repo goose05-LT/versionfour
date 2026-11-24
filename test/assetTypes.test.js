@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import test, { describe, it } from 'node:test';
 
 import {
   DELIBERATELY_UNSUGGESTED,
@@ -235,4 +235,20 @@ describe('mappingSummary', () => {
     // WINDOWS_SERVER has a suggestion waiting; MAC deliberately does not.
     assert.equal(summary.suggestionsWaiting, 1);
   });
+});
+
+test('an empty map says nobody has asked, not that everything is decided', () => {
+  // Reported by Glyn on 24/11/2026: a tenant that had never run an asset
+  // import showed "all decided" above six noughts. Both states have
+  // nothing outstanding, and only one of them means anything is done.
+  const empty = mappingSummary([]);
+  assert.equal(empty.neverAsked, true);
+  assert.equal(empty.settled, false);
+  assert.equal(empty.types, 0);
+
+  const finished = mappingSummary([
+    { sourceId: '1', sourceName: 'PC', assetCount: 4, mappedTypeKey: 'workstation', excluded: false },
+  ]);
+  assert.equal(finished.neverAsked, false);
+  assert.equal(finished.settled, true);
 });
