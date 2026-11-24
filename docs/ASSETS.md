@@ -170,3 +170,105 @@ And the join keys, which matter for phase 5 as much as the asset does:
 The list view carries all of the above. Whether a detail call adds anything
 worth having has not been checked yet, and should be before the import is
 built, the way it was for sites.
+
+---
+
+## Fields VersionFour owns, and mapping a vendor onto them
+
+Proposed 24/11/2026, from Glyn: *"build out the assets we want to capture
+in VersionFour, set the fields we care about, and then map those fields
+from the PSA or RMM."* Not built. This is the design, written down before
+any of it is, because it is the piece that decides whether this product
+works for a company that is not Lindentech.
+
+### The thing to get right
+
+**Nobody fills in a form they did not ask for.** Every documentation tool
+that has died did so with sixty empty fields per asset. So the test for
+this design is not what it can express, it is whether somebody adds a
+type and three fields without being walked through it.
+
+### Three tables, and only one of them is new work
+
+```
+asset_types          exists. Router, Domain, Backup Information
+asset_type_fields    NEW. Which fields a type has, in order
+asset_field_map      NEW. Where a field's value comes from, per vendor
+```
+
+Values do **not** get a table. They go in `assets.body`, the JSONB column
+that is already there, keyed by field key. A documentation platform grows
+fields forever, and that is exactly what the header-columns-plus-body rule
+was written for.
+
+### A field is deliberately small
+
+| | |
+|---|---|
+| `key` | `expiry_date`, generated from the label and then fixed |
+| `label` | What a person reads |
+| `type` | One of a short list, below |
+| `required` | Blocks a save when empty |
+| `help` | One line under the input, optional |
+| `position` | Order on screen |
+
+**Six field types and no more**, until something real cannot be expressed:
+text, long text, number, date, yes/no, and a pick list. No formulas, no
+conditionals, no nested groups. Every one of those is a small feature that
+makes the editor twice as hard to look at, and a documentation platform
+wants the editor to be boring.
+
+Each type also needs a **section**, because a Server with twenty fields in
+one column is unreadable: fields carry a section name, free text, and the
+form draws accordions in order. The accordion vocabulary already exists.
+
+### Mapping a vendor onto a field
+
+`asset_field_map (tenant_id, asset_type_field_id, source, source_path)`.
+
+One row per field per vendor. `source_path` is a path into the vendor's
+record, so `inventory_number` or `fields.customfield_42`. Mapping stays
+**per field and per type**, not one global table, because `expiry_date`
+means different things on a Domain and a UPS.
+
+Four rules, and they are the same rules the rest of the product already
+runs on:
+
+- **Hand written beats imported.** A field a person typed is not
+  overwritten by a sync. It raises a conflict, the way the client import
+  already does
+- **Every value says where it came from.** `body` holds the value;
+  a sibling `body._source` holds which vendor and when. A field nobody
+  can trace is a field nobody will trust
+- **A field with no mapping is not an error.** It is a field people type.
+  Most will be
+- **Absent is not empty.** A mapped field the vendor did not return reads
+  as not fetched, not as blank
+
+### Write-back is out, and should stay out
+
+Glyn's call, 24/11/2026, and the right one. VersionFour documents
+infrastructure; it does not change it. Writing a field back into Halo
+turns a read-only documentation tool into something that can be wrong in
+somebody else's system, and the house rule is that a write path is a
+separate decision, separately approved, never a convenience added while
+building a read.
+
+It would also need Halo to allow the create and map on their end, which is
+work outside this codebase.
+
+### The order to build it
+
+1. `asset_type_fields`, and the editor for it under Admin. A type with no
+   fields keeps working exactly as it does today
+2. The asset detail page, which does not exist yet: today assets are a
+   table with no way in. Fields have nowhere to be drawn until it does
+3. `asset_field_map`, and the mapping screen beside the type map that is
+   already on the Assets import
+4. The import filling mapped fields, with the conflict path
+5. Asset to process links, which is `'asset'` added to `subject_links`
+   and a block on the detail page from step 2
+
+**Steps 1 and 2 are worth doing on their own.** They give hand written
+asset documentation, which is most of what ITGlue was actually used for,
+and nothing in them depends on the mapping existing.
