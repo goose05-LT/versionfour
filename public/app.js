@@ -192,6 +192,88 @@ $('signout').addEventListener('click', async () => {
 // header.
 const VIEWS = ['overview', 'clients', 'client', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
 
+// --- where you are, in the address bar --------------------------------------
+//
+// Refreshing used to put you back on the overview wherever you were,
+// which on a screen you are working through is the whole screen lost.
+//
+// The hash records it. Four shapes, and that is all:
+//
+//   #/clients
+//   #/clients/<id>/security
+//   #/admin/integrations
+//   #/admin/integrations/huntress/mapping
+//
+// replaceState rather than pushState, deliberately. Back and forward
+// are not wired, and a history entry per click that the back button
+// then cannot honour is worse than no history at all. The address bar
+// says where you are; it does not claim to remember where you were.
+
+function setRoute(...parts) {
+  const path = parts.filter(Boolean).map(encodeURIComponent).join('/');
+  const next = path ? `#/${path}` : location.pathname;
+  if (location.hash === next) return;
+  try {
+    history.replaceState(null, '', next);
+  } catch {
+    // A browser that will not let us is a browser that still works.
+  }
+}
+
+function readRoute() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  if (!raw) return [];
+  return raw.split('/').filter(Boolean).map((part) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+}
+
+// Put the app back where the address bar says it was. Anything it
+// cannot make sense of falls through to the overview rather than
+// failing: a stale link should land somewhere, not nowhere.
+async function restoreRoute() {
+  const [first, second, third, fourth] = readRoute();
+
+  if (first === 'clients' && second) {
+    try {
+      await openClient(second, third ?? 'overview');
+    } catch {
+      // openClient reports its own failures and returns rather than
+      // throwing, so this is belt and braces.
+    }
+    // Did it actually open. A client that has been deleted, or an id
+    // somebody mistyped, must not leave the address bar claiming to be
+    // on a client page while the overview is showing: the whole point
+    // of the route is that it says where you are.
+    if (state.client.id === second) return;
+    showView('clients');
+    return;
+  }
+
+  if (first === 'admin') {
+    // Set before the section is shown, not after. loadConnectors reads
+    // these to decide whether to draw the catalogue or an integration,
+    // and it is already running by the time the call returns.
+    if (second === 'integrations' && third) {
+      state.integrations.open = third;
+      if (fourth) {
+        state.import.view = fourth === 'mapping' ? 'mapping' : 'import';
+        if (fourth !== 'mapping') state.import.key = fourth;
+      }
+    }
+    showView('admin', { load: false });
+    showAdminSection(second && ADMIN_SECTIONS.some((a) => a.key === second) ? second : state.admin.section);
+    return;
+  }
+
+  if (first && VIEWS.includes(first) && first !== 'client') {
+    showView(first);
+    return;
+  }
+
+  showView('overview');
+}
+
 // `load` is false when the caller is about to draw something specific on
 // that screen. The loader would otherwise finish after it and reset the
 // screen to its list, which is a race rather than a decision.
@@ -199,6 +281,9 @@ function showView(name, { load = true } = {}) {
   for (const view of VIEWS) {
     $(`view-${view}`).hidden = view !== name;
   }
+  // The client page and the admin shell write a longer route of their
+  // own once they know what they are showing.
+  if (name !== 'client' && name !== 'admin') setRoute(name);
   // Only the top bar. The client page and the admin section have side navs
   // of their own, and they mark their own current item.
   for (const button of document.querySelectorAll('header nav button')) {
@@ -2924,6 +3009,7 @@ function importsFor(provider) {
 
 function drawIntegrationCatalogue() {
   state.integrations.open = null;
+  setRoute('admin', 'integrations');
   $('integration-page').hidden = true;
   const host = $('connector-catalogue');
   host.hidden = false;
@@ -3065,6 +3151,7 @@ function currentIntegrationTab() {
 }
 
 async function showIntegrationTab(provider, key) {
+  setRoute('admin', 'integrations', provider, key.startsWith('import:') ? key.slice('import:'.length) : key);
   if (key === 'setup') {
     state.import.view = 'connector';
     state.import.key = provider;
@@ -3575,7 +3662,7 @@ async function start() {
   }
 
   renderAccount(payload);
-  showView('overview');
+  await restoreRoute();
 }
 
 // --- phase 5: standards, plans and onboarding -------------------------------
@@ -8122,6 +8209,7 @@ function drawAdminNav() {
 function showAdminSection(key) {
   adoptAdminSections();
   state.admin.section = key;
+  setRoute('admin', key);
   for (const section of ADMIN_SECTIONS) {
     adminHolder(section).hidden = section.key !== key;
   }
@@ -9324,6 +9412,7 @@ function renderSoon(pane, section) {
 
 async function showClientSection(key) {
   state.client.section = key;
+  setRoute('clients', state.client.data?.client?.id, key);
   drawClientNav();
   const pane = $('cp-pane');
   pane.replaceChildren();
