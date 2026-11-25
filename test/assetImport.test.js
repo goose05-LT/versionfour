@@ -268,3 +268,83 @@ test('an excluded vendor type comes in by default and can be turned off', () => 
   // And it leaves the mapping worklist alone, same as an inactive one.
   assert.equal(without.unmappedTypes.length, 1);
 });
+
+// --- mapped field values, added 24/11/2026 ----------------------------------
+//
+// key_field, key_field2 and key_field3 on the cheap list call are custom
+// field values. Which three they are is per Halo type, which is why the
+// plan takes a decorator rather than deciding here.
+
+describe('mapped field values', () => {
+  const clients = new Map([[87, { id: 'c1', name: 'Dial A Glass Group' }]]);
+  const types = new Map([['111', { id: 't1', name: 'Server' }]]);
+
+  // Stands in for assetService.fieldDecorator, which reads the mappings.
+  const decorate = (asset) => ({
+    ...asset,
+    importedFields: asset.keyFields?.[1]
+      ? { model: { value: asset.keyFields[1], raw: asset.keyFields[1], source: 'halo' } }
+      : {},
+  });
+
+
+  // The stored row, derived from the same fixture so this is a test about
+  // the mapped value and not about every other column agreeing.
+  function stored(overrides = {}, importedFields = {}) {
+    const a = normaliseHaloAsset(haloAsset(overrides));
+    return { ...a, clientId: 'c1', status: 'active', importedFields };
+  }
+
+  it('carries the three key field values off the list call', () => {
+    const asset = normaliseHaloAsset(haloAsset({
+      key_field: 'S2600WFT', key_field2: 'Windows Server 2019', key_field3: '',
+    }));
+    assert.equal(asset.keyFields[1], 'S2600WFT');
+    assert.equal(asset.keyFields[2], 'Windows Server 2019');
+    // Halo writes an empty string for not set, and absent is not empty.
+    assert.equal(asset.keyFields[3], null);
+  });
+
+  it('fills a mapped field on an asset coming in for the first time', () => {
+    const plan = planAssetImport(
+      [haloAsset({ key_field: 'S2600WFT', assettype_id: 111 })],
+      [], clients, new Map(), types, undefined, new Set(), decorate,
+    );
+    assert.equal(plan.create.length, 1);
+    assert.equal(plan.create[0].asset.importedFields.model.value, 'S2600WFT');
+  });
+
+  it('counts a changed value as a change, so the asset is not called unchanged', () => {
+    const existing = stored({ key_field: 'S2600WFT', assettype_id: 111 },
+      { model: { raw: 'Something else' } });
+    const plan = planAssetImport(
+      [haloAsset({ key_field: 'S2600WFT', assettype_id: 111 })],
+      [existing], clients, new Map(), types, undefined, new Set(), decorate,
+    );
+    assert.equal(plan.unchanged.length, 0);
+    assert.equal(plan.update.length, 1);
+    assert.ok(plan.update[0].changes.some((c) => c.field === 'field:model'));
+  });
+
+  it('leaves an asset alone when the mapped value has not moved', () => {
+    const existing = stored({ key_field: 'S2600WFT', assettype_id: 111 },
+      { model: { raw: 'S2600WFT' } });
+    const plan = planAssetImport(
+      [haloAsset({ key_field: 'S2600WFT', assettype_id: 111 })],
+      [existing], clients, new Map(), types, undefined, new Set(), decorate,
+    );
+    assert.equal(plan.unchanged.length, 1);
+  });
+
+  it('plans exactly as before when nothing is mapped', () => {
+    const withDecorator = planAssetImport(
+      [haloAsset({ assettype_id: 111 })], [], clients, new Map(), types,
+      undefined, new Set(), (a) => ({ ...a, importedFields: {} }),
+    );
+    const without = planAssetImport(
+      [haloAsset({ assettype_id: 111 })], [], clients, new Map(), types,
+    );
+    assert.equal(withDecorator.create.length, without.create.length);
+    assert.deepEqual(withDecorator.counts, without.counts);
+  });
+});

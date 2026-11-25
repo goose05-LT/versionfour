@@ -5,11 +5,16 @@
 import { getHaloConnector } from '../connectors/index.js';
 import * as assetStore from '../stores/assetStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
+import * as assetFieldStore from '../stores/assetFieldStore.js';
+import * as assetFieldSourceStore from '../stores/assetFieldSourceStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
 import { planAssetImport, normaliseAssetFilter, DEFAULT_ASSET_FILTER } from '../domain/assetImport.js';
 import { buildMappingView, mappingSummary, suggestFor } from '../domain/assetTypes.js';
+import {
+  describeSourceField, fieldFromSource, importedFieldsFor, refusalFor,
+} from '../domain/assetFieldSources.js';
 import { Actions } from '../audit/auditService.js';
 
 const SAMPLE = 100;
@@ -217,8 +222,10 @@ export async function buildPlan(tenantId, { onProgress = null } = {}) {
   const excludedTypeIds = await assetTypeStore.excludedSourceIds(tenantId, { source: SOURCE });
   const existing = await assetStore.listForImport(tenantId);
   const { filter } = await getFilter(tenantId);
+  const decorate = await fieldDecorator(tenantId);
   const plan = planAssetImport(
     assets, existing, clientsByHaloId, sitesByHaloId, typeMap, filter, excludedTypeIds,
+    decorate,
   );
 
   return { plan, fetched: { assets: assets.length, failed }, clientsSwept: live.length };
@@ -365,5 +372,231 @@ export async function apply(req, tenantId) {
         withoutType: built.plan.counts.assetsWithoutType,
       },
     },
+  };
+}
+
+// --- vendor field mapping ---------------------------------------------------
+//
+// Reading the vendor's catalogue is cheap: one small call per asset type,
+// and no assets touched. Reading a VALUE is not: GET /Asset returns none of
+// them, so every field but the three key fields is a request per asset.
+// Step one maps the free three. See docs/ASSETS.md.
+
+// Which vendor fields can fill fields on one of our types.
+//
+// Our type may be fed by several Halo types, so the catalogue is the union
+// of their fields. A field id means the same field across every Halo type,
+// which is what makes the union safe.
+export async function fieldSourceView(tenantId, assetTypeId) {
+  const [fields, mappings, mapRows] = await Promise.all([
+    assetFieldStore.listForType(tenantId, assetTypeId),
+    assetFieldSourceStore.listSources(tenantId, { source: SOURCE, assetTypeId }),
+    assetTypeStore.listMappings(tenantId, { source: SOURCE }),
+  ]);
+
+  const feeding = mapRows.filter((row) => row.assetTypeId === assetTypeId);
+  const sourceTypeIds = feeding.map((row) => row.sourceId);
+
+  const catalogue = sourceTypeIds.length === 0
+    ? []
+    : await assetFieldSourceStore.listCatalogue(tenantId, { source: SOURCE, sourceTypeIds });
+
+  const mappedBySourceId = new Map(mappings.map((m) => [m.sourceFieldId, m.fieldKey]));
+
+  // One row per field id across every Halo type feeding this one. The
+  // lowest sequence wins, so the order reads like the Halo form.
+  const byFieldId = new Map();
+  for (const row of catalogue) {
+    const seen = byFieldId.get(row.sourceFieldId);
+    if (seen) {
+      seen.onTypes.add(row.sourceTypeId);
+      seen.keyFieldSlot = seen.keyFieldSlot ?? row.keyFieldSlot;
+      if (row.sequence < seen.sequence) seen.sequence = row.sequence;
+      continue;
+    }
+    byFieldId.set(row.sourceFieldId, { ...row, onTypes: new Set([row.sourceTypeId]) });
+  }
+
+  const available = [...byFieldId.values()]
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((row) => ({
+      ...describeSourceField(row, {
+        mappedToFieldKey: mappedBySourceId.get(row.sourceFieldId) ?? null,
+      }),
+      onTypeCount: row.onTypes.size,
+    }));
+
+  const mappedByFieldId = new Map(mappings.map((m) => [m.assetTypeFieldId, m]));
+
+  return {
+    // Never read means nobody has pressed the button. Nothing read means
+    // Halo has no fields on these types. Opposite facts.
+    neverRead: catalogue.length === 0,
+    sourceTypes: feeding.map((row) => ({ sourceId: row.sourceId, sourceName: row.sourceName })),
+    available,
+    refused: available.filter((row) => !row.mappable).length,
+    free: available.filter((row) => row.free).length,
+    fields: fields.map((field) => {
+      const mapped = mappedByFieldId.get(field.id) ?? null;
+      return {
+        id: field.id,
+        key: field.key,
+        label: field.label,
+        fieldType: field.fieldType,
+        source: mapped
+          ? { sourceFieldId: mapped.sourceFieldId, sourceLabel: mapped.sourceLabel }
+          : null,
+      };
+    }),
+  };
+}
+
+// Reads the vendor's field catalogue for every Halo type that is mapped
+// onto one of ours. Mapped only: there is no point asking Halo about the
+// fields of a type nobody has decided to bring in.
+export async function readFieldCatalogue(req, tenantId) {
+  const connector = await getHaloConnector(tenantId);
+  const mapRows = await assetTypeStore.listMappings(tenantId, { source: SOURCE });
+  const sourceTypeIds = [...new Set(
+    mapRows.filter((row) => row.assetTypeId !== null).map((row) => row.sourceId),
+  )];
+
+  if (sourceTypeIds.length === 0) {
+    return { types: 0, fields: 0, failed: [], recorded: 0, gone: 0 };
+  }
+
+  const { fields, failed } = await connector.readFieldCatalogue(sourceTypeIds);
+  const result = await assetFieldSourceStore.recordCatalogue(
+    tenantId, SOURCE, fields, { sourceTypeIds },
+  );
+
+  await req.audit({
+    tenantId,
+    action: Actions.ASSET_FIELD_CATALOGUE_READ,
+    outcome: failed.length > 0 ? 'partial' : 'ok',
+    objectType: 'asset_field_catalogue',
+    // Counts, never the catalogue itself.
+    detail: { types: sourceTypeIds.length, fields: fields.length, failed: failed.length },
+  });
+
+  return { types: sourceTypeIds.length, fields: fields.length, failed, ...result };
+}
+
+async function catalogueRow(tenantId, sourceFieldId) {
+  const rows = await assetFieldSourceStore.listCatalogue(tenantId, { source: SOURCE });
+  return rows.find((row) => row.sourceFieldId === String(sourceFieldId)) ?? null;
+}
+
+function badRequest(message) {
+  const err = new Error(message);
+  err.status = 400;
+  return err;
+}
+
+// Mapping one of our fields onto a vendor field.
+export async function mapField(req, tenantId, { assetTypeFieldId, sourceFieldId }) {
+  const row = await catalogueRow(tenantId, sourceFieldId);
+  if (!row) throw badRequest('That is not a field Halo has told us about');
+
+  // Refused on the server. A password field rejected by a dropdown that
+  // does not list it is not refused, it is hidden.
+  const refused = refusalFor(row.typeCode);
+  if (refused) throw badRequest(refused);
+
+  const saved = await assetFieldSourceStore.setSource(tenantId, {
+    assetTypeFieldId,
+    source: SOURCE,
+    sourceFieldId: row.sourceFieldId,
+    sourceLabel: row.label,
+    userId: req.user?.id ?? null,
+  });
+
+  await req.audit({
+    tenantId,
+    action: Actions.ASSET_FIELD_MAPPED,
+    outcome: 'ok',
+    objectType: 'asset_type_field',
+    objectId: assetTypeFieldId,
+    detail: {
+      sourceFieldId: row.sourceFieldId,
+      sourceLabel: row.label,
+      free: row.keyFieldSlot !== null,
+    },
+  });
+  return saved;
+}
+
+export async function unmapField(req, tenantId, assetTypeFieldId) {
+  const cleared = await assetFieldSourceStore.clearSource(tenantId, {
+    assetTypeFieldId, source: SOURCE,
+  });
+  await req.audit({
+    tenantId,
+    action: Actions.ASSET_FIELD_UNMAPPED,
+    outcome: 'ok',
+    objectType: 'asset_type_field',
+    objectId: assetTypeFieldId,
+    detail: { sourceFieldId: cleared.sourceFieldId, sourceLabel: cleared.sourceLabel },
+  });
+  return cleared;
+}
+
+// Adding a field and its mapping in one step, because nobody wants to type
+// "Serial Number" twice to say the same thing.
+export async function addFieldFromSource(req, tenantId, assetTypeId, sourceFieldId) {
+  const row = await catalogueRow(tenantId, sourceFieldId);
+  if (!row) throw badRequest('That is not a field Halo has told us about');
+
+  const existing = await assetFieldStore.listForType(tenantId, assetTypeId);
+  const made = fieldFromSource(row, { taken: existing.map((f) => f.key) });
+  if (!made.ok) throw badRequest(made.error);
+
+  const field = await assetFieldStore.create(tenantId, assetTypeId, {
+    ...made.field,
+    section: null,
+    help: null,
+    required: false,
+    position: existing.length,
+  });
+  await mapField(req, tenantId, { assetTypeFieldId: field.id, sourceFieldId: row.sourceFieldId });
+  return field;
+}
+
+// The function the import uses to fill mapped fields. Built once per run
+// rather than once per asset: 7,939 assets is not the place to be asking
+// the database what a mapping is.
+export async function fieldDecorator(tenantId) {
+  const [sources, slotsByType] = await Promise.all([
+    assetFieldSourceStore.listSources(tenantId, { source: SOURCE }),
+    assetFieldSourceStore.keyFieldSlots(tenantId, { source: SOURCE }),
+  ]);
+  if (sources.length === 0) return (asset) => asset;
+
+  const byAssetType = new Map();
+  for (const row of sources) {
+    const list = byAssetType.get(row.assetTypeId) ?? [];
+    list.push({
+      source: row.source,
+      sourceFieldId: row.sourceFieldId,
+      sourceLabel: row.sourceLabel,
+      field: {
+        key: row.fieldKey,
+        label: row.fieldLabel,
+        fieldType: row.fieldType,
+        options: row.options ?? [],
+      },
+    });
+    byAssetType.set(row.assetTypeId, list);
+  }
+
+  return (asset) => {
+    const forType = byAssetType.get(asset.assetTypeId);
+    // An asset whose type nobody has mapped has no fields to fill. Not an
+    // error, and the commonest case on the first run.
+    if (!forType) return { ...asset, importedFields: {} };
+    return {
+      ...asset,
+      importedFields: importedFieldsFor(asset, { slotsByType, sources: forType }),
+    };
   };
 }

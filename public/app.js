@@ -1369,13 +1369,22 @@ async function openTypeFields(type) {
 
 async function drawTypeFields(body, type) {
   let result;
+  let sources = null;
   try {
-    result = await api(`/api/assets/types/${type.id}/fields`);
+    // Two calls, because the second is an administrator's view of where
+    // values come from and the first is the field list itself.
+    [result, sources] = await Promise.all([
+      api(`/api/assets/types/${type.id}/fields`),
+      api(`/api/assets/types/${type.id}/sources`).catch(() => null),
+    ]);
   } catch (err) {
     body.replaceChildren(text('p', err.message, 'muted'));
     return;
   }
   const fields = result.fields ?? [];
+  const sourceByFieldId = new Map(
+    (sources?.fields ?? []).filter((f) => f.source).map((f) => [f.id, f.source]),
+  );
   body.replaceChildren();
 
   body.append(text('p',
@@ -1393,7 +1402,7 @@ async function drawTypeFields(body, type) {
     const table = document.createElement('table');
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
-    for (const h of ['Field', 'Type', 'Section', 'Required', '']) hr.append(text('th', h));
+    for (const h of ['Field', 'Type', 'From', 'Section', 'Required', '']) hr.append(text('th', h));
     thead.append(hr);
     const tbody = document.createElement('tbody');
 
@@ -1415,6 +1424,18 @@ async function drawTypeFields(body, type) {
       }
       tr.append(typeCell);
 
+      // Where the value comes from, named on screen. A field nobody can
+      // trace is a field nobody will trust.
+      const from = document.createElement('td');
+      const mapped = sourceByFieldId.get(field.id) ?? null;
+      if (mapped) {
+        from.append(text('div', `Halo: ${mapped.sourceLabel}`));
+        from.append(text('div', 'imported', 'chip ok'));
+      } else {
+        from.append(text('span', 'typed', 'muted'));
+      }
+      tr.append(from);
+
       tr.append(text('td', field.section ?? 'none', field.section ? '' : 'muted'));
       tr.append(text('td', field.required ? 'yes' : 'no', field.required ? '' : 'muted'));
 
@@ -1426,6 +1447,11 @@ async function drawTypeFields(body, type) {
       if (index < fields.length - 1) {
         actions.append(cpButton('Down', () => moveTypeField(type, fields, index, 1, body)));
       }
+      if (sources) {
+        actions.append(mapped
+          ? cpButton('Unmap', () => unmapTypeField(type, field, body))
+          : cpButton('Map', () => sourcePicker(type, body, sources, field)));
+      }
       actions.append(cpButton('Remove', () => removeTypeField(type, field, body)));
       tr.append(actions);
       tbody.append(tr);
@@ -1435,10 +1461,180 @@ async function drawTypeFields(body, type) {
     body.append(card);
   }
 
+  if (sources) body.append(sourceNote(type, body, sources));
+
   const bar = document.createElement('div');
   bar.className = 'toolbar';
   bar.append(cpButton('Add a field', () => editTypeField(type, null, body), 'primary'));
+  if (sources && sources.available.length > 0) {
+    bar.append(cpButton('Add from Halo', () => sourcePicker(type, body, sources, null)));
+  }
   body.append(bar);
+}
+
+// Three states, not two. No Halo type mapped onto this one, a map but
+// nobody has read the fields yet, and a catalogue that is there.
+function sourceNote(type, body, sources) {
+  const note = document.createElement('div');
+  note.className = 'notice';
+
+  if (sources.sourceTypes.length === 0) {
+    note.append(text('div',
+      `No Halo type is mapped onto ${type.name}, so there is nothing to pull a value from yet.`));
+    note.append(text('div',
+      'The type map is on Admin, Import, Assets. Until one is mapped, every field here is typed by a person, which is a perfectly good answer.',
+      'muted'));
+    return note;
+  }
+
+  const from = sources.sourceTypes.map((t) => t.sourceName).join(', ');
+  if (sources.neverRead) {
+    note.append(text('div', `Nobody has asked Halo what fields ${from} has.`));
+    note.append(text('div',
+      'Reading them is one small call per type and touches no assets. Nothing is imported by reading the list.',
+      'muted'));
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(cpButton('Read the fields from Halo', () => readFieldCatalogue(type, body), 'primary'));
+    note.append(bar);
+    return note;
+  }
+
+  note.append(text('div',
+    `${sources.available.length} Halo fields on ${from}.`));
+  // Free is per Halo type: a field is free on the types where Halo has it
+  // as a key field, and a request per asset everywhere else. Saying "free"
+  // flatly would be a promise this cannot keep for every asset.
+  note.append(text('div',
+    `${sources.free} are a key field on at least one of those types, so their value arrives on every import for nothing. The rest would be one request per asset, which is why they are not read yet.`,
+    'muted'));
+  if (sources.refused > 0) {
+    note.append(text('div',
+      `${sources.refused} refused, because Halo stores them as passwords.`,
+      'muted'));
+  }
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton('Read them again', () => readFieldCatalogue(type, body)));
+  note.append(bar);
+  return note;
+}
+
+async function readFieldCatalogue(type, body) {
+  toast('Asking Halo...', '');
+  try {
+    const result = await api('/api/assets/sources/read', { method: 'POST' });
+    if (result.types === 0) {
+      toast('No Halo type is mapped onto one of ours yet', 'bad');
+      return;
+    }
+    const failed = (result.failed ?? []).length;
+    toast(failed > 0
+      ? `${result.fields} fields from ${result.types - failed} types, ${failed} would not load`
+      : `${result.fields} fields from ${result.types} types`, failed > 0 ? 'warn' : 'ok');
+    drawTypeFields(body, type);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+async function unmapTypeField(type, field, body) {
+  // Nothing imported is destroyed. Saying so is the difference between
+  // somebody changing their mind and somebody not daring to.
+  const ok = window.confirm(
+    `Stop filling "${field.label}" from Halo?
+
+`
+    + 'Values already imported stay where they are, still labelled with where they came from. '
+    + 'They simply stop being refreshed.',
+  );
+  if (!ok) return;
+  try {
+    await api(`/api/assets/fields/${field.id}/source`, { method: 'DELETE' });
+    toast('Unmapped', 'ok');
+    drawTypeFields(body, type);
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
+// The Halo fields on offer. forField maps onto one of ours that already
+// exists; without it, picking one creates the field and maps it in a
+// single step, because nobody wants to type "Serial Number" twice.
+function sourcePicker(type, listBody, sources, forField) {
+  const wrap = document.createElement('div');
+  wrap.className = 'stack';
+
+  wrap.append(text('p', forField
+    ? `Which Halo field fills "${forField.label}"?`
+    : `Pick a Halo field and it becomes a field on ${type.name}, mapped.`, 'muted'));
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Halo field', 'Holds', 'Cost', 'Here', '']) hr.append(text('th', h));
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+
+  for (const row of sources.available) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('td');
+    name.append(text('div', row.label, row.mappable ? '' : 'muted'));
+    // Refused rather than hidden. A field somebody cannot see is one they
+    // assume is missing and ask for twice.
+    if (!row.mappable) name.append(text('div', row.refusedBecause, 'muted'));
+    tr.append(name);
+
+    tr.append(text('td', row.means, 'muted'));
+    tr.append(row.free
+      ? text('td', 'free', 'chip ok')
+      : text('td', 'a call per asset', 'muted'));
+
+    const here = document.createElement('td');
+    if (row.mappedToFieldKey) here.append(text('span', row.mappedToFieldKey, 'mono muted'));
+    else here.append(text('span', 'not used', 'muted'));
+    tr.append(here);
+
+    const action = document.createElement('td');
+    if (row.mappable && !row.mappedToFieldKey) {
+      action.append(cpButton(forField ? 'Use this' : 'Add as a field', async () => {
+        try {
+          if (forField) {
+            await api(`/api/assets/fields/${forField.id}/source`, {
+              method: 'PUT', body: { sourceFieldId: row.sourceFieldId },
+            });
+          } else {
+            await api(`/api/assets/types/${type.id}/fields/from-source`, {
+              method: 'POST', body: { sourceFieldId: row.sourceFieldId },
+            });
+          }
+          toast('Mapped', 'ok');
+          openTypeFields(type);
+          loadAssets();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      }, 'primary'));
+    }
+    tr.append(action);
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  card.append(table);
+  wrap.append(card);
+
+  wrap.append(text('p',
+    'Mapping does not pull anything on its own. The values arrive on the next asset import, and nothing already typed by a person is overwritten by one.',
+    'muted'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton('Back', () => openTypeFields(type)));
+  wrap.append(bar);
+
+  openModal(`Halo fields for ${type.name}`, wrap, { wide: true });
 }
 
 async function moveTypeField(type, fields, index, by, body) {
@@ -10138,7 +10334,11 @@ function linkAssetDialog(asset, relations) {
 
 function drawAssetFields(pane, detail, cameFrom) {
   const { asset, groups, completeness: done } = detail;
+  // What a person typed. The box holds this and only this, so pressing
+  // Save can never turn a value Halo gave us into one somebody claims to
+  // have typed.
   const values = asset.fields ?? {};
+  const resolved = detail.values ?? {};
 
   const card = cpCard(null);
   const h = document.createElement('h2');
@@ -10198,6 +10398,28 @@ function drawAssetFields(pane, detail, cameFrom) {
       inputs.set(field.key, { field, input });
       wrap.append(input);
       if (field.help) wrap.append(text('span', field.help, 'muted hint'));
+
+      // Where the value came from, said on screen. The system of record
+      // is named so that when it is wrong, somebody knows which system to
+      // go and fix.
+      const from = resolved[field.key] ?? null;
+      if (from?.imported) {
+        const line = document.createElement('span');
+        line.className = 'muted hint';
+        if (from.origin === 'imported') {
+          line.append(text('span', `${from.imported.value ?? from.imported.raw}`, 'mono'));
+          line.append(text('span', ` from Halo, ${from.imported.sourceLabel}. Type here to override it.`));
+        } else {
+          line.append(text('span', `Halo says ${from.imported.value ?? from.imported.raw}`, 'mono'));
+          line.append(text('span', from.conflict
+            ? '. Yours is the one shown, and the two disagree.'
+            : '.'));
+        }
+        if (from.imported.problem) {
+          line.append(text('span', ` Halo sent "${from.imported.raw}", which is not ${field.fieldType === 'date' ? 'a date' : 'usable here'}.`));
+        }
+        wrap.append(line);
+      }
       card.append(wrap);
     }
   }

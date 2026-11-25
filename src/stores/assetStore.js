@@ -9,7 +9,7 @@ const COLUMNS = `
   status, archived_at, archived_by, halo_inactive, criticality,
   business_owner, technical_owner, username,
   ninja_id, automate_id, auvik_id, datto_id, itglue_url,
-  body, fields, last_synced_at, version, created_at, updated_at, deleted_at
+  body, fields, imported_fields, last_synced_at, version, created_at, updated_at, deleted_at
 `;
 
 const IMPORT_COLUMNS = `
@@ -17,7 +17,7 @@ const IMPORT_COLUMNS = `
   name, inventory_number, source_type_id, source_type_name, asset_type_id,
   status, halo_inactive, criticality,
   business_owner, technical_owner, username,
-  ninja_id, automate_id, auvik_id, datto_id, itglue_url, version
+  ninja_id, automate_id, auvik_id, datto_id, itglue_url, imported_fields, version
 `;
 
 export async function listForImport(tenantId) {
@@ -140,6 +140,9 @@ function valuesFor(a) {
     a.businessOwner, a.technicalOwner, a.username,
     a.ninjaId, a.automateId, a.auvikId, a.dattoId, a.itglueUrl,
     JSON.stringify(a.body ?? {}),
+    // Written by the import and only by the import. assets.fields is the
+    // other way round, and no statement in this file names both.
+    JSON.stringify(a.importedFields ?? {}),
   ];
 }
 
@@ -154,10 +157,10 @@ export async function applyImportPlan(tenantId, plan) {
            (tenant_id, halo_id, client_id, site_id, halo_client_id, halo_site_id,
             name, inventory_number, source_type_id, source_type_name, asset_type_id,
             halo_inactive, criticality, business_owner, technical_owner, username,
-            ninja_id, automate_id, auvik_id, datto_id, itglue_url, body,
+            ninja_id, automate_id, auvik_id, datto_id, itglue_url, body, imported_fields,
             status, source, last_synced_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                 $16, $17, $18, $19, $20, $21, $22, $23, 'halo', $24)
+                 $16, $17, $18, $19, $20, $21, $22, $23, $24, 'halo', $25)
          ON CONFLICT DO NOTHING`,
         [tenantId, row.asset.haloId, ...valuesFor(row.asset), row.status, syncedAt],
       );
@@ -173,8 +176,8 @@ export async function applyImportPlan(tenantId, plan) {
                 halo_inactive = $12, criticality = $13,
                 business_owner = $14, technical_owner = $15, username = $16,
                 ninja_id = $17, automate_id = $18, auvik_id = $19, datto_id = $20,
-                itglue_url = $21, body = $22,
-                status = $23, last_synced_at = $24,
+                itglue_url = $21, body = $22, imported_fields = $23,
+                status = $24, last_synced_at = $25,
                 version = version + 1, updated_at = now()
           WHERE tenant_id = $1 AND halo_id = $2 AND deleted_at IS NULL
             AND status <> 'archived'`,

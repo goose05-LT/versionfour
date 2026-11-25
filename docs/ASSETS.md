@@ -523,3 +523,69 @@ vanished.
 
 Step 1 is worth having on its own: three real values on every server, a
 map that says where they came from, and no new load on Halo.
+
+---
+
+## Built 25/11/2026: step 1, the mapping and the free values
+
+Two tables and a column, in `031_asset_field_sources.sql`.
+
+```
+source_type_fields   the vendor's own fields, per vendor asset type
+asset_field_sources  which of ours each one fills
+assets.imported_fields  the values, beside assets.fields and never mixed
+```
+
+### What it does
+
+**Admin, Assets, Fields on a type** now says where each field's value
+comes from, and offers the Halo fields on every Halo type mapped onto it.
+Reading that catalogue is a button: four Halo types feed Server, and the
+read is four small calls and no assets.
+
+Picking a Halo field either maps it onto a field that already exists or
+creates the field and maps it in one step, with the type Halo declares.
+Nobody should have to type "Serial Number" twice to say the same thing.
+
+### What it is worth, measured
+
+Mapping Halo's **Model** onto a field on Server, then previewing:
+
+```
+204 assets would change, every one of them gaining a Model
+  0 extra requests to Halo
+```
+
+The value rides in on `key_field`, which the import was already fetching
+and throwing into `body` as an opaque string. 164 of them had one.
+
+### Four things that were decided rather than assumed
+
+**A password field is refused on the server.** `Remote Access Password`
+is in the list, greyed, with the reason. Both routes that could map it
+check the type code and return 400, because a field rejected by a
+dropdown that does not list it is not refused, it is hidden. There is a
+test that says so by name.
+
+**Nothing in the form can turn an imported value into a typed one.** The
+input box holds what a person typed and only that. An imported value is a
+line underneath it saying where it came from. So pressing Save on an
+untouched form writes nothing, rather than quietly claiming Halo's answer
+as somebody's.
+
+**A changed imported value is a change.** Without that, an asset whose
+own columns match would land in `unchanged`, and the first import after
+somebody maps a field would write nothing at all. The preview names them:
+`field:model, before null, after PowerEdge R440`.
+
+**Completeness counts imported values.** A field Halo answered is
+answered, and reporting a documented asset as empty would be the same
+kind of lie as the other way round.
+
+### What is not built
+
+Step 2, the per-asset fetch, and step 3, the conflict path. The model
+carries both: `resolveFieldValue` already returns a conflict when the two
+disagree, and the screen already says "yours is the one shown". What is
+missing is anything that produces a disagreement, because the only values
+flowing today are the three free ones.

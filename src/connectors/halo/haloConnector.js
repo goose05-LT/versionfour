@@ -4,6 +4,7 @@
 // and there is no write path into Halo here by design.
 
 import { createHaloClient, HaloError } from './haloClient.js';
+import { catalogueFromHaloType } from '../../domain/assetFieldSources.js';
 
 // GET /Client returns record_count equal to the PAGE SIZE unless paginate is
 // on, which is a trap worth stating in code as well as in the docs.
@@ -188,6 +189,44 @@ export function createHaloConnector(config) {
         name: typeof row?.name === 'string' ? row.name.trim() : '',
       }))
       .filter((row) => row.id !== null && row.name !== '');
+  }
+
+  // The fields on one Halo asset type. This is the catalogue the mapping
+  // screen offers, and it is cheap: one small call per type, no assets.
+  //
+  // GET /Asset does not return field values at all, so a value is a
+  // request per asset. The exception is key_field, key_field2 and
+  // key_field3, which arrive on the list call for nothing, and this is
+  // what says which three fields those are.
+  async function getAssetTypeFields(sourceTypeId) {
+    const detail = await client.get(`/AssetType/${sourceTypeId}`, { includedetails: true });
+    return catalogueFromHaloType(detail);
+  }
+
+  // Best effort per type: one type whose fields will not load must not
+  // take the whole read down, but it is reported rather than passed over.
+  async function readFieldCatalogue(sourceTypeIds, { onProgress = null, concurrency = 4 } = {}) {
+    const fields = [];
+    const failed = [];
+    const queue = [...(sourceTypeIds ?? [])];
+    const total = queue.length;
+    let done = 0;
+
+    async function worker() {
+      while (queue.length > 0) {
+        const id = queue.shift();
+        try {
+          fields.push(...await getAssetTypeFields(id));
+        } catch (err) {
+          failed.push({ sourceTypeId: String(id), reason: err.message });
+        }
+        done += 1;
+        if (onProgress) onProgress({ done, total });
+      }
+    }
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, total) }, worker));
+    return { fields, failed };
   }
 
   async function listTopLevels() {
@@ -381,6 +420,8 @@ export function createHaloConnector(config) {
     listAssets,
     listAssetsForClient,
     listAssetTypes,
+    getAssetTypeFields,
+    readFieldCatalogue,
     listTopLevels,
     listLookup,
     listFilterOptions,

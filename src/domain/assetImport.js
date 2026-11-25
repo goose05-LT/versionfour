@@ -4,6 +4,8 @@
 // There is no separate asset filter. An asset is imported when its client
 // is, for the same reason sites are: one filter, one place to change it.
 
+import { importedFieldChanges } from './assetFieldSources.js';
+
 function cleanName(value) {
   if (typeof value !== 'string') return '';
   return value.replace(/\s+/g, ' ').trim();
@@ -51,6 +53,17 @@ export function normaliseHaloAsset(raw) {
       ? null
       : String(raw.assettype_id),
     sourceTypeName: cleanName(raw.assettype_name) || null,
+
+    // The three custom field values that arrive free on the list call.
+    // Which field each slot holds is per Halo type and is read from the
+    // asset type, not guessed here: on WINDOWS_SERVER they are Model, OS
+    // Version and Purchase Cost. GET /Asset returns no other field value
+    // at all, which is why these three are worth singling out.
+    keyFields: {
+      1: textOrNull(raw.key_field),
+      2: textOrNull(raw.key_field2),
+      3: textOrNull(raw.key_field3),
+    },
 
     haloInactive: raw.inactive === true,
     criticality: intOrNull(raw.criticality),
@@ -106,6 +119,10 @@ export function changesBetween(existing, incoming) {
   if (existing && existing.status !== 'archived' && existing.status !== nextStatus) {
     changes.push({ field: 'status', before: existing.status, after: nextStatus });
   }
+  // A mapped field whose value moved is a change. Without this an asset
+  // whose own columns are identical lands in unchanged, and the first run
+  // after somebody maps a field would quietly write nothing.
+  changes.push(...importedFieldChanges(existing?.importedFields, incoming?.importedFields));
   return changes;
 }
 
@@ -147,6 +164,11 @@ export function planAssetImport(
   typeBySourceId = new Map(),
   filter = DEFAULT_ASSET_FILTER,
   excludedTypeIds = new Set(),
+  // Fills in the values of mapped fields, once the asset has a client, a
+  // site and a VersionFour type, because the mappings hang off that type.
+  // A function rather than more tables passed in: this file stays about
+  // what comes in and what changed, not about field mapping.
+  decorate = (asset) => asset,
 ) {
   const rules = normaliseAssetFilter(filter);
   const byHaloId = new Map(
@@ -219,7 +241,7 @@ export function planAssetImport(
 
     seen.add(asset.haloId);
     const site = asset.haloSiteId === null ? null : sitesByHaloId.get(asset.haloSiteId) ?? null;
-    const placed = {
+    const placed = decorate({
       ...asset,
       clientId: client.id,
       clientName: client.name,
@@ -227,7 +249,7 @@ export function planAssetImport(
       siteName: site?.name ?? null,
       assetTypeId: mappedType?.id ?? null,
       assetTypeName: mappedType?.name ?? null,
-    };
+    });
 
     const current = byHaloId.get(asset.haloId);
     if (!current) {
@@ -238,7 +260,7 @@ export function planAssetImport(
       blocked.push({ asset: placed, current, reason: 'archived here, still in Halo' });
       continue;
     }
-    const changes = changesBetween(current, asset);
+    const changes = changesBetween(current, placed);
     if (changes.length === 0) {
       unchanged.push({ asset: placed, current });
       continue;

@@ -53,6 +53,12 @@ export const Actions = {
   ASSET_READ: 'asset.read',
   ASSET_FIELDS_SAVED: 'asset.fields.saved',
   ASSET_FIELD_CHANGED: 'asset.field.changed',
+  // Where a field's value comes from. Reading the vendor's catalogue is a
+  // read of the vendor, not of a client, and it is recorded separately
+  // from the decision somebody then takes with it.
+  ASSET_FIELD_CATALOGUE_READ: 'asset.field.catalogue.read',
+  ASSET_FIELD_MAPPED: 'asset.field.mapped',
+  ASSET_FIELD_UNMAPPED: 'asset.field.unmapped',
   ASSET_LINKED: 'asset.linked',
   ASSET_UNLINKED: 'asset.unlinked',
   PROCESS_READ: 'process.read',

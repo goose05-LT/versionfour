@@ -14,6 +14,7 @@ import {
   FIELD_TYPES, validateField, validateValues, groupBySection, completeness, uniqueKey,
 } from '../domain/assetFields.js';
 import { RELATIONS, validateRelationship, describeFor } from '../domain/assetLinks.js';
+import { resolveFieldValue } from '../domain/assetFieldSources.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -345,11 +346,30 @@ router.get('/:id', async (req, res, next) => {
 
     const links = await assetLinkStore.listForAsset(req.user.tenantId, asset.id);
 
+    // Which value a person sees and where it came from, decided here
+    // rather than in the browser. Hand written beats imported, and a
+    // disagreement is shown rather than resolved by whoever wrote last.
+    const values = Object.fromEntries(fields.map((field) => [
+      field.key,
+      resolveFieldValue(field, {
+        typed: asset.fields ?? {},
+        imported: asset.importedFields ?? {},
+      }),
+    ]));
+    // A field Halo answered is answered. Counting only what somebody
+    // typed would report a documented asset as empty.
+    const answered = Object.fromEntries(
+      Object.entries(values)
+        .filter(([, v]) => v.value !== null && v.value !== undefined)
+        .map(([key, v]) => [key, v.value]),
+    );
+
     return res.json({
       asset: { ...asset, haloUrl: assetUrl(halo?.config?.url ?? null, asset.haloId) },
       fields,
       groups: groupBySection(fields),
-      completeness: completeness(fields, asset.fields ?? {}),
+      completeness: completeness(fields, answered),
+      values,
       // One row per fact, read from this asset's point of view.
       links: describeFor(asset.id, links),
       relations: RELATIONS,
@@ -449,6 +469,69 @@ router.delete('/:id/links/:linkId', async (req, res, next) => {
 
     const links = await assetLinkStore.listForAsset(req.user.tenantId, asset.id);
     return res.json({ links: describeFor(asset.id, links) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- where a field's value comes from ---------------------------------------
+//
+// Administrator only, like the field list itself: deciding that Halo's
+// Serial Number fills ours is a decision about what the whole tenant
+// documents, not a preference.
+
+router.get('/types/:id/sources', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.fieldSourceView(req.user.tenantId, req.params.id));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/sources/read', requireAdmin, async (req, res, next) => {
+  try {
+    return res.json(await assetService.readFieldCatalogue(req, req.user.tenantId));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/fields/:id/source', requireAdmin, async (req, res, next) => {
+  try {
+    const sourceFieldId = String(req.body?.sourceFieldId ?? '').trim();
+    if (sourceFieldId === '') {
+      return res.status(400).json({ error: 'Pick a Halo field' });
+    }
+    const saved = await assetService.mapField(req, req.user.tenantId, {
+      assetTypeFieldId: req.params.id,
+      sourceFieldId,
+    });
+    return res.json({ source: saved });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/fields/:id/source', requireAdmin, async (req, res, next) => {
+  try {
+    await assetService.unmapField(req, req.user.tenantId, req.params.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Add a field and map it in one step.
+router.post('/types/:id/fields/from-source', requireAdmin, async (req, res, next) => {
+  try {
+    const sourceFieldId = String(req.body?.sourceFieldId ?? '').trim();
+    if (sourceFieldId === '') {
+      return res.status(400).json({ error: 'Pick a Halo field' });
+    }
+    const field = await assetService.addFieldFromSource(
+      req, req.user.tenantId, req.params.id, sourceFieldId,
+    );
+    return res.status(201).json({ field });
   } catch (err) {
     return handle(err, res, next);
   }
