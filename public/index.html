@@ -459,17 +459,11 @@
     </section>
 
     <!-- Import -->
+    <!-- The source of the integration page's layout. Not a screen of its
+         own any more: app.js moves the layout below into the Integrations
+         screen at startup, so it keeps its markup and its wiring rather
+         than being rebuilt beside itself. -->
     <section id="view-import" hidden>
-      <div class="page-head">
-        <h1>Import</h1>
-      </div>
-      <p class="lede">
-        What VersionFour reads from the systems that already know, and how
-        often. Each one has its own schedule, because clients, assets and
-        staff change on different rhythms. Nothing is written until a run
-        happens, and every run is recorded.
-      </p>
-
       <div class="client-layout">
         <nav class="client-nav" id="import-nav" aria-label="Imports"></nav>
         <div class="client-pane" id="import-pane">
@@ -605,7 +599,13 @@
         infrastructure, it does not change it. Credentials are encrypted before
         they are stored and never sent back to this screen.
       </p>
-      <div id="connector-cards" class="app-grid"></div>
+      <div id="connector-catalogue"></div>
+
+      <!-- One integration, with its own tabs. The layout is moved in here
+           from view-import at startup. -->
+      <div id="integration-page" hidden>
+        <div id="integration-head"></div>
+      </div>
     </section>
 
     <!-- Audit log -->

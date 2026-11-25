@@ -216,7 +216,6 @@ function showView(name, { load = true } = {}) {
   if (name === 'standards') loadStandards();
   if (name === 'plans') loadPlans();
   if (name === 'onboarding') loadOnboarding();
-  if (name === 'import') loadSync();
   if (name === 'connectors') loadConnectors();
 }
 
@@ -1482,7 +1481,7 @@ function sourceNote(type, body, sources) {
     note.append(text('div',
       `No Halo type is mapped onto ${type.name}, so there is nothing to pull a value from yet.`));
     note.append(text('div',
-      'The type map is on Admin, Import, Assets. Until one is mapped, every field here is typed by a person, which is a perfectly good answer.',
+      'The type map is on Admin, Integrations, HaloPSA, Assets. Until one is mapped, every field here is typed by a person, which is a perfectly good answer.',
       'muted'));
     return note;
   }
@@ -2045,20 +2044,6 @@ function adoptImportConfig() {
   state.import.adopted = true;
 }
 
-async function loadSync() {
-  adoptImportConfig();
-  let result;
-  try {
-    result = await api('/api/sync');
-  } catch (err) {
-    toast(err.message, 'bad');
-    return;
-  }
-  state.import.integrations = result.integrations;
-  drawImportNav();
-  return showImport(state.import.key);
-}
-
 // A mark rather than a logo. The initial and a colour per category
 // separate the blocks visually without drawing an approximation of
 // somebody's trademark, and a real logo file can replace it later
@@ -2078,86 +2063,6 @@ function integrationMark(integration) {
 // never a screen of its own.
 const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Other'];
 
-function drawImportNav() {
-  const nav = $('import-nav');
-  nav.replaceChildren();
-
-  const byCategory = new Map();
-  for (const integration of state.import.integrations ?? []) {
-    const category = integration.category ?? 'Other';
-    if (!byCategory.has(category)) byCategory.set(category, []);
-    byCategory.get(category).push(integration);
-  }
-
-  for (const category of IMPORT_CATEGORIES) {
-    const group = byCategory.get(category);
-    if (!group) continue;
-    nav.append(text('div', category, 'nav-category'));
-    for (const integration of group) drawImportNavIntegration(nav, integration);
-  }
-}
-
-function drawImportNavIntegration(nav, integration) {
-  // The heading is a heading. It was briefly a button as well, with
-  // the integration's mapping behind it and only the imports listed
-  // underneath, which put the page somebody needs first behind the
-  // least clickable looking thing on the screen. Glyn found it by
-  // clicking everything, which is not a way to find a screen.
-  //
-  // So: the name labels the block, and everything you can open is a
-  // child of it, in the order you need them. Mapping first, because
-  // an import that runs before anything is joined reads nothing.
-  const head = document.createElement('div');
-  head.className = 'nav-group';
-  head.append(integrationMark(integration), text('span', integration.name));
-  nav.append(head);
-
-  // Joining clients to the vendor's own records, and pointing its
-  // products at our plan features. Belongs to the integration rather
-  // than to any one import. Halo has none, because its configuration
-  // belongs to the imports that use it: the type map is the asset
-  // import's, and it already sits there.
-  if (integration.joins) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('aria-current', String(
-      state.import.view === 'setup' && state.import.key === integration.key,
-    ));
-    button.append(text('span', 'Mapping'));
-    if (!integration.connected) button.append(text('span', 'not connected', 'n'));
-    button.addEventListener('click', () => showImportSetup(integration.key));
-    nav.append(button);
-  }
-
-  {
-    // An integration the connector seam knows about but nothing reads from
-    // yet. Listed rather than left out, because "we have not built that"
-    // and "that does not exist" are different facts.
-    if (!integration.imports.length) {
-      nav.append(text('div', 'nothing reads from it yet', 'nav-note'));
-      return;
-    }
-    for (const row of integration.imports) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.setAttribute('aria-current', String(
-        state.import.view === 'import' && row.key === state.import.key,
-      ));
-      // Turned off is a choice somebody made, so it is drawn quietly
-      // rather than hidden. Hiding it would make the list look like all
-      // there is.
-      if (!row.enabled) button.classList.add('is-soon');
-      button.append(text('span', row.name));
-      // An integration nobody has given credentials to cannot import
-      // anything, and saying so beats a screen that looks ready.
-      if (!integration.connected) button.append(text('span', 'not connected', 'n'));
-      else if (!row.enabled) button.append(text('span', 'off', 'n'));
-      button.addEventListener('click', () => showImport(row.key));
-      nav.append(button);
-    }
-  }
-}
-
 function clearImportPane() {
   for (const which of ['clients', 'assets', 'agents', 'contacts']) {
     $(`import-config-${which}`).hidden = true;
@@ -2171,8 +2076,10 @@ function clearImportPane() {
 // not one import's business.
 async function showImportSetup(key) {
   state.import.key = key;
-  state.import.view = 'setup';
-  drawImportNav();
+  // 'mapping' rather than 'setup': Setup is the credentials tab now,
+  // and two things called setup is how the wrong one gets opened.
+  state.import.view = 'mapping';
+  drawIntegrationTabs();
   clearImportPane();
 
   const integration = (state.import.integrations ?? []).find((i) => i.key === key);
@@ -2184,18 +2091,14 @@ async function showImportSetup(key) {
     return;
   }
 
-  const intro = cpCard(null);
-  const title = document.createElement('h2');
-  title.append(integrationMark(integration), text('span', integration.name));
-  intro.append(title);
-  intro.append(text('p', integration.purpose, 'muted'));
+  // The page head above already names it and says what it is for, so
+  // this draws the work and not the title again.
   if (!integration.connected) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.textContent = 'This is not connected, so nothing below can be read. Integrations is the screen next door.';
-    intro.append(warn);
+    warn.textContent = 'This is not connected, so nothing below can be read. Setup is the tab above.';
+    head.append(warn);
   }
-  head.append(intro);
 
   const matching = cpCard(null);
   const mapping = cpCard(null);
@@ -2211,7 +2114,7 @@ async function showImportSetup(key) {
 async function showImport(key) {
   state.import.key = key;
   state.import.view = 'import';
-  drawImportNav();
+  drawIntegrationTabs();
 
   for (const which of ['clients', 'assets', 'agents', 'contacts']) {
     $(`import-config-${which}`).hidden = which !== key;
@@ -2246,12 +2149,12 @@ async function showImport(key) {
   if (!detail.connected) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.textContent = 'The connector this reads from is not set up, so nothing can run. Integrations is the screen next door.';
+    warn.textContent = 'This is not connected, so nothing can run. Setup is the tab above.';
     card.append(warn);
   } else if (detail.blockedBecause === 'notEnabled') {
     const warn = document.createElement('div');
     warn.className = 'notice';
-    warn.textContent = `${detail.name} is turned off for this integration, which is a choice rather than a gap. Integrations, then "What to import", is where that changes.`;
+    warn.textContent = `${detail.name} is turned off for this integration, which is a choice rather than a gap. Setup, then "What to read from it", is where that changes.`;
     card.append(warn);
   } else if (detail.blockedBecause === 'notConfigured') {
     const warn = document.createElement('div');
@@ -2921,100 +2824,317 @@ function integrationForm(entry, saved) {
   return form;
 }
 
+// --- integrations -------------------------------------------------------
+//
+// One screen, two levels. Integrations and Import were two screens, and
+// an integration's setup, its mapping and its imports were spread
+// across both of them with a third screen for the mapping at one point.
+// Glyn: "do we want to combine integrations and imports... Then you
+// select the integration that takes you to say the HaloPSA page. This
+// has lhs tabs for setup, import and maybe other settings or things.
+// Keeps it clean and navigation easy to follow."
+//
+// So: a catalogue grouped by what kind of system it is, and one page
+// per integration with its own tabs, in the order you need them.
+// Connect it, join its records to our clients, then run what it reads.
+//
+// Adding a vendor is a catalogue row and, if it reads anything, a block
+// in sync/imports.js. It is never a new screen.
+
+state.integrations = { open: null, adopted: false, catalogue: [], saved: [] };
+
+// The import layout is moved in here rather than rebuilt, so it keeps
+// its markup and its wiring. Same reasoning as the admin sections: a
+// second nearly identical screen is how two screens drift apart, and
+// the first thing to drift is always the wording of an empty state.
+function adoptIntegrationPage() {
+  if (state.integrations.adopted) return;
+  const layout = document.querySelector('#view-import .client-layout');
+  if (layout) $('integration-page').append(layout);
+  state.integrations.adopted = true;
+}
+
 async function loadConnectors() {
+  adoptIntegrationPage();
+  adoptImportConfig();
+
   let result;
   try {
-    // The imports each integration is set to read, so the card can say so
-    // beside the credentials. One list, read by both screens.
+    // The credentials and what each integration is set to read. One
+    // screen needs both, which is the whole argument for one screen.
     const [connectors, sync] = await Promise.all([
       api('/api/connectors'),
       api('/api/sync').catch(() => ({ integrations: [] })),
     ]);
     result = connectors;
     state.import.integrations = sync.integrations;
+    state.integrations.catalogue = connectors.catalogue ?? [];
+    state.integrations.saved = connectors.saved ?? [];
   } catch (err) {
     toast(err.message, 'bad');
     return;
   }
 
-  const host = $('connector-cards');
+  // Coming back to the screen with one already open keeps it open.
+  if (state.integrations.open) return openIntegration(state.integrations.open);
+  return drawIntegrationCatalogue();
+}
+
+function savedFor(provider) {
+  return state.integrations.saved.find((row) => row.provider === provider) ?? null;
+}
+
+function importsFor(provider) {
+  return (state.import.integrations ?? []).find((i) => i.key === provider) ?? null;
+}
+
+// --- the catalogue ------------------------------------------------------
+
+function drawIntegrationCatalogue() {
+  state.integrations.open = null;
+  $('integration-page').hidden = true;
+  const host = $('connector-catalogue');
+  host.hidden = false;
   host.replaceChildren();
 
-  for (const entry of result.catalogue) {
-    const saved = result.saved.find((s) => s.provider === entry.provider) ?? null;
+  const byCategory = new Map();
+  for (const entry of state.integrations.catalogue) {
+    const category = entry.category ?? 'Other';
+    if (!byCategory.has(category)) byCategory.set(category, []);
+    byCategory.get(category).push(entry);
+  }
 
-    const card = document.createElement('div');
-    card.className = `app-card${entry.available ? '' : ' soon'}`;
+  for (const category of IMPORT_CATEGORIES) {
+    const group = byCategory.get(category);
+    if (!group) continue;
 
     const head = document.createElement('div');
-    head.className = 'app-head';
-    head.append(text('span', entry.label, 'app-name'));
-    if (!entry.available) {
-      head.append(text('span', entry.phase ?? 'planned', 'chip'));
-    } else if (saved) {
-      head.append(text('span', 'connected', 'chip ok'));
-    }
-    card.append(head);
-    card.append(text('span', entry.category ?? '', 'app-cat'));
-    card.append(text('p', entry.blurb, 'app-blurb'));
+    head.className = 'section-head';
+    head.append(text('h2', category));
+    host.append(head);
 
-    // What it is allowed to read, stated on the card rather than buried.
+    const grid = document.createElement('div');
+    grid.className = 'app-grid';
+    for (const entry of group) grid.append(integrationCard(entry));
+    host.append(grid);
+  }
+}
+
+function integrationCard(entry) {
+  const saved = savedFor(entry.provider);
+  const integration = importsFor(entry.provider);
+
+  // A card you can open is a button. One that is not built yet is not,
+  // because a button that does nothing is worse than no button.
+  const card = document.createElement(entry.available ? 'button' : 'div');
+  card.className = `app-card${entry.available ? ' is-open' : ' soon'}`;
+  if (entry.available) {
+    card.type = 'button';
+    card.addEventListener('click', () => openIntegration(entry.provider));
+  }
+
+  const head = document.createElement('div');
+  head.className = 'app-head';
+  head.append(integrationMark({ name: entry.label, category: entry.category }));
+  head.append(text('span', entry.label, 'app-name'));
+  if (!entry.available) head.append(text('span', entry.phase ?? 'planned', 'chip'));
+  card.append(head);
+
+  card.append(text('p', entry.blurb, 'muted'));
+
+  // Absent is not empty: never tested and tested-and-fine must not read
+  // the same.
+  if (!entry.available) {
+    card.append(text('div', 'Not built yet.', 'app-state'));
+  } else if (!saved) {
+    card.append(text('div', 'Not connected.', 'app-state'));
+  } else if (saved.lastTestedAt) {
+    const ok = saved.lastTestOk;
+    card.append(text('div',
+      `${ok ? 'Connected' : 'Last attempt failed'} ${when(saved.lastTestedAt)}${saved.lastTestDetail ? ` and ${saved.lastTestDetail}` : ''}`,
+      `app-state ${ok ? 'ok' : 'bad'}`));
+  } else {
+    card.append(text('div', 'Saved, never tested from here.', 'app-state'));
+  }
+
+  if (entry.available && saved && integration?.imports?.length) {
+    card.append(text('div',
+      integration.asked
+        ? `Importing ${integration.imports.filter((i) => i.enabled).map((i) => i.name.toLowerCase()).join(', ') || 'nothing'}.`
+        : 'Nothing chosen to import yet.',
+      `app-state${integration.asked ? '' : ' bad'}`));
+  }
+
+  return card;
+}
+
+// --- one integration ----------------------------------------------------
+
+function integrationTabs(provider) {
+  const entry = state.integrations.catalogue.find((e) => e.provider === provider) ?? null;
+  const integration = importsFor(provider);
+
+  // The order is the order the work happens in. Connect it, join its
+  // records to our clients, then run what it reads.
+  const tabs = [{ key: 'setup', name: 'Setup' }];
+  if (integration?.joins) tabs.push({ key: 'mapping', name: 'Mapping' });
+  for (const row of integration?.imports ?? []) {
+    tabs.push({ key: `import:${row.key}`, name: row.name, enabled: row.enabled });
+  }
+  return { entry, integration, tabs };
+}
+
+async function openIntegration(provider, tab = null) {
+  const { entry, integration, tabs } = integrationTabs(provider);
+  if (!entry) return drawIntegrationCatalogue();
+
+  // Which one was open before, so coming back to the same integration
+  // lands on the tab you left and opening a different one starts at
+  // Setup. The import state is shared, so without this the first
+  // integration you open would land on whichever import was last
+  // looked at, which is the wrong tab and a different vendor's.
+  const wasOpen = state.integrations.open;
+  state.integrations.open = provider;
+  $('connector-catalogue').hidden = true;
+  $('integration-page').hidden = false;
+
+  const head = $('integration-head');
+  head.replaceChildren();
+
+  const back = document.createElement('button');
+  back.className = 'link';
+  back.type = 'button';
+  back.textContent = 'All integrations';
+  back.addEventListener('click', () => drawIntegrationCatalogue());
+  head.append(back);
+
+  const title = document.createElement('div');
+  title.className = 'page-head';
+  const h = document.createElement('h1');
+  h.append(integrationMark({ name: entry.label, category: entry.category }), text('span', entry.label));
+  title.append(h);
+  head.append(title);
+  head.append(text('p', entry.blurb, 'lede'));
+
+  // Which tab. Whatever was asked for, else the one already open if it
+  // still exists, else the first.
+  const previous = currentIntegrationTab();
+  const wanted = tab
+    ?? ((wasOpen === provider && tabs.some((t) => t.key === previous)) ? previous : null)
+    ?? tabs[0].key;
+
+  return showIntegrationTab(provider, wanted);
+}
+
+function currentIntegrationTab() {
+  if (state.import.view === 'mapping') return 'mapping';
+  if (state.import.view === 'import') return `import:${state.import.key}`;
+  return 'setup';
+}
+
+async function showIntegrationTab(provider, key) {
+  if (key === 'setup') {
+    state.import.view = 'connector';
+    state.import.key = provider;
+    drawIntegrationTabs();
+    clearImportPane();
+    return drawIntegrationSetup(provider);
+  }
+  if (key === 'mapping') return showImportSetup(provider);
+  return showImport(key.slice('import:'.length));
+}
+
+function drawIntegrationTabs() {
+  const nav = $('import-nav');
+  nav.replaceChildren();
+
+  const provider = state.integrations.open;
+  if (!provider) return;
+  const { integration, tabs } = integrationTabs(provider);
+  const current = currentIntegrationTab();
+
+  for (const tab of tabs) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-current', String(tab.key === current));
+    // Turned off is a choice somebody made, so it is drawn quietly
+    // rather than hidden. Hiding it would make the list look like all
+    // there is.
+    if (tab.key.startsWith('import:') && !tab.enabled) button.classList.add('is-soon');
+    button.append(text('span', tab.name));
+    if (tab.key !== 'setup' && integration && !integration.connected) {
+      button.append(text('span', 'not connected', 'n'));
+    } else if (tab.key.startsWith('import:') && !tab.enabled) {
+      button.append(text('span', 'off', 'n'));
+    }
+    button.addEventListener('click', () => showIntegrationTab(provider, tab.key));
+    nav.append(button);
+  }
+
+  // An integration the connector seam knows about but nothing reads
+  // from yet. Said rather than left out, because "we have not built
+  // that" and "that does not exist" are different facts.
+  if (!integration?.imports?.length) {
+    nav.append(text('div', 'nothing reads from it yet', 'nav-note'));
+  }
+}
+
+// The Setup tab: the credentials, and what to read with them. Two
+// decisions, kept apart, because one is "can we" and the other is
+// "should we".
+function drawIntegrationSetup(provider) {
+  const entry = state.integrations.catalogue.find((e) => e.provider === provider);
+  const saved = savedFor(provider);
+  const integration = importsFor(provider);
+
+  const head = $('import-head');
+  head.replaceChildren();
+
+  const card = cpCard('Connection');
+  card.append(text('p',
+    'Read only: VersionFour documents infrastructure, it does not change it. The secret is encrypted before it is stored and never sent back to this screen.',
+    'muted'));
+
+  // What it is allowed to read, stated here rather than buried.
+  if (entry.scopes?.length) {
     const scopes = document.createElement('div');
     scopes.className = 'scopes';
-    for (const scope of entry.scopes ?? []) scopes.append(text('span', scope, 'chip'));
+    for (const scope of entry.scopes) scopes.append(text('span', scope, 'chip'));
     card.append(scopes);
-
-    // Absent is not empty: never tested and tested-and-fine must not read
-    // the same.
-    if (entry.available) {
-      if (!saved) {
-        card.append(text('div', 'Not connected.', 'app-state'));
-      } else if (saved.lastTestedAt) {
-        const ok = saved.lastTestOk;
-        card.append(text('div',
-          `${ok ? 'Connected' : 'Last attempt failed'} ${when(saved.lastTestedAt)}${saved.lastTestDetail ? ` and ${saved.lastTestDetail}` : ''}`,
-          `app-state ${ok ? 'ok' : 'bad'}`));
-      } else {
-        card.append(text('div', 'Saved, never tested from here.', 'app-state'));
-      }
-    }
-
-    // What to read from it, which is a different decision from the
-    // credentials and belongs beside them rather than inside them.
-    const integration = (state.import.integrations ?? []).find((i) => i.key === entry.provider);
-    if (entry.available && saved && integration?.imports?.length) {
-      card.append(text('div',
-        integration.asked
-          ? `Importing ${integration.imports.filter((i) => i.enabled).map((i) => i.name.toLowerCase()).join(', ') || 'nothing'}.`
-          : 'Nothing chosen to import yet.',
-        `app-state${integration.asked ? '' : ' bad'}`));
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'app-actions';
-    const button = document.createElement('button');
-    // Only the one thing you can actually do looks like the primary action.
-    button.className = entry.available && !saved ? 'small primary' : 'small';
-    button.type = 'button';
-    button.textContent = entry.available ? (saved ? 'Configure' : 'Add') : 'Not built yet';
-    button.disabled = !entry.available;
-    button.addEventListener('click', () => {
-      openModal(`${saved ? 'Configure' : 'Add'} ${entry.label}`, integrationForm(entry, saved));
-    });
-    actions.append(button);
-
-    if (entry.available && saved && integration?.imports?.length) {
-      const what = text('button',
-        integration.asked ? 'What to import' : 'Choose what to import',
-        integration.asked ? 'small' : 'small primary');
-      what.type = 'button';
-      what.addEventListener('click', () => chooseImports(integration));
-      actions.append(what);
-    }
-
-    card.append(actions);
-    host.append(card);
   }
+
+  if (!entry.available) {
+    card.append(cpEmpty(
+      `${entry.label} is not built yet`,
+      `It is in the connector list and planned for ${entry.phase ?? 'a later phase'}. A form here would silently do nothing.`,
+    ));
+    head.append(card);
+    return;
+  }
+
+  // The same form the modal used, inline, because connecting is what
+  // somebody came to this tab to do.
+  card.append(integrationForm(entry, saved));
+  head.append(card);
+
+  if (!integration?.imports?.length) return;
+
+  const what = cpCard('What to read from it');
+  what.append(text('p',
+    integration.asked
+      ? `Importing ${integration.imports.filter((i) => i.enabled).map((i) => i.name.toLowerCase()).join(', ') || 'nothing'}.`
+      : 'Nobody has been asked yet, which is not the same as everything being off.',
+    integration.asked ? 'muted' : 'muted'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const button = text('button', integration.asked ? 'Change what to import' : 'Choose what to import',
+    integration.asked ? '' : 'primary');
+  button.type = 'button';
+  button.addEventListener('click', () => chooseImports(integration));
+  bar.append(button);
+  what.append(bar);
+  head.append(what);
 }
 
 // Which of an integration's imports are turned on. Credentials say we can
@@ -7921,8 +8041,10 @@ const ADMIN_SECTIONS = [
   // captures about a thing, and the fields it captures. It sat in the top
   // bar while it still held the type map, and the map has moved to Import.
   { key: 'assets', name: 'Assets', view: 'assets' },
+  // Credentials, mapping and imports are all one integration's
+  // business, so they are one screen with a page per integration
+  // rather than two screens that each hold half of it.
   { key: 'integrations', name: 'Integrations', view: 'connectors' },
-  { key: 'import', name: 'Import', view: 'import' },
   { key: 'audit', name: 'Audit log', view: 'audit' },
 ];
 
@@ -7979,7 +8101,6 @@ function showAdminSection(key) {
   if (key === 'systems') renderSystems();
   if (key === 'assets') loadAssets();
   if (key === 'integrations') loadConnectors();
-  if (key === 'import') loadSync();
   if (key === 'audit') loadAudit({ reset: true });
 }
 
@@ -10141,7 +10262,7 @@ async function renderTypedAssets(pane, data, section) {
   if (!data.assets.length) {
     pane.append(cpEmpty(
       'Nothing has been imported for this client yet',
-      'No assets of any kind have been pulled in, so this says nothing about whether they have any. Admin, Import, Assets is where that starts.',
+      'No assets of any kind have been pulled in, so this says nothing about whether they have any. Admin, Integrations, HaloPSA, Assets is where that starts.',
     ));
     return;
   }
@@ -10201,7 +10322,7 @@ async function renderTypedAssets(pane, data, section) {
     warn.append(text('div',
       `${unmapped.length} of this client's assets have a Halo type nobody has mapped yet, so they are in Assets and cannot be in here.`));
     warn.append(text('div',
-      'The type map is on Admin, Import, Assets. Until a type is mapped, this section can only be honest about what it does not know.',
+      'The type map is on Admin, Integrations, HaloPSA, Assets. Until a type is mapped, this section can only be honest about what it does not know.',
       'muted'));
     note.append(warn);
     pane.append(note);
@@ -10301,7 +10422,7 @@ function drawAsset(pane, detail, cameFrom) {
   if (!asset.assetTypeId) {
     pane.append(cpEmpty(
       'Nothing to fill in yet',
-      `Nobody has mapped the Halo type "${asset.sourceTypeName ?? 'unknown'}" onto one of ours, so this asset has no fields. The type map is on Admin, Import, Assets.`,
+      `Nobody has mapped the Halo type "${asset.sourceTypeName ?? 'unknown'}" onto one of ours, so this asset has no fields. The type map is on Admin, Integrations, HaloPSA, Assets.`,
     ));
     return;
   }
@@ -10642,7 +10763,7 @@ function renderClientAssets(pane, data) {
 
   if (!data.assets.length) {
     head.append(text('p',
-      'Assets are imported from Halo on Admin, Import, Assets.',
+      'Assets are imported from Halo on Admin, Integrations, HaloPSA, Assets.',
       'muted'));
     pane.append(cpEmpty(
       'No assets recorded for this client',
@@ -10831,7 +10952,7 @@ async function renderClientContacts(pane, data) {
   if (!contacts.length) {
     pane.append(cpEmpty(
       'Nobody recorded here yet',
-      'Which is not the same as this client having nobody. Run the contacts import under Admin, Import, or add somebody by hand.',
+      'Which is not the same as this client having nobody. Run the Users import under Admin, Integrations, HaloPSA, or add somebody by hand.',
     ));
     return;
   }
@@ -11482,7 +11603,7 @@ function securityProvenance(result, rows) {
 
     if (!source.link) {
       note.append(text('div',
-        `Nothing in ${source.label} is joined to this client, so ${source.label} has not been asked about them. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.`,
+        `Nothing in ${source.label} is joined to this client, so ${source.label} has not been asked about them. That is a gap in our mapping, not a statement about the client. Admin, Integrations, then that system's Mapping tab, is where they are joined.`,
         'muted'));
       continue;
     }
@@ -11492,7 +11613,7 @@ function securityProvenance(result, rows) {
     note.append(text('div',
       read
         ? `Read from ${source.label}, ${where}, on ${when(read)}.`
-        : `Joined to ${source.label}, ${where}, and nothing has been read yet. Admin, Import is where that sync is run.`,
+        : `Joined to ${source.label}, ${where}, and nothing has been read yet. Admin, Integrations, then its import, is where that is run.`,
       'muted'));
 
     if (source.link.matchedBy !== 'person') {
@@ -11666,7 +11787,7 @@ async function drawMatching(source, card) {
     card.append(cpEmpty(
       err.payload?.needsConnector ? `${source.label} is not connected` : `${source.label} could not be read`,
       err.payload?.needsConnector
-        ? 'Integrations is where the credentials go. Create them with read access only.'
+        ? 'Setup is the tab above. Create the credentials with read access only.'
         : err.message,
     ));
     return;
@@ -12126,7 +12247,7 @@ function renderDmarcExtras(pane, data, dmarc) {
 
   if (!dmarc.joined) {
     card.append(text('p',
-      'No EasyDMARC domain group is joined to this client, so nothing here can say whether these domains are protected. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.',
+      'No EasyDMARC domain group is joined to this client, so nothing here can say whether these domains are protected. That is a gap in our mapping, not a statement about the client. Admin, Integrations, then the EasyDMARC Mapping tab, is where they are joined.',
       'muted'));
     pane.append(card);
     return;
@@ -12135,7 +12256,7 @@ function renderDmarcExtras(pane, data, dmarc) {
   if (!dmarc.read) {
     const where = dmarc.link?.groupName ?? `group ${dmarc.link?.groupId}`;
     card.append(text('p',
-      `Joined to the EasyDMARC domain group ${where}, and nothing has been read yet. Admin, Import is where that sync is run.`,
+      `Joined to the EasyDMARC domain group ${where}, and nothing has been read yet. Admin, Integrations, then its import, is where that is run.`,
       'muted'));
     pane.append(card);
     return;

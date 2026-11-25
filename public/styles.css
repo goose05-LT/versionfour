@@ -1682,3 +1682,27 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* On a card heading the mark sits beside the name at heading size. */
 h2 > .integ-mark { width: 24px; height: 24px; flex-basis: 24px; font-size: 13px; }
 h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
+
+/* --- the Integrations catalogue ---------------------------------------
+   A card you can open is a button, so it looks like one and reaches the
+   keyboard. One that is not built yet is not a button, because a button
+   that does nothing is worse than no button. */
+
+.app-card.is-open {
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  width: 100%;
+}
+.app-card.is-open:hover { border-color: var(--border-strong); background: var(--surface-sunk); }
+.app-card.is-open:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+
+/* The mark sits beside the name on the card and in the page heading. */
+.app-head { display: flex; align-items: center; gap: 8px; }
+
+#integration-head .page-head h1 { display: flex; align-items: center; gap: 10px; }
+#integration-head .page-head h1 > .integ-mark {
+  width: 28px; height: 28px; flex-basis: 28px; font-size: 15px;
+}
+#integration-head > button.link { margin-bottom: 4px; }

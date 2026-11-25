@@ -41,78 +41,90 @@ Admin
   Roles         jobs people hold
   Systems       where the work happens
   Assets        our asset types, and the fields each one captures
-  Integrations  the credentials, and nothing else
-  Import        one block per integration: what it reads, on what
-                schedule, and how its records are joined to ours
+  Integrations  every outside system, and everything about each one
   Audit log     who looked at what
 ```
 
-## Two places per integration, 25/11/2026
+## One place per integration, 25/11/2026
 
-There was briefly a third. Joining clients to Huntress organisations
-and saying which product answered which plan feature needed somewhere
-to live, and they got an Admin, Security screen of their own. Glyn:
-*"Seems disjointed having that security section. Needs to flow. So,
-when we add new integrations the import and mapping is a consistent
+This took three goes in one afternoon, which is worth recording because
+each wrong turn was a reasonable-looking one.
+
+**First** there were two screens: Integrations for credentials, Import
+for what gets read. Then Huntress needed somewhere to join its
+organisations to our clients and to say which of its products answered
+which plan feature, and that got **a third screen**, Admin, Security.
+Glyn: *"Seems disjointed having that security section. Needs to flow.
+So when we add new integrations the import and mapping is a consistent
 experience."*
 
-He is right, and the fault was putting the configuration where the
-feature was rather than where the pattern was. Three screens then
-disagreed about where an integration lives.
+**Second** the third screen was folded into Import, as a page behind
+the integration's name in the rail. Glyn found it by clicking
+everything: *"If I expand Huntress or EasyDMARC and click what is
+under, then there is not much. But if I click the heading that is where
+the mappings are. Not obvious."* A heading that is also a button, whose
+children are a different kind of thing, puts the page somebody needs
+first behind the least clickable looking element on the screen.
 
-So there are two, always:
+**Third, and this is the one:** *"do we want to combine integrations
+and imports... Then you select the integration that takes you to say
+the HaloPSA page. This has lhs tabs for setup, import and maybe other
+settings or things. Keeps it clean and navigation easy to follow."*
 
-**Integrations** is credentials. One card per vendor, test the
-connection, nothing else.
+### What it is now
 
-**Import** is everything else about that vendor, in its own block,
-grouped by what kind of system it is:
+One Admin screen, two levels.
+
+**Level one, the catalogue.** Every outside system, grouped by what
+kind it is, each a card with a mark, what it is for, and its state.
+Systems of record first.
 
 ```
-PSA
-  HaloPSA
-    Clients and sites
-    Assets
-    Users
-    Agents
-RMM
-  NinjaRMM
-    nothing reads from it yet
-SECURITY
-  Huntress
-    Mapping              clients to organisations, products to features
-    Security coverage
-  EasyDMARC
-    Mapping              clients to domain groups, products to features
-    Domain authentication
-NETWORK
-  Unifi
+PSA        HaloPSA     Connected 19/11/26, 1501 of 1501 clients
+RMM        NinjaRMM    Not built yet
+SECURITY   Huntress    Not connected
+           EasyDMARC   Connected, importing domain authentication
+NETWORK    Unifi       Not built yet
+           Meraki      Not built yet
 ```
 
-**The integration name is a heading, not a button.** It was briefly
-both, with the mapping page behind the name and only the imports listed
-underneath. Glyn found it by clicking everything: *"If I expand
-Huntress or EasyDMARC and click what is under, then there is not much.
-But if I click the heading that is where the mappings are. Not
-obvious."*
+A card you can open is a button, so it looks like one and reaches the
+keyboard. One that is not built yet is not, because a button that does
+nothing is worse than no button.
 
-Quite. A heading that is also a button, whose children are a different
-kind of thing, puts the page somebody needs first behind the least
-clickable looking element on the screen. So the name labels the block
-and everything you can open is a child of it, mapping first, because an
-import that runs before anything is joined reads nothing.
+**Level two, one integration.** Tabs down the left, in the order the
+work happens in:
 
-Halo has no Mapping child, and that is a decision rather than an
-omission. Its configuration belongs to the imports that use it: the
-asset type map is the asset import's, and it already sits there.
+```
+HaloPSA                      Huntress
+  Setup                        Setup
+  Clients and sites            Mapping
+  Assets                       Security coverage
+  Users
+  Agents
+```
 
-Adding a vendor is therefore always the same two steps in the same two
-places, and never a new screen.
+**Setup** is the credentials, inline rather than in a modal, with what
+it is allowed to read stated beside them and the choice of what to
+import under it. Connecting is what somebody came to that tab to do.
 
-**A mark, not a logo.** Each integration gets a coloured initial,
-sized the same, coloured by category. It separates the blocks at a
-glance without drawing an approximation of somebody else's trademark,
-and a real logo file can replace it later without the layout moving.
+**Mapping** is joining their records to our clients and pointing their
+products at our plan features. It appears for an integration that has
+records to join. Halo has none, and that is a decision rather than an
+omission: its configuration belongs to the imports that use it, and the
+asset type map is the asset import's.
+
+**Then one tab per import**, each with its own schedule, its own run
+history and its own configuration.
+
+So adding a vendor is a catalogue row and, if it reads anything, a
+block in `sync/imports.js`. It is never a new screen, and there is
+never a question about where its settings went.
+
+**A mark, not a logo.** Each integration gets a coloured initial, sized
+the same, coloured by category. It separates them at a glance without
+drawing an approximation of somebody else's trademark, and a real logo
+file can replace it later without the layout moving.
 
 **The sections were not rebuilt.** `app.js` moves the existing elements into
 the pane at startup, so each keeps its markup and its wiring and only the way
@@ -123,16 +135,15 @@ and the first thing to drift is always the wording of an empty state.
 screen. They are lists that other screens depend on, not dialogs, and a list
 behind a button that looks like a tag is a list nobody finds.
 
-### Import is a side nav of its own
+### One tab per import, inside its integration
 
 ```
-Import
-  HaloPSA
-    Clients and sites   every client Halo has billed, filtered, plus their sites
-    Assets              assets against a managed client, through the type map
-    Agents              Lindentech's own staff, matched to existing accounts
-  NinjaRMM              nothing reads from it yet
-  Unifi                 nothing reads from it yet
+HaloPSA
+  Setup               the credentials, and what to read with them
+  Clients and sites   every client Halo has billed, filtered, plus their sites
+  Assets              assets against a managed client, through the type map
+  Users               the people who work at a managed client
+  Agents              Lindentech's own staff, matched to existing accounts
 ```
 
 **Each import has its own schedule.** There used to be one, called "the
