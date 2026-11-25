@@ -1,17 +1,15 @@
-# Inforcer: the system, before the integration
+# Inforcer
 
-Written 25/11/2026. **The API half of this is empty on purpose.**
+Written 25/11/2026, in two passes. The help article is behind a login
+and returns 401, so the first pass was the system alone. Glyn pasted
+the article, which says the one thing that mattered:
 
-`docs.inforcer.com/en/articles/12096007-rest-api-v1` returns 401 to
-anybody not signed in, and Inforcer publish no OpenAPI document, no
-developer site and no API host that answers from outside. Everything
-on `portal.inforcer.com` returns the portal's own HTML, including the
-paths a spec would live at.
+> The OpenAPI document is available at `/v1/openapi.json` without a
+> token.
 
-So this is what can be known without the article: what the system is,
-why it is one, and what the integration would have to answer. The two
-days behind this document are a lesson in not designing against an API
-nobody has read, and Inforcer is not getting an exception.
+So the second half is read from the contract rather than from a
+description of it. `https://api-anz.inforcer.com/v1/openapi.json`,
+OpenAPI 3.0.4, 21 paths and 22 operations, fetched 25/11/2026.
 
 ---
 
@@ -80,52 +78,166 @@ anything, and that is the most interesting thing on this page.
 It is also the thing most likely to be wrong if designed from a
 marketing page, so it waits.
 
-## The join, which may be free
+## The shape of the thing
 
-Every other integration so far has needed name matching. Inforcer
-works in **Microsoft 365 tenants**, and a tenant has a GUID.
+Regional hosts. Lindentech is on **`https://api-anz.inforcer.com`**,
+and there are `-eu`, `-uk` and `-us` besides. The region is part of
+the credential's world, not a parameter, so it belongs in the
+connector config.
 
-Huntress already hands us one: `identity_provider_tenant_id` on an
-organisation, which is in the coverage reading. So for any client
-joined to Huntress with identities, we may already hold the tenant id
-Inforcer keys on, and the two could be joined on a GUID rather than on
-a name somebody typed twice.
+OAuth2 client credentials: `POST /oauth/token`, form encoded,
+`grant_type=client_credentials`. **Tokens last 60 minutes**, which is
+twelve times EasyDMARC's five and means a sync will almost never see
+one expire mid-run. It is still fetched on demand with a skew.
 
-Worth checking before building a fourth name matcher.
+**400 calls a minute per partner**, against Huntress's and
+EasyDMARC's 60. There is no budget to spend here. 429 carries
+`Retry-After`.
 
-## The thing to be careful about
+Errors are `application/problem+json`: `{ type, title, status }`.
+401 is a missing or expired token, 403 is a missing permission **or a
+tenant outside the API client's scope**, which is a distinction worth
+keeping: a 403 may mean the credential is fine and the client is not
+in its filter.
 
-Inforcer **pushes policy into client tenants**. That is what it is
-for. An API credential for it is not a read credential by nature: it
-is a key to the configuration of every Microsoft 365 tenant
-Lindentech manages.
+### The credential expires
 
-`connector_credentials` is already described in CLAUDE.md as the crown
-jewels. This one is the crown jewels of the crown jewels, and the
-read-only rule is not a convention here:
+Every other connector here is set once. An Inforcer API client has an
+**expiry date between 14 and 180 days** from when it is set, and the
+secret is hashed and cannot be shown again.
 
-- The client exposes only the reads, as an allow list of method and
-  path pairs, the way `easydmarcClient.js` does rather than the way
-  `huntressClient.js` does, because an allow list is explicit
-- The key should be created with the least Inforcer will give us
-- No write path, ever, without that being its own decision
+So this is the first connector where "it worked yesterday" is not an
+argument, and the app should say when the credential is due rather
+than letting a 3am sync be the thing that finds out.
 
-## What is needed before any of this is built
+## The join is free
 
-From the article nobody but a customer can read:
+Tenants are keyed on **`msTenantId`**, the Microsoft tenant GUID, and
+not on an Inforcer id. The first pass of this document guessed that
+and it is right.
 
-1. **Base URL and auth.** Key, bearer, OAuth, and where the key is
-   generated.
-2. **Rate limits**, published or not.
-3. **Does it list tenants**, and what identifies one: an Inforcer id,
-   the Microsoft tenant GUID, or both.
-4. **Does it expose baselines and drift per tenant**, or only the
-   baselines themselves. A third party noted a `beta/baselines`
-   endpoint for baseline information and assigned tenants, which is a
-   hint and not a contract.
-5. **Does it expose the assessment or framework scores**, which is the
-   part that would reach Standards.
-6. **What the write surface is**, so the allow list can be drawn
-   around the reads.
+Huntress hands us the same GUID: `identity_provider_tenant_id` on an
+organisation, already in the coverage reading. So a client joined to
+Huntress with identities can be joined to Inforcer **on a GUID**, with
+no name matching, no proposal and nothing for a person to confirm.
 
-Paste the article and this document gets its second half.
+That is worth building first and falling back to name matching for
+the rest, rather than writing a fourth name matcher.
+
+## One call does nearly everything
+
+`GET /v1/tenants` takes **no parameters at all** and returns every
+tenant in the API client's scope, each carrying:
+
+| Field | |
+|---|---|
+| `msTenantId`, `name`, `dnsName` | who it is |
+| `secureScore` | Microsoft Secure Score, **null when not scored** |
+| `alignmentSummaries[]` | per baseline: score, and the thresholds |
+| `policyDiff` | a summary of the tenant's drift |
+| `recentChanges` | policy changes detected recently |
+| `lastBackupTimestamp` | when its policies were last backed up |
+| `licenses[]`, `tags[]`, `isBaseline` | |
+
+One request for every client. The same shape Huntress's organisation
+list turned out to have, and the opposite of the per client fan out
+the first EasyDMARC build assumed.
+
+### The thresholds are theirs, not ours
+
+`alignmentScore` is 0 to 100, and every baseline carries
+`alignedThreshold` and `semiAlignedThreshold`: the scores at or above
+which Inforcer calls a tenant aligned and semi-aligned.
+
+**So nothing here invents a line.** Huntress's "quiet after seven
+days" is our number and the screen has to say so. Aligned, semi
+aligned and not aligned are Inforcer's, read from the same payload as
+the score, and a tenant on 82 against a threshold of 85 is not
+aligned because they say so.
+
+`GET /v1/tenants/{msTenantId}/alignmentDetails` goes further, with
+`alignmentMetrics`: policies matched, **matched because of an accepted
+deviation**, deviated, missing from the tenant, and additional in the
+tenant. The accepted deviation count is the interesting one: it is
+Inforcer's version of `client_inclusions`, a documented exception
+rather than a failure.
+
+## Read only, and where the line falls
+
+Nineteen of the twenty two operations are GETs. Of the three POSTs,
+one is a read in disguise and two are not:
+
+| | |
+|---|---|
+| `POST /v1/auditEvents/search` | a read. Search with a body |
+| `POST /v1/reports/runs` | **starts a report run** |
+| `POST /v1/tenants/{id}/assessments/{id}/runs` | **starts an assessment** |
+
+So the allow list is every GET plus that one POST, written out the
+way `easydmarcClient.js` does it. Neither run starter goes on it.
+
+This matters more here than anywhere. Inforcer pushes policy into
+client tenants: that is the product. The v1 API does not expose a
+write of that kind, which is a relief rather than a reason to relax,
+because the credential is still scoped by what the creating user
+holds. Create it with the least Inforcer will give.
+
+## The Standards finding, which is the real prize
+
+`GET /v1/assessments` lists the assessments. Reading a client's
+**result** is `POST .../assessments/{id}/runs`, which "runs an
+assessment against a tenant and returns the result of each of its
+checks", synchronously. There is no GET of a past run.
+
+**So an assessment result is an action, not a read.** That is the
+constraint the Standards work has to design around: VersionFour
+cannot quietly refresh a client's CIS position on a schedule the way
+it refreshes agents or domains, because asking is doing.
+
+What comes back, per check, is close to exactly what
+`KNOWLEDGE_BRIEF.md` asks for:
+
+| Field | Why it matters |
+|---|---|
+| `key` | machine readable, such as `ensure_mfa_enabled_for_all_users` |
+| `name`, `description`, `rationale` | the why |
+| `importance` | severity |
+| `impact` | what applying the fix costs operationally |
+| **`remediation`** | **how to fix a failing result, in markdown** |
+| `frameworks[]` | which CIS, NIST or Essential 8 control references it |
+| `findings` | what it actually found |
+
+Glyn asked for *"recommendations and remediation pre-defined and ready
+to map to an existing initiative that can be reused"*. Inforcer
+already has them, written, per check, mapped to frameworks, with a
+severity and a stated operational impact.
+
+The run summary gives `total`, `assessed`, `passed`, `failed`,
+`notRun` and a score, with `notRun` meaning insufficient permissions
+or an error rather than a pass.
+
+That changes the Standards design and should be read before it is
+started.
+
+## The legacy API, and why not to use it
+
+A `/beta` API still exists, keyed by an `Inf-Api-Key` header on a
+`/api` base path, with 400 calls an **hour** rather than a minute. It
+is documented as supported and due to be retired, keys do not work on
+v1, and v1 tokens do not work on it.
+
+Nothing here should touch it.
+
+## What is left to decide
+
+1. **Region** goes in the connector config, or is read from the
+   credential. It cannot be guessed.
+2. **Expiry** needs surfacing: a field on the connector, a warning
+   before it lapses, or both.
+3. **Which plan features** the alignment answers. *Microsoft 365
+   Security Management* is the obvious one and *Security Compliance
+   Management* may be another, but that is a mapping decision and
+   belongs on the Mapping tab rather than in code.
+4. **Whether assessments are run at all**, given each read is an
+   action. Probably on a person pressing something, never on a
+   schedule, and that is Glyn's call.
