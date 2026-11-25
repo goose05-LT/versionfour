@@ -10877,10 +10877,15 @@ function filterClientAssets(assets, filter) {
   });
 }
 
-function renderClientAssets(pane, data) {
+async function renderClientAssets(pane, data) {
   const head = cpCard(null);
   head.append(text('h2', 'Assets'));
   pane.append(head);
+
+  // What Huntress has an agent on. Fetched rather than computed here:
+  // which machine is which asset is a rule, and a rule the browser
+  // works out is a rule nobody can check.
+  const agents = await api(`/api/security/clients/${data.client.id}/agents`).catch(() => null);
 
   if (!data.assets.length) {
     head.append(text('p',
@@ -10890,6 +10895,10 @@ function renderClientAssets(pane, data) {
       'No assets recorded for this client',
       'Nothing has been imported against them. That is what we have not pulled, not a statement that they have no devices.',
     ));
+    // Still drawn: Huntress may be protecting machines nobody here
+    // has written down, and that is exactly the case worth seeing on
+    // a client with no assets at all.
+    renderAgentOverlay(pane, agents);
     return;
   }
 
@@ -11005,6 +11014,9 @@ function renderClientAssets(pane, data) {
       'Nothing matches that filter',
       `This client has ${data.assets.length} assets. None of them match what is picked above.`,
     ));
+    // The filter is about the table above, not about what Huntress
+    // sees, so the overlay stays rather than vanishing with the rows.
+    renderAgentOverlay(pane, agents);
     return;
   }
 
@@ -11039,6 +11051,10 @@ function renderClientAssets(pane, data) {
   table.append(tbody);
   card_.append(table);
   pane.append(card_);
+
+  // After the table, so the list somebody came for is the first thing
+  // on the screen.
+  renderAgentOverlay(pane, agents);
 }
 
 // --- a client's own people ----------------------------------------------------
@@ -12529,4 +12545,196 @@ function renderDmarcExtras(pane, data, dmarc) {
   table.append(thead, tbody);
   card2.append(table);
   pane.append(card2);
+}
+
+
+// --- machines, ours against Huntress's ----------------------------------
+//
+// The same three way join the Domains section does for EasyDMARC, for
+// the same reason. The asset came from Halo; Huntress knows whether
+// there is an agent on it, whether EDR is actually installed and when
+// the machine last called home. Neither overwrites the other.
+//
+// The third list is the one that earns it: machines Huntress is
+// protecting that nobody here has documented.
+
+function renderAgentOverlay(pane, agents) {
+  if (!agents) return;
+
+  const card = cpCard('Huntress');
+
+  if (!agents.joined) {
+    card.append(text('p',
+      'No Huntress organisation is joined to this client, so nothing here can say which machines have an agent on them. That is a gap in our mapping, not a statement about the client. Admin, Integrations, then the Huntress Mapping tab, is where they are joined.',
+      'muted'));
+    pane.append(card);
+    return;
+  }
+
+  if (!agents.read) {
+    const where = agents.link?.orgName ?? `organisation ${agents.link?.orgId}`;
+    card.append(text('p',
+      `Joined to Huntress, ${where}, and the machine list has not been read yet. Admin, Integrations, HUNTRESS, Machines is where that runs.`,
+      'muted'));
+    pane.append(card);
+    return;
+  }
+
+  const c = agents.counts;
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(c.agents, 'Huntress machines'),
+    stat(c.matched, 'matched to one here', c.matched > 0 ? 'good' : ''),
+    // Present but not protected. The number that matters most.
+    stat(c.withoutEdr, 'no EDR installed', c.withoutEdr > 0 ? 'bad' : ''),
+    stat(c.quiet, `quiet ${agents.quietAfterDays}+ days`, c.quiet > 0 ? 'warn' : ''),
+    stat(c.undocumented, 'not written down here', c.undocumented > 0 ? 'warn' : ''),
+    stat(c.noAgent, 'here with no agent', c.noAgent > 0 ? 'warn' : ''),
+    // Without this the arithmetic does not close: documented is
+    // matched, plus no agent, plus these.
+    stat(c.ambiguous, 'cannot be matched', c.ambiguous > 0 ? 'warn' : ''),
+  );
+  card.append(counts);
+  card.append(text('p',
+    `Read from Huntress, ${agents.link?.orgName ?? 'the joined organisation'}, on ${when(agents.fetchedAt)}. Matched on hostname: Huntress reports a serial number and our assets have no serial column to match it against.`,
+    'muted'));
+  pane.append(card);
+
+  // Documented here, could have an agent, has not got one. Not proof
+  // of anything on its own, which is why it is a list and not a
+  // verdict.
+  const bare = agents.rows.filter((r) => !r.agent && !r.ambiguous);
+  if (bare.length > 0) {
+    // Active first. A machine that was decommissioned having no agent
+    // is expected and should not be at the top of a list somebody is
+    // reading as a list of problems.
+    const live = bare.filter((r) => r.status === 'active');
+    const retired = bare.filter((r) => r.status !== 'active');
+    const sorted = [...live, ...retired];
+    pane.append(agentTable(
+      `${bare.length} ${bare.length === 1 ? 'machine' : 'machines'} here with no Huntress agent`,
+      `Servers, workstations, laptops and virtual machines only, so a printer is not counted. ${live.length} of them are active${retired.length > 0 ? `, and ${retired.length} are inactive or archived, where having no agent is what you would expect` : ''}.`,
+      sorted.map((r) => ({ name: r.name, status: r.status })),
+      ['Asset', 'Status'],
+      (row) => [text('td', row.name), text('td', row.status ?? '', 'muted')],
+    ));
+  }
+
+  if (agents.extra.length > 0) {
+    pane.append(agentTable(
+      `${agents.extra.length} ${agents.extra.length === 1 ? 'machine' : 'machines'} Huntress protects that nobody has written down here`,
+      'Huntress has an agent on these and there is no asset for them. Either they were never documented, or they are not this client\'s any more.',
+      agents.extra,
+      ['Machine', 'EDR', 'Last heard from', 'OS'],
+      (a) => [
+        text('td', a.hostname ?? 'unnamed'),
+        agentEdrCell(a),
+        agentQuietCell(a, agents.quietAfterDays),
+        text('td', a.os ?? '', 'muted'),
+      ],
+    ));
+  }
+
+  // Assets that share a hostname with another asset here. Nothing can
+  // be attached to either, and the cause is almost always two records
+  // for one machine, which is worth finding on its own.
+  const tangled = agents.rows.filter((r) => r.ambiguous);
+  if (tangled.length > 0) {
+    pane.append(agentTable(
+      `${tangled.length} that cannot be matched`,
+      'These share a name with another asset here, so attaching a machine to one of them would be a guess. Usually two records for one machine.',
+      tangled.map((r) => ({ name: r.name, status: r.status })),
+      ['Asset', 'Status'],
+      (row) => [text('td', row.name), text('td', row.status ?? '', 'muted')],
+    ));
+  }
+
+  const matched = agents.rows.filter((r) => r.agent);
+  if (matched.length > 0) {
+    pane.append(agentTable(
+      `${matched.length} matched`,
+      'The asset here, and what Huntress says about the machine it is.',
+      matched,
+      ['Asset', 'EDR', 'Last heard from', 'Tamper protection'],
+      (r) => [
+        text('td', r.name),
+        agentEdrCell(r.agent),
+        agentQuietCell(r.agent, agents.quietAfterDays),
+        agentTamperCell(r.agent),
+      ],
+    ));
+  }
+}
+
+function agentTable(title, blurb, rows, headings, cells) {
+  const wrap = document.createElement('div');
+  const head = cpCard(null);
+  head.append(text('h2', title));
+  if (blurb) head.append(text('p', blurb, 'muted'));
+  wrap.append(head);
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of headings) hr.append(text('th', h));
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    for (const cell of cells(row)) tr.append(cell);
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  card.append(table);
+  wrap.append(card);
+  return wrap;
+}
+
+function agentEdrCell(agent) {
+  const cell = document.createElement('td');
+  if (!agent) { cell.append(text('span', '', 'muted')); return cell; }
+  if (agent.edrInstalled) {
+    cell.append(text('span', 'installed', 'chip ok'));
+    cell.append(text('div', agent.edrVersion, 'muted'));
+  } else {
+    // An agent with no EDR on it. The machine is in Huntress and is
+    // not protected by the thing the client is paying for.
+    cell.append(text('span', 'not installed', 'chip bad'));
+  }
+  return cell;
+}
+
+function agentQuietCell(agent, after) {
+  const cell = document.createElement('td');
+  if (!agent) { cell.append(text('span', '', 'muted')); return cell; }
+  if (agent.unknown) {
+    // Nobody said. Not the same as never having called home, and not
+    // counted as quiet.
+    cell.append(text('span', 'not reported', 'muted'));
+    return cell;
+  }
+  const word = agent.days === 0 ? 'today' : `${agent.days} ${agent.days === 1 ? 'day' : 'days'} ago`;
+  cell.append(text('span', word, agent.quiet ? 'chip warn' : 'muted'));
+  if (agent.quiet) cell.append(text('div', `quiet for ${after} days or more`, 'muted'));
+  return cell;
+}
+
+function agentTamperCell(agent) {
+  const cell = document.createElement('td');
+  const { tamperConfigured: want, tamperActual: got } = agent ?? {};
+  // Null on either side means the agent cannot do it, which is not a
+  // mismatch and must not be drawn as one.
+  if (want === null || want === undefined || got === null || got === undefined) {
+    cell.append(text('span', 'not reported', 'muted'));
+  } else if (want && !got) {
+    cell.append(text('span', 'asked for, not on', 'chip warn'));
+  } else if (want && got) {
+    cell.append(text('span', 'on', 'chip ok'));
+  } else {
+    cell.append(text('span', 'not asked for', 'muted'));
+  }
+  return cell;
 }

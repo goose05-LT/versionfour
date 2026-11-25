@@ -18,6 +18,7 @@ const COLUMNS = `
   summary_fetched_at,
   products, unresponsive_agents_count, outdated_agents_count,
   isolated_agents_count, usage, usage_fetched_at,
+  agents, agents_fetched_at,
   last_error, version, created_at, updated_at
 `;
 
@@ -132,4 +133,29 @@ export async function forget(tenantId, clientId) {
     [tenantId, clientId],
   );
   return rowCount;
+}
+
+// The per machine detail, from the agent sweep.
+//
+// Written apart from the usage reading because they are two different
+// reads with two different ages. A row can have last night's agent
+// list and last week's product usage, and the screen should be able
+// to say so rather than dating both by whichever ran last.
+export async function recordAgents(tenantId, { clientId, orgId, orgName, agents }) {
+  const { rows } = await query(
+    `INSERT INTO huntress_coverage
+       (tenant_id, client_id, org_id, org_name, agents, agents_fetched_at)
+     VALUES ($1, $2, $3, $4, $5, now())
+     ON CONFLICT (tenant_id, client_id) WHERE deleted_at IS NULL
+     DO UPDATE SET
+       org_id = EXCLUDED.org_id,
+       org_name = COALESCE(EXCLUDED.org_name, huntress_coverage.org_name),
+       agents = EXCLUDED.agents,
+       agents_fetched_at = now(),
+       version = huntress_coverage.version + 1,
+       updated_at = now()
+     RETURNING ${COLUMNS}`,
+    [tenantId, clientId, String(orgId), orgName ?? null, JSON.stringify(agents ?? [])],
+  );
+  return camelKeys(rows[0]);
 }

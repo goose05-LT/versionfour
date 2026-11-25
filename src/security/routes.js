@@ -65,6 +65,29 @@ router.get('/clients/:id', async (req, res, next) => {
 // watching. A read of client data, so it is checked and logged like
 // one, and open to anybody who can see the client.
 
+// The machines we have documented, against the machines Huntress is
+// protecting. A read of client data, checked and logged like one.
+router.get('/clients/:id/agents', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    if (!client) return res.status(404).json({ error: 'not found' });
+
+    const result = await securityService.agentsForClient(req.user.tenantId, req.params.id);
+
+    await req.audit({
+      action: Actions.CLIENT_SECURITY_READ,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: req.params.id,
+      detail: { assets: result.counts.documented, agents: result.counts.agents },
+    });
+
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.get('/clients/:id/domains', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);

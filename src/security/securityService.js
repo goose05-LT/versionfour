@@ -30,6 +30,7 @@ import { getHuntressConnector, getEasyDmarcConnector } from '../connectors/index
 import { matchOrganisations, acceptableProposals, sentenceFor as linkSentence } from '../domain/clientLinks.js';
 import { matchDomains, normaliseDomain } from '../domain/domainMatch.js';
 import * as huntress from '../domain/huntressCoverage.js';
+import { QUIET_AFTER_DAYS, agentFrom, groupByOrganisation, matchAgents } from '../domain/huntressAgents.js';
 import * as easydmarc from '../domain/domainAuthentication.js';
 import { groupRows, readingFrom } from '../domain/domainAuthentication.js';
 import { Actions } from '../audit/auditService.js';
@@ -750,4 +751,117 @@ export async function confirmLinks(auditor, tenantId, sourceKey, clientIds, user
     detail: { source: source.key, confirmed: result.confirmed, asked: ids.length },
   });
   return result;
+}
+
+// --- the machines, ours against Huntress's ------------------------------
+
+// The asset types a Huntress agent could be installed on. Keys from
+// domain/assetTypes.js, not guesses: a printer with no agent is not a
+// finding and must not be counted as one.
+const AGENT_ASSET_TYPES = Object.freeze([
+  'server', 'virtualisation_host', 'virtual_machine', 'workstation', 'laptop',
+]);
+
+// The agent sweep. One read of every machine in the account, split by
+// the organisation each belongs to, written against the clients joined
+// to those organisations.
+//
+// Separate from syncCoverage because it is a different read with a
+// different age, and because a client can have a fresh agent list and
+// a stale usage reading. Running it is one call to the vendor either
+// way, so there is nothing to save by folding them together and a
+// date to lose.
+export async function syncAgents(tenantId, { auditor = null, log = null } = {}) {
+  const connector = await getHuntressConnector(tenantId);
+
+  const [organisations, links, raw] = await Promise.all([
+    connector.listOrganisations(),
+    clientLinkStore.listForSource(tenantId, 'huntress'),
+    connector.listAgents(),
+  ]);
+
+  const orgById = new Map(organisations.map((org) => [String(org.id), org]));
+  const byOrg = groupByOrganisation(raw);
+
+  const detail = {
+    organisations: organisations.length,
+    joined: links.length,
+    agents: raw.length,
+    written: 0,
+    missing: 0,
+    // Machines in an organisation no client is joined to. Not an
+    // error, and worth a number: they are protected and invisible.
+    unattributed: 0,
+  };
+
+  const joinedOrgIds = new Set(links.map((l) => String(l.externalId)));
+  for (const [orgId, list] of byOrg) {
+    if (!joinedOrgIds.has(String(orgId))) detail.unattributed += list.length;
+  }
+
+  for (const link of links) {
+    const org = orgById.get(String(link.externalId));
+    if (!org) {
+      detail.missing += 1;
+      continue;
+    }
+    try {
+      const agents = (byOrg.get(String(link.externalId)) ?? []).map(agentFrom);
+      await huntressStore.recordAgents(tenantId, {
+        clientId: link.clientId, orgId: org.id, orgName: org.name, agents,
+      });
+      detail.written += 1;
+    } catch (err) {
+      await huntressStore.recordError(tenantId, link.clientId, err.message ?? 'agent write failed');
+      if (log) log.warn?.(`[huntress] agents for organisation ${org.id} failed: ${err.message}`);
+    }
+  }
+
+  if (auditor) {
+    await auditWith(auditor)({
+      tenantId,
+      action: Actions.CLIENT_SOURCE_LISTED,
+      outcome: 'ok',
+      objectType: 'huntress',
+      detail,
+    });
+  }
+
+  return detail;
+}
+
+// What the client's Assets section asks for: the machines we have
+// documented, against the machines Huntress is protecting.
+export async function agentsForClient(tenantId, clientId) {
+  const [assets, types, coverage, link] = await Promise.all([
+    assetStore.listForClient(tenantId, clientId, { includeArchived: true }),
+    assetTypeStore.listTypes(tenantId),
+    huntressStore.findForClient(tenantId, clientId),
+    clientLinkStore.findForClient(tenantId, clientId, 'huntress'),
+  ]);
+
+  // Only the kinds of asset that could have an agent on them. A
+  // printer with no agent is not a finding and should not be counted
+  // as one.
+  const wanted = new Set(
+    types.filter((t) => AGENT_ASSET_TYPES.includes(t.key)).map((t) => String(t.id)),
+  );
+  const ours = assets.filter((a) => wanted.has(String(a.assetTypeId)));
+
+  const theirs = Array.isArray(coverage?.agents) ? coverage.agents : [];
+  const match = matchAgents({
+    assets: ours.map((a) => ({ id: a.id, name: a.name, status: a.status })),
+    agents: theirs,
+  });
+
+  return {
+    joined: Boolean(link),
+    link: link ? { orgId: link.externalId, orgName: link.externalName } : null,
+    // Absent is not empty: no sweep at all is a different fact from a
+    // sweep that found no machines.
+    read: Array.isArray(coverage?.agents),
+    fetchedAt: coverage?.agentsFetchedAt ?? null,
+    quietAfterDays: QUIET_AFTER_DAYS,
+    ...match,
+  };
 }

@@ -142,6 +142,16 @@ export const IMPORTS = [
     run: async (tenantId, { auditor }) => securityService.syncCoverage(tenantId, { auditor }),
   },
   {
+    key: 'huntressAgents',
+    integration: 'huntress',
+    name: 'Machines',
+    kind: 'huntress_agents',
+    scheduleKey: 'huntress_agents_schedule',
+    reads: 'Every machine Huntress has an agent on, with whether EDR is actually installed and when it last called home. One sweep of the account covers every client, split by organisation afterwards.',
+    ownsRunRow: false,
+    run: async (tenantId, { auditor }) => securityService.syncAgents(tenantId, { auditor }),
+  },
+  {
     key: 'domainAuthentication',
     integration: 'easydmarc',
     name: 'Domain authentication',

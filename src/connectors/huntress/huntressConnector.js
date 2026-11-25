@@ -63,5 +63,17 @@ export function createHuntressConnector(config) {
     };
   }
 
-  return { testConnection, listOrganisations, readOrganisation };
+
+  // Every machine in the account, in one paged sweep.
+  //
+  // organization_id is an OPTIONAL filter on this endpoint, so asking
+  // without it returns the lot and the service splits them by
+  // organisation afterwards. A handful of calls for the whole estate
+  // rather than one per client, which at 60 requests a minute is the
+  // difference between seconds and minutes.
+  async function listAgents({ onPage = null } = {}) {
+    return client.getAll('/v1/agents', 'agents', {}, { onPage, maxPages: 60 });
+  }
+
+  return { testConnection, listOrganisations, readOrganisation, listAgents };
 }

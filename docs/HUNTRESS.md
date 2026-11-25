@@ -352,3 +352,60 @@ The counts above the table gained three: **running per Huntress**,
 **entitled and not running**, and **not calling home**. The middle one is
 the row that matters at 2am and in a QBR, and it did not exist before
 there was something to compare the plan against.
+
+## The machines, 25/11/2026
+
+The coverage row says a client runs EDR and how many agents Huntress
+bills them for. It cannot say **which machine has no agent on it**,
+which is the question somebody actually has.
+
+`GET /v1/agents` takes `organization_id` as an **optional** filter, so
+one paged sweep at 500 a page covers every machine in the account and
+is split by organisation afterwards. A handful of calls for the whole
+estate rather than one per client. Stored on `huntress_coverage` as
+`agents` jsonb with its own `agents_fetched_at`, because the agent
+list and the product usage are two reads with two ages: a client can
+have last night's machines and last week's usage.
+
+### What a machine says about itself
+
+`edr_version` is **null when EDR is not installed**, so an agent can
+be present on a machine EDR does not protect. That is the field the
+whole thing turns on. Beside it: `last_callback_at`,
+`defender_status`, `firewall_status`, and tamper protection
+**configured against actually reported**, which is a real gap worth
+drawing when the two differ.
+
+### Quiet is our word, not theirs
+
+A machine that has not called home in **seven days or more** is drawn
+as quiet, and the screen states the threshold. Huntress has its own
+`unresponsive_agents_count` in `actual_usages`, and the two are kept
+apart rather than reconciled: theirs is a rollup under their
+definition, ours is per machine under a stated one. Neither is
+corrected to match the other.
+
+**Never heard from is not quiet.** An agent with no
+`last_callback_at` reads as "not reported", because nobody saying is
+not a finding about the machine.
+
+### Matched on hostname, and only on hostname
+
+Huntress reports a serial number and our assets have no serial column
+to match it against: it would be in a mapped field if anybody had
+mapped one, which is not something to rely on. So it is hostname,
+case insensitive, domain suffix stripped, and the screen says so.
+
+Two assets sharing a hostname, or two agents sharing one, attach to
+neither. On QSM Fabrication that is ten assets, being five pairs of
+exact duplicate names, each one active record and one inactive. The
+screen lists them, because two records for one machine is worth
+finding on its own.
+
+### Only the types that could have an agent
+
+Server, virtualisation host, virtual machine, workstation and laptop.
+A printer with no agent is not a finding and is not counted as one.
+
+The "no agent" list puts active machines first and says how many are
+inactive or archived, where having no agent is what you would expect.
