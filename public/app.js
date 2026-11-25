@@ -2054,6 +2054,29 @@ function integrationMark(integration) {
   mark.dataset.category = integration.category ?? 'Other';
   mark.textContent = (integration.name ?? '?').trim().charAt(0).toUpperCase();
   mark.setAttribute('aria-hidden', 'true');
+
+  // A real logo where we hold one, the initial where we do not.
+  //
+  // The file is tried rather than announced: the browser finds out by
+  // asking for it, so adding a vendor's mark is dropping an SVG into
+  // public/logos and nothing else. A missing one falls back to the
+  // initial, which is why the initial is drawn first and the image
+  // sits on top of it.
+  //
+  // Served through <img> and never inlined. An SVG can carry script,
+  // and an SVG inlined from our own origin would run it; one loaded
+  // as an image cannot. That matters because these files come from
+  // outside.
+  const key = integration.logo ?? integration.key ?? integration.provider ?? null;
+  if (key) {
+    const img = document.createElement('img');
+    img.className = 'integ-logo';
+    img.src = `/logos/${key}.svg`;
+    img.alt = '';
+    img.addEventListener('error', () => img.remove());
+    mark.append(img);
+  }
+
   return mark;
 }
 
@@ -2935,7 +2958,7 @@ function integrationCard(entry) {
 
   const head = document.createElement('div');
   head.className = 'app-head';
-  head.append(integrationMark({ name: entry.label, category: entry.category }));
+  head.append(integrationMark({ name: entry.label, category: entry.category, key: entry.provider }));
   head.append(text('span', entry.label, 'app-name'));
   if (!entry.available) head.append(text('span', entry.phase ?? 'planned', 'chip'));
   card.append(head);
@@ -3011,7 +3034,7 @@ async function openIntegration(provider, tab = null) {
   const title = document.createElement('div');
   title.className = 'page-head';
   const h = document.createElement('h1');
-  h.append(integrationMark({ name: entry.label, category: entry.category }), text('span', entry.label));
+  h.append(integrationMark({ name: entry.label, category: entry.category, key: entry.provider }), text('span', entry.label));
   title.append(h);
   head.append(title);
   head.append(text('p', entry.blurb, 'lede'));

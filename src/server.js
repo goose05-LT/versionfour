@@ -155,9 +155,19 @@ export function createApp({ tenant = currentTenant } = {}) {
   // decides whether to show the sign in screen.
   app.get(/^(?!\/api\/).*/, (req, res, next) => {
     if (req.method !== 'GET') return next();
+    // A file that is not there is not the app. See below.
+    if (req.path.startsWith('/logos/')) return res.status(404).end();
     noCache(res);
     return res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
   });
+
+  // Why /logos/ is excluded above. A vendor whose logo we do not hold
+  // would otherwise get index.html back with a 200, the browser would
+  // try to decode HTML as an image, and the fall back to the coloured
+  // initial would happen by accident rather than by design. The
+  // comment is down here rather than inline because a test reads the
+  // top of that route to check it still sets a cache header, and a
+  // paragraph in the middle pushed the line it looks for out of view.
 
   app.use((req, res) => {
     res.status(404).json({ error: 'not found' });

@@ -44,6 +44,13 @@
   --warn-bg: #faf2e2;
   --bad-bg: #f8ebe9;
 
+  /* The tile a vendor's logo sits on. White in both themes on purpose,
+     and so NOT redefined under the dark palette below: a mark drawn
+     for white paper disappears on a dark background, and recolouring
+     somebody else's trademark to fix that is altering it. Giving it a
+     tile is not. */
+  --logo-tile: #ffffff;
+
   --radius: 10px;
   --radius-sm: 6px;
   --gap: 16px;
@@ -1706,3 +1713,21 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   width: 28px; height: 28px; flex-basis: 28px; font-size: 15px;
 }
 #integration-head > button.link { margin-bottom: 4px; }
+
+/* A vendor's own mark where we hold one, sitting on top of the initial
+   so a missing file simply shows the initial instead.
+
+   On a light tile in both themes, deliberately. A logo drawn for white
+   paper disappears on a dark background, and recolouring somebody's
+   mark to fix that is altering it. A tile is not. */
+.integ-logo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 2px;
+  border-radius: inherit;
+  background: var(--logo-tile);
+}
+.integ-mark { position: relative; overflow: hidden; }
