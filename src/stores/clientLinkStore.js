@@ -165,3 +165,25 @@ export async function markSeen(tenantId, source, externalIds) {
   );
   return rowCount;
 }
+
+// Several at once. Confirming is a person saying they have looked at
+// the list, and looking at a list is one act rather than sixty, so
+// the screen offers it in one go and this is what that calls.
+//
+// Only rows that are actually matched by name are touched: a client
+// id that is already confirmed, or not joined at all, is skipped
+// rather than counted, so the number that comes back is the number
+// that changed.
+export async function confirmMany(tenantId, source, clientIds, userId) {
+  if (!Array.isArray(clientIds) || clientIds.length === 0) return { confirmed: 0 };
+  const { rowCount } = await query(
+    `UPDATE client_links
+        SET matched_by = 'person', confirmed_by = $4, confirmed_at = now(),
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND source = $2 AND deleted_at IS NULL
+        AND matched_by = 'name'
+        AND client_id = ANY($3::uuid[])`,
+    [tenantId, source, clientIds, userId],
+  );
+  return { confirmed: rowCount };
+}

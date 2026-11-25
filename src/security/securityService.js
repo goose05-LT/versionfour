@@ -723,3 +723,31 @@ export async function adoptDomain(auditor, tenantId, clientId, requested, { user
 
   return asset;
 }
+
+// Confirming a batch. The same decision as confirming one, taken over
+// a list, which is how somebody actually reviews sixty rows.
+//
+// `clientIds` is what the screen had on it. An empty list means
+// confirm every one that is still matched by name, which is the
+// button that says so.
+export async function confirmLinks(auditor, tenantId, sourceKey, clientIds, userId) {
+  const source = sourceFor(sourceKey);
+
+  let ids = Array.isArray(clientIds) ? clientIds.filter(Boolean).map(String) : [];
+  if (ids.length === 0) {
+    const links = await clientLinkStore.listForSource(tenantId, source.key);
+    ids = links.filter((l) => l.matchedBy === 'name').map((l) => String(l.clientId));
+  }
+  if (ids.length === 0) return { confirmed: 0 };
+
+  const result = await clientLinkStore.confirmMany(tenantId, source.key, ids, userId ?? null);
+
+  await auditWith(auditor)({
+    tenantId,
+    action: Actions.CLIENT_LINKED,
+    outcome: 'ok',
+    objectType: source.key,
+    detail: { source: source.key, confirmed: result.confirmed, asked: ids.length },
+  });
+  return result;
+}

@@ -151,6 +151,20 @@ router.put('/sources/:source/clients/:id/link', async (req, res, next) => {
   }
 });
 
+// Several at once. Confirming is a person saying they have looked at
+// the list, and looking at a list is one act rather than sixty.
+// An empty clientIds means every one still matched by name.
+router.post('/sources/:source/clients/confirm', async (req, res, next) => {
+  try {
+    return res.json(await securityService.confirmLinks(
+      req.audit, req.user.tenantId, req.params.source,
+      req.body?.clientIds ?? [], req.user.id,
+    ));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.post('/sources/:source/clients/:id/confirm', async (req, res, next) => {
   try {
     return res.json(await securityService.confirmLink(

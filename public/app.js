@@ -11883,6 +11883,63 @@ async function drawMatching(source, card) {
     card.append(row);
   }
 
+  const unconfirmed = view.rows.filter((r) => r.state === 'linked' && r.matchedBy !== 'person');
+  if (unconfirmed.length > 0) {
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+
+    const count = text('span', '', 'muted');
+    const confirmSelected = document.createElement('button');
+    confirmSelected.className = 'primary';
+
+    const selected = () => [...card.querySelectorAll('.confirm-pick:checked')]
+      .map((box) => box.value);
+
+    const refresh = () => {
+      const n = selected().length;
+      confirmSelected.textContent = n === 0
+        ? `Confirm all ${unconfirmed.length}`
+        : `Confirm ${n} selected`;
+      count.textContent = n === 0
+        ? `${unconfirmed.length} joined by name that nobody has looked at. Tick the ones you have checked, or confirm the lot.`
+        : '';
+    };
+    card.addEventListener('change', (event) => {
+      if (event.target.classList?.contains('confirm-pick')) refresh();
+    });
+
+    confirmSelected.addEventListener('click', async () => {
+      confirmSelected.disabled = true;
+      try {
+        // No selection means all of them, which is what the button
+        // says at that point rather than something it does quietly.
+        const result = await api(`/api/security/sources/${source.key}/clients/confirm`, {
+          method: 'POST',
+          body: { clientIds: selected() },
+        });
+        toast(`Confirmed ${result.confirmed}`, 'ok');
+        await drawMatching(source, card);
+      } catch (err) {
+        toast(err.message, 'bad');
+        confirmSelected.disabled = false;
+      }
+    });
+
+    const all = document.createElement('button');
+    all.textContent = 'Select all';
+    all.addEventListener('click', () => {
+      const boxes = [...card.querySelectorAll('.confirm-pick')];
+      const every = boxes.every((b) => b.checked);
+      for (const box of boxes) box.checked = !every;
+      all.textContent = every ? 'Select all' : 'Clear';
+      refresh();
+    });
+
+    bar.append(confirmSelected, all, count);
+    card.append(bar);
+    refresh();
+  }
+
   if (view.rows.length === 0) {
     card.append(cpEmpty(
       `${source.label} reports no ${view.noun ?? 'records'}`,
@@ -11894,7 +11951,7 @@ async function drawMatching(source, card) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of [`In ${source.label}`, 'State', 'Client here', '']) hr.append(text('th', h));
+  for (const h of ['', `In ${source.label}`, 'State', 'Client here', '']) hr.append(text('th', h));
   thead.append(hr);
   const tbody = document.createElement('tbody');
 
@@ -11909,6 +11966,20 @@ async function drawMatching(source, card) {
 
 function matchRow(source, row, view, card) {
   const tr = document.createElement('tr');
+
+  // Only the rows a bulk confirm would touch get a box. An empty cell
+  // on the others says they are not part of that decision, which a
+  // disabled box would not.
+  const pick = document.createElement('td');
+  if (row.state === 'linked' && row.matchedBy !== 'person') {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'confirm-pick';
+    box.value = row.clientId;
+    box.setAttribute('aria-label', `Confirm ${row.externalName ?? row.externalId}`);
+    pick.append(box);
+  }
+  tr.append(pick);
 
   const org = document.createElement('td');
   org.append(text('div', row.externalName ?? row.externalId));
