@@ -1656,26 +1656,9 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 .nav-category:first-child { border-top: none; margin-top: 0; padding-top: 4px; }
 
-.nav-group.is-integration {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.nav-group.is-integration:hover { background: var(--surface-sunk); color: var(--ink); }
-.nav-group.is-integration[aria-current="true"] {
-  background: var(--surface-sunk);
-  color: var(--ink);
-}
-
-/* The non-clickable ones line up with the clickable ones, so the rail
-   does not look ragged where an integration has no page of its own. */
-.nav-group:not(.is-integration) { display: flex; align-items: center; gap: 8px; }
+/* The heading carries the mark and labels the block. It is not a
+   button: everything you can open is a child of it. */
+.nav-group { display: flex; align-items: center; gap: 8px; }
 
 .integ-mark {
   display: inline-grid;

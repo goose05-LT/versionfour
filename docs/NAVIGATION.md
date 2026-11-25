@@ -69,21 +69,42 @@ connection, nothing else.
 grouped by what kind of system it is:
 
 ```
-PSA        HaloPSA     clients and sites, assets, users, agents
-RMM        NinjaRMM
-SECURITY   Huntress    security coverage
-                       + clients and Huntress organisations
-                       + what its products answer
-           EasyDMARC   domain authentication
-                       + clients and EasyDMARC domain groups
-                       + what its products answer
-NETWORK    Unifi
+PSA
+  HaloPSA
+    Clients and sites
+    Assets
+    Users
+    Agents
+RMM
+  NinjaRMM
+    nothing reads from it yet
+SECURITY
+  Huntress
+    Mapping              clients to organisations, products to features
+    Security coverage
+  EasyDMARC
+    Mapping              clients to domain groups, products to features
+    Domain authentication
+NETWORK
+  Unifi
 ```
 
-An integration with records of its own to join is a page you can open
-from the rail. Halo has none, because its configuration belongs to the
-imports that use it: the asset type map is the asset import's, and it
-is already there.
+**The integration name is a heading, not a button.** It was briefly
+both, with the mapping page behind the name and only the imports listed
+underneath. Glyn found it by clicking everything: *"If I expand
+Huntress or EasyDMARC and click what is under, then there is not much.
+But if I click the heading that is where the mappings are. Not
+obvious."*
+
+Quite. A heading that is also a button, whose children are a different
+kind of thing, puts the page somebody needs first behind the least
+clickable looking element on the screen. So the name labels the block
+and everything you can open is a child of it, mapping first, because an
+import that runs before anything is joined reads nothing.
+
+Halo has no Mapping child, and that is a decision rather than an
+omission. Its configuration belongs to the imports that use it: the
+asset type map is the asset import's, and it already sits there.
 
 Adding a vendor is therefore always the same two steps in the same two
 places, and never a new screen.

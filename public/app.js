@@ -2098,25 +2098,35 @@ function drawImportNav() {
 }
 
 function drawImportNavIntegration(nav, integration) {
-  // Joining clients to the vendor's own records belongs to the
-  // integration, not to any one import, so it is the integration's own
-  // page. Halo has no such page because its configuration belongs to
-  // the imports that use it: the type map is the asset import's.
+  // The heading is a heading. It was briefly a button as well, with
+  // the integration's mapping behind it and only the imports listed
+  // underneath, which put the page somebody needs first behind the
+  // least clickable looking thing on the screen. Glyn found it by
+  // clicking everything, which is not a way to find a screen.
+  //
+  // So: the name labels the block, and everything you can open is a
+  // child of it, in the order you need them. Mapping first, because
+  // an import that runs before anything is joined reads nothing.
+  const head = document.createElement('div');
+  head.className = 'nav-group';
+  head.append(integrationMark(integration), text('span', integration.name));
+  nav.append(head);
+
+  // Joining clients to the vendor's own records, and pointing its
+  // products at our plan features. Belongs to the integration rather
+  // than to any one import. Halo has none, because its configuration
+  // belongs to the imports that use it: the type map is the asset
+  // import's, and it already sits there.
   if (integration.joins) {
-    const head = document.createElement('button');
-    head.type = 'button';
-    head.className = 'nav-group is-integration';
-    head.setAttribute('aria-current', String(
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-current', String(
       state.import.view === 'setup' && state.import.key === integration.key,
     ));
-    head.append(integrationMark(integration), text('span', integration.name));
-    head.addEventListener('click', () => showImportSetup(integration.key));
-    nav.append(head);
-  } else {
-    const head = document.createElement('div');
-    head.className = 'nav-group';
-    head.append(integrationMark(integration), text('span', integration.name));
-    nav.append(head);
+    button.append(text('span', 'Mapping'));
+    if (!integration.connected) button.append(text('span', 'not connected', 'n'));
+    button.addEventListener('click', () => showImportSetup(integration.key));
+    nav.append(button);
   }
 
   {
