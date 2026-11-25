@@ -272,3 +272,20 @@ the probe the next morning corrected them. The same applies here: the
 shape of what Huntress reports, and whether coverage is per endpoint, per
 organisation or both, is a question for the API rather than for a
 whiteboard.
+
+**Probed 25/11/2026. See `HUNTRESS.md`.** Coverage is reported both ways,
+and per organisation it is nearly free: one list call carries agent, SAT
+learner, identity and log source counts for every client, and one call
+per client adds which products are actually active along with how many
+agents have stopped calling home.
+
+Three of the six rows can be answered from it: EDR, SAT and ITDR. Email
+Security cannot, because Huntress sells the product but publishes no per
+organisation count of it, only incidents, and a client with the product
+and no incidents would render identically to a client without it. The
+password manager and EasyDMARC are other vendors.
+
+The real work is the join. Nothing in a Huntress organisation points at a
+Halo client, and `clients` can carry a `halo_id` and nothing else, so
+either a column per vendor goes on or a `client_links` table does.
+`HUNTRESS.md` puts both and does not pick.
