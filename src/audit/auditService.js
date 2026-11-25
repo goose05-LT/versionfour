@@ -61,6 +61,20 @@ export const Actions = {
   ASSET_FIELD_UNMAPPED: 'asset.field.unmapped',
   ASSET_LINKED: 'asset.linked',
   ASSET_UNLINKED: 'asset.unlinked',
+
+  // Joining a client to a system that is not Halo, and reading what that
+  // system says about them. The read of the vendor's own organisation
+  // list is recorded apart from the decision somebody then takes with it,
+  // for the same reason the asset field catalogue read is.
+  CLIENT_SOURCE_LISTED: 'client.source.listed',
+  CLIENT_LINKED: 'client.linked',
+  CLIENT_UNLINKED: 'client.unlinked',
+  FEATURE_SOURCE_MAPPED: 'feature.source.mapped',
+  FEATURE_SOURCE_UNMAPPED: 'feature.source.unmapped',
+  // Opening a client's security posture is a read of client data and is
+  // logged as one. It is the question an attacker inside the building
+  // would ask first.
+  CLIENT_SECURITY_READ: 'client.security.read',
   PROCESS_READ: 'process.read',
   PROCESS_TEMPLATE_CHANGED: 'process.template.changed',
   PROCESS_ADOPTED: 'process.adopted',

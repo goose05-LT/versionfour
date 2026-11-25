@@ -14,6 +14,7 @@ import * as clientImportService from '../clients/clientImportService.js';
 import * as assetService from '../assets/assetService.js';
 import * as agentSyncService from '../users/agentSyncService.js';
 import * as contactImportService from '../contacts/contactImportService.js';
+import * as securityService from '../security/securityService.js';
 
 // The integrations an import can belong to. The name is what the screen
 // calls it; the connector is what has to be configured for it to run.
@@ -35,6 +36,12 @@ export const INTEGRATIONS = [
     name: 'Unifi',
     connector: { kind: 'network', provider: 'unifi' },
     purpose: 'Networks, wifi and the security settings a controller can report.',
+  },
+  {
+    key: 'huntress',
+    name: 'Huntress',
+    connector: { kind: 'security', provider: 'huntress' },
+    purpose: 'Which security products a client is actually running, as against what their plan says they get.',
   },
 ];
 
@@ -101,6 +108,16 @@ export const IMPORTS = [
     // could not describe.
     ownsRunRow: true,
     run: async (tenantId, { auditor, runRow }) => agentSyncService.apply(tenantId, { auditor, runRow }),
+  },
+  {
+    key: 'huntressCoverage',
+    integration: 'huntress',
+    name: 'Security coverage',
+    kind: 'huntress_coverage',
+    scheduleKey: 'huntress_coverage_schedule',
+    reads: 'Which Huntress products each joined client is actually running, and how many of their agents have stopped calling home. One cheap call for every organisation, then one call per client against a limit of 60 a minute.',
+    ownsRunRow: false,
+    run: async (tenantId, { auditor }) => securityService.syncCoverage(tenantId, { auditor }),
   },
 ];
 

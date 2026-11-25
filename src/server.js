@@ -32,6 +32,7 @@ import networkRoutes from './documents/networkRoutes.js';
 import contactRoutes from './contacts/routes.js';
 import linkRoutes from './links/routes.js';
 import searchRoutes from './search/routes.js';
+import securityRoutes from './security/routes.js';
 import * as assetService from './assets/assetService.js';
 import * as scheduler from './sync/scheduler.js';
 import * as tenantStore from './stores/tenantStore.js';
@@ -127,6 +128,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/contacts', contactRoutes);
   app.use('/api/links', linkRoutes);
   app.use('/api/search', searchRoutes);
+  app.use('/api/security', securityRoutes);
 
   // `no-cache` rather than a time, and the difference matters more than
   // it sounds. It does not mean do not store: it means store it and ask

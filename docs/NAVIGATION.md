@@ -41,7 +41,9 @@ Admin
   Roles         jobs people hold
   Systems       where the work happens
   Assets        our asset types, and the fields each one captures
-  Integrations  the credentials for Halo, Ninja, Unifi
+  Security      which client is which Huntress organisation, and which
+                Huntress product answers which plan feature
+  Integrations  the credentials for Halo, Huntress, Ninja, Unifi
   Import        what gets read from them, and on what schedule
   Audit log     who looked at what
 ```

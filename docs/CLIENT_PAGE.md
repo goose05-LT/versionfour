@@ -288,4 +288,41 @@ password manager and EasyDMARC are other vendors.
 The real work is the join. Nothing in a Huntress organisation points at a
 Halo client, and `clients` can carry a `halo_id` and nothing else, so
 either a column per vendor goes on or a `client_links` table does.
-`HUNTRESS.md` puts both and does not pick.
+
+**Glyn picked the table, and it was built the same afternoon.**
+Migration 033, and `HUNTRESS.md` has the whole of it. On this page what
+changed is the last column.
+
+### The in place column now reads something
+
+Six states, and they are six different facts:
+
+| | Means |
+|---|---|
+| running | Huntress lists the product as active, with its count |
+| not running | Huntress listed this client's active products and this is not one |
+| counted, not confirmed | only the quick read has run: a count, but not whether the product is on |
+| not read yet | joined to Huntress, nothing fetched |
+| not joined to Huntress | our gap, not a statement about the client |
+| nobody has checked | no source can answer this one |
+
+Only the first three can be drawn as a chip. The other three are absent,
+not a cross, because "Huntress says they are not running it" and "nobody
+asked" are opposite facts.
+
+Under an EDR row that is running, a second line says how many agents have
+**stopped calling home** or are out of date. Deployed and working are
+different, and that line is the only place the difference shows.
+
+### Three new counts above the table
+
+**running per Huntress**, **entitled and not running**, and **not calling
+home**. The middle one is the number this whole section exists for: they
+pay for it and the system that would run it says they are not running it.
+
+### The provenance block replaced the apology
+
+It used to say nothing reads Huntress. It now says which organisation the
+answers came from and when it was read, that the organisation was matched
+by name if nobody has confirmed it, why the last read failed if it did,
+and how many rows still have no source at all.

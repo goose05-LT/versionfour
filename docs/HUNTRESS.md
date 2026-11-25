@@ -201,7 +201,8 @@ own. That is a decision for Glyn, not for me.
 
 ## What this means for the sync
 
-Stated as a proposal, not as something built.
+Written as a proposal on the morning of 25/11. Built the same afternoon,
+and what follows the list is what it turned into.
 
 1. **A nightly `huntress_org_coverage` row per client**, carrying the
    `actual_usages` breakdown, the organisation id and name it came from,
@@ -225,3 +226,129 @@ Stated as a proposal, not as something built.
 EasyDMARC has its own public API and is the obvious next probe. The
 password manager depends on which one Lindentech standardised on, which
 is not recorded anywhere in VersionFour yet.
+
+---
+
+# Built 25/11/2026
+
+Migration `033_client_links_and_huntress.sql`, three tables.
+
+## The join: `client_links`
+
+Glyn picked the table over a column per vendor. One shape for Huntress,
+Ninja, Unifi, Meraki and whatever follows:
+
+```
+client_links (tenant_id, client_id, source, external_id, external_name,
+              matched_by, confirmed_by, confirmed_at, last_seen_at)
+```
+
+Two unique indexes, both qualified `WHERE deleted_at IS NULL`: one
+organisation per client per source, and one client per organisation per
+source. The second is the important one. **Two clients joined to one
+Huntress organisation would put one client's security posture on another
+client's page**, which is the worst single thing this product could do,
+and an index is the only thing that actually stops it when two
+administrators are on the matching screen at once.
+
+`matched_by` is what a column could not record. A name matching is a
+guess that looked safe; a person choosing is a decision. The screen says
+which, on every joined row, until somebody confirms it.
+
+**Halo is deliberately not moved in here.** `clients.halo_id` is load
+bearing for the client import and its unique index, and moving it is a
+change to the import rather than to the join. `clientIntegrations.js`
+resolves both, so nothing above the store cares which holds the answer.
+
+## The rules, in `domain/clientLinks.js`
+
+Name matching normalises case, punctuation and `&`, and strips one
+trailing company suffix from a short list. **Group, Holdings and
+Services are not on that list**: they are how two different companies
+tell themselves apart, and stripping them is how two clients collapse
+into one match.
+
+Ambiguity runs both ways, and the second direction is the one that bites.
+"Acme" and "Acme Pty Ltd" are two Huntress organisations whose names both
+land on one client. Each row on its own looks like a clean proposal, and
+applied as a batch they would join one client to two organisations.
+A client proposed by more than one organisation is therefore proposed by
+none of them. That was a real bug, caught by a test written before the
+screen existed.
+
+A link whose organisation Huntress stops reporting is **surfaced, never
+deleted**. A short list from a half failed call must not quietly unjoin
+forty clients.
+
+## The mapping: `feature_sources`
+
+Huntress reports products: `edr`, `sat`, `itdr`, `ispm`, `siem`.
+Lindentech sells features: Endpoint Protection, Security Awareness
+Training and the rest. Joining those by name in code is the mistake
+migration 032 was written to avoid one level up, so it is a stored
+decision, same shape as `asset_field_sources`, set on Admin, Security.
+
+No mapping means the Security section says nobody has checked. It does
+not guess from a name.
+
+## The reading: `huntress_coverage`
+
+Header columns for what the screen filters on, a jsonb `usage` for the
+breakdown. **Every count is nullable and none has a default**, which is
+the whole reason the table looks the way it does: a `DEFAULT 0` would
+turn "not synced" into "no agents" across every client at once.
+
+The two halves age independently, because the two calls answer different
+questions:
+
+| | Written by | Says |
+|---|---|---|
+| `summary_fetched_at` | the list call | how many agents, learners, identities, log sources |
+| `usage_fetched_at` | the per organisation call | which products are **active**, and how many agents stopped calling home |
+
+`products` NULL means the detail call has not run. An empty array means
+it ran and Huntress reported none. The screen draws those differently:
+`pending` shows the count and says it does not yet know whether the
+product is on, because **42 agents is not the same statement as "this
+client runs EDR"**. An organisation with three agents left over from a
+trial has agents and no product.
+
+Unjoining a client also forgets its coverage row. A reading taken about
+an organisation this client is no longer joined to must not keep
+answering for them.
+
+## The connector
+
+`huntressClient.js` exposes `get` and `getAll`, and there is no code path
+that could send anything else. The published Huntress API carries
+`DELETE /v1/accounts/{id}` and `POST /v1/agents/{id}/isolation`, which
+pulls a machine off the network, so read only here is enforced by the
+client rather than by intent.
+
+The 60 a minute limit is a sliding window held per client instance, with
+two requests of headroom because our window and theirs do not start at
+the same instant.
+
+The sync is an entry in `sync/imports.js`, so it gets the schedule, the
+run history and the Import screen for free. The detail pass goes **oldest
+first until a 170 second budget is gone** and reports how many are left;
+the next run continues where it stopped. App Service gives a request 230
+seconds, and past about 150 joined clients one pass does not fit.
+
+## The six rows, as built
+
+Three answered, three not, and the screen says which:
+
+| Row | Reads |
+|---|---|
+| EDR | running / not running, agent count, how many stopped calling home |
+| SAT | running / not running, learner count |
+| ITDR | running / not running, identity count |
+| Email Security | nobody has checked |
+| Password manager | nobody has checked |
+| EasyDMARC | nobody has checked |
+
+The counts above the table gained three: **running per Huntress**,
+**entitled and not running**, and **not calling home**. The middle one is
+the row that matters at 2am and in a QBR, and it did not exist before
+there was something to compare the plan against.

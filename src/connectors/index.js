@@ -5,6 +5,7 @@
 
 import * as connectorStore from '../stores/connectorStore.js';
 import { createHaloConnector } from './halo/haloConnector.js';
+import { createHuntressConnector } from './huntress/huntressConnector.js';
 
 export class ConnectorNotConfigured extends Error {
   constructor(provider) {
@@ -45,6 +46,35 @@ export const CATALOGUE = [
       {
         key: 'clientSecret',
         label: 'Client secret',
+        req: true,
+        secret: true,
+        help: 'Stored encrypted. Leave blank to keep the current one.',
+      },
+    ],
+  },
+
+  {
+    kind: 'security',
+    provider: 'huntress',
+    label: 'Huntress',
+    category: 'Security',
+    blurb: 'Which security products a client is actually running, per organisation.',
+    // Read only, and enforced by the client rather than by intent: the
+    // Huntress API can isolate a machine and delete an account, and
+    // huntressClient.js exposes no way to send either.
+    scopes: ['Organisations', 'Product usage'],
+    available: true,
+    fields: [
+      {
+        key: 'apiKey',
+        label: 'API key',
+        req: true,
+        placeholder: 'hk_...',
+        help: 'Generated at <subdomain>.huntress.io. Create it under a role with read access only.',
+      },
+      {
+        key: 'apiSecret',
+        label: 'API secret',
         req: true,
         secret: true,
         help: 'Stored encrypted. Leave blank to keep the current one.',
@@ -96,6 +126,7 @@ export function catalogueFor(provider) {
 
 const FACTORIES = {
   halo: createHaloConnector,
+  huntress: createHuntressConnector,
 };
 
 // The feature service calls this. It returns a connector or throws, and it
@@ -126,4 +157,8 @@ export async function getConnector(tenantId, { kind, provider }) {
 
 export function getHaloConnector(tenantId) {
   return getConnector(tenantId, { kind: 'psa', provider: 'halo' });
+}
+
+export function getHuntressConnector(tenantId) {
+  return getConnector(tenantId, { kind: 'security', provider: 'huntress' });
 }
