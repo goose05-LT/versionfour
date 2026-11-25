@@ -22,26 +22,67 @@ export async function listForSource(tenantId, source) {
   return rows.map(camelKeys);
 }
 
-// A Map from feature id to the vendor key that answers it. What the
-// client Security section asks for.
-export async function keyByFeature(tenantId, source) {
-  const rows = await listForSource(tenantId, source);
-  return new Map(rows.map((row) => [String(row.featureId), row.sourceKey]));
+// Every mapping, whichever vendor it is for. Ordered so that a row
+// read twice is read the same way round both times.
+export async function listAll(tenantId) {
+  const { rows } = await query(
+    `SELECT ${COLUMNS} FROM feature_sources
+      WHERE tenant_id = $1 AND deleted_at IS NULL
+      ORDER BY source, source_key`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+// A Map from feature id to what answers it: { source, sourceKey }.
+//
+// One entry per feature, not one per feature per source. The write
+// path keeps a feature to a single source, because two systems
+// answering one row needs a rule for disagreement and there is no
+// honest one. If two ever existed, the ordering above makes which one
+// wins stable rather than whatever the planner returned first.
+export async function sourceByFeature(tenantId) {
+  const rows = await listAll(tenantId);
+  const map = new Map();
+  for (const row of rows) {
+    const key = String(row.featureId);
+    if (map.has(key)) continue;
+    map.set(key, { source: row.source, sourceKey: row.sourceKey });
+  }
+  return map;
 }
 
 // Map one feature onto one vendor key.
 //
-// The two unique indexes mean a key can only answer one feature and a
-// feature can only have one key per source. Moving a key from one
-// feature to another therefore has to clear it off the old one first,
-// and that is done here rather than left to the caller, because a
-// half applied move leaves the screen showing one product twice.
+// Three things have to be true afterwards, and the first two are what
+// the unique indexes already enforce:
+//
+//   a key answers at most one feature
+//   a feature has at most one key per source
+//   a feature is answered by at most one SOURCE
+//
+// The third is not in the schema, because the index is per source. It
+// is enforced here instead: mapping EasyDMARC onto a feature Huntress
+// already answers clears the Huntress one. Two systems answering one
+// row would need a rule for when they disagree, and "Huntress says
+// running, EasyDMARC says partial" has no honest resolution.
+//
+// Both clears happen before the insert, because a half applied move
+// leaves the screen showing one product twice.
 export async function setSource(tenantId, { featureId, source, sourceKey, createdBy = null }) {
+  // This key is no longer answering any other feature.
   await query(
     `UPDATE feature_sources SET deleted_at = now(), updated_at = now()
       WHERE tenant_id = $1 AND source = $2 AND source_key = $3
         AND feature_id <> $4 AND deleted_at IS NULL`,
     [tenantId, source, sourceKey, featureId],
+  );
+
+  // And no other vendor is answering this feature.
+  await query(
+    `UPDATE feature_sources SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND feature_id = $2 AND source <> $3 AND deleted_at IS NULL`,
+    [tenantId, featureId, source],
   );
 
   const { rows } = await query(
@@ -64,6 +105,18 @@ export async function clearSource(tenantId, featureId, source) {
     `UPDATE feature_sources SET deleted_at = now(), updated_at = now()
       WHERE tenant_id = $1 AND feature_id = $2 AND source = $3 AND deleted_at IS NULL`,
     [tenantId, featureId, source],
+  );
+  return rowCount;
+}
+
+// Whichever vendor was answering it. The screen offers one control per
+// feature, because a feature has one source, so clearing it should not
+// need the caller to know which one it was.
+export async function clearAllForFeature(tenantId, featureId) {
+  const { rowCount } = await query(
+    `UPDATE feature_sources SET deleted_at = now(), updated_at = now()
+      WHERE tenant_id = $1 AND feature_id = $2 AND deleted_at IS NULL`,
+    [tenantId, featureId],
   );
   return rowCount;
 }

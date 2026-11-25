@@ -43,6 +43,12 @@ export const INTEGRATIONS = [
     connector: { kind: 'security', provider: 'huntress' },
     purpose: 'Which security products a client is actually running, as against what their plan says they get.',
   },
+  {
+    key: 'easydmarc',
+    name: 'EasyDMARC',
+    connector: { kind: 'security', provider: 'easydmarc' },
+    purpose: 'Whether the domains a client sends from are published at enforcement, so nobody else can send as them.',
+  },
 ];
 
 export const IMPORTS = [
@@ -118,6 +124,16 @@ export const IMPORTS = [
     reads: 'Which Huntress products each joined client is actually running, and how many of their agents have stopped calling home. One cheap call for every organisation, then one call per client against a limit of 60 a minute.',
     ownsRunRow: false,
     run: async (tenantId, { auditor }) => securityService.syncCoverage(tenantId, { auditor }),
+  },
+  {
+    key: 'domainAuthentication',
+    integration: 'easydmarc',
+    name: 'Domain authentication',
+    kind: 'easydmarc_domains',
+    scheduleKey: 'easydmarc_domains_schedule',
+    reads: 'Every domain under each joined client, with its DMARC policy, whether the client sends from it, and how much of their mail is passing. One call per client against a limit of 60 a minute.',
+    ownsRunRow: false,
+    run: async (tenantId, { auditor }) => securityService.syncDomainAuthentication(tenantId, { auditor }),
   },
 ];
 

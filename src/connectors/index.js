@@ -6,6 +6,7 @@
 import * as connectorStore from '../stores/connectorStore.js';
 import { createHaloConnector } from './halo/haloConnector.js';
 import { createHuntressConnector } from './huntress/huntressConnector.js';
+import { createEasyDmarcConnector } from './easydmarc/easydmarcConnector.js';
 
 export class ConnectorNotConfigured extends Error {
   constructor(provider) {
@@ -82,6 +83,36 @@ export const CATALOGUE = [
     ],
   },
 
+  {
+    kind: 'security',
+    provider: 'easydmarc',
+    label: 'EasyDMARC',
+    category: 'Security',
+    blurb: 'Whether a client\'s sending domains are published at enforcement, and how much of their mail passes.',
+    // Read only, and enforced by an allow list of method and path
+    // pairs rather than by the verb: EasyDMARC uses POST for reads,
+    // and the same API can delete an organisation and mint a login
+    // link into a client's tenancy.
+    scopes: ['Organisations', 'Domains'],
+    available: true,
+    fields: [
+      {
+        key: 'clientId',
+        label: 'Client ID',
+        req: true,
+        placeholder: 'api.xxxxxxxx',
+        help: 'Admin Console, Public API, Generate Key. EasyDMARC have to enable API access for the account first.',
+      },
+      {
+        key: 'clientSecret',
+        label: 'Client secret',
+        req: true,
+        secret: true,
+        help: 'Stored encrypted. Leave blank to keep the current one.',
+      },
+    ],
+  },
+
   // Listed so the roadmap is visible on the screen rather than only in the
   // docs. Not configurable until the phase that builds them lands, and
   // saying so beats a form that silently does nothing.
@@ -127,6 +158,7 @@ export function catalogueFor(provider) {
 const FACTORIES = {
   halo: createHaloConnector,
   huntress: createHuntressConnector,
+  easydmarc: createEasyDmarcConnector,
 };
 
 // The feature service calls this. It returns a connector or throws, and it
@@ -161,4 +193,8 @@ export function getHaloConnector(tenantId) {
 
 export function getHuntressConnector(tenantId) {
   return getConnector(tenantId, { kind: 'security', provider: 'huntress' });
+}
+
+export function getEasyDmarcConnector(tenantId) {
+  return getConnector(tenantId, { kind: 'security', provider: 'easydmarc' });
 }

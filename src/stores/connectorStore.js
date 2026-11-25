@@ -13,6 +13,7 @@ import { encrypt, decrypt, mask, isMask, isEncrypted } from '../secretbox.js';
 export const SECRET_KEYS = {
   halo: ['clientSecret'],
   huntress: ['apiSecret'],
+  easydmarc: ['clientSecret'],
   ninja: ['clientSecret'],
   unifi: ['apiKey'],
   meraki: ['apiKey'],

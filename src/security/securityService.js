@@ -1,39 +1,75 @@
 // What a client is actually protected by, and the joining that makes it
 // answerable.
 //
-// Three jobs, in the order they have to happen:
+// Three jobs, in the order they have to happen, and they are the same
+// three whichever vendor is answering:
 //
-//   1. join each client to a Huntress organisation      (matching)
-//   2. say which Huntress product answers which feature (mapping)
-//   3. read what Huntress says and store it             (sync)
+//   1. join each client to an organisation over there   (matching)
+//   2. say which of their products answers which feature (mapping)
+//   3. read what they say and store it                   (sync)
 //
-// The rules live in domain/clientLinks.js and domain/huntressCoverage.js
-// so they are testable without a database or a vendor. This orchestrates.
+// Two sources today. Huntress reports whether a product is active for
+// an organisation; EasyDMARC reports whether a client's sending domains
+// are published at enforcement. They answer different plan features and
+// neither may answer the other's.
+//
+// The rules live in domain/clientLinks.js, domain/huntressCoverage.js
+// and domain/domainAuthentication.js so they are testable without a
+// database or a vendor. This orchestrates.
 
 import * as clientStore from '../stores/clientStore.js';
 import * as clientLinkStore from '../stores/clientLinkStore.js';
 import * as featureSourceStore from '../stores/featureSourceStore.js';
 import * as huntressStore from '../stores/huntressStore.js';
+import * as domainAuthStore from '../stores/domainAuthStore.js';
 import * as planService from '../plans/planService.js';
 import * as planStore from '../stores/planStore.js';
-import { getHuntressConnector } from '../connectors/index.js';
+import { getHuntressConnector, getEasyDmarcConnector } from '../connectors/index.js';
 import { matchOrganisations, acceptableProposals, sentenceFor as linkSentence } from '../domain/clientLinks.js';
-import { PRODUCTS, coverageFor, sentenceFor } from '../domain/huntressCoverage.js';
+import * as huntress from '../domain/huntressCoverage.js';
+import * as easydmarc from '../domain/domainAuthentication.js';
 import { Actions } from '../audit/auditService.js';
 
-export const SOURCE = 'huntress';
-
-// App Service gives a request 230 seconds. A detail pass is one request
-// per joined client at 60 a minute, so past about 150 clients it would
-// not finish inside one. Rather than guess, it reads oldest first until
-// the budget is gone and says how many are left; the next run continues
-// where this one stopped.
+// App Service gives a request 230 seconds. Both syncs are one request
+// per joined client at 60 a minute, so past about 150 clients neither
+// finishes inside one. Rather than guess, they read oldest first until
+// the budget is gone and say how many are left; the next run continues
+// where the last one stopped.
 const DEFAULT_BUDGET_MS = 170_000;
 
-// An auditor arrives two ways in this codebase: a bare function from a
-// route (req.audit) and an object carrying .audit from the scheduler, so
-// an import can be recorded with nobody logged in. Taking both beats
-// picking one and breaking the other caller.
+// One entry per vendor that can answer a Security row. Adding a third
+// is this object plus a domain module, not a new screen.
+const SOURCES = Object.freeze({
+  huntress: {
+    key: 'huntress',
+    label: 'Huntress',
+    products: huntress.PRODUCTS,
+    connector: getHuntressConnector,
+    store: huntressStore,
+    sentenceFor: huntress.sentenceFor,
+    // The two modules take their reading under different names,
+    // because they are different readings. Normalised here rather than
+    // bent to match in the domain, where the names mean something.
+    coverageFor: ({ sourceKey, reading, linked }) =>
+      huntress.coverageFor({ sourceKey, coverage: reading, linked }),
+  },
+  easydmarc: {
+    key: 'easydmarc',
+    label: 'EasyDMARC',
+    products: easydmarc.PRODUCTS,
+    connector: getEasyDmarcConnector,
+    store: domainAuthStore,
+    sentenceFor: easydmarc.sentenceFor,
+    coverageFor: ({ sourceKey, reading, linked }) =>
+      easydmarc.coverageFor({ sourceKey, reading, linked }),
+  },
+});
+
+export const SOURCE_KEYS = Object.freeze(Object.keys(SOURCES));
+
+// Kept for the callers that predate there being two.
+export const SOURCE = 'huntress';
+
 function auditWith(auditor) {
   if (typeof auditor === 'function') return auditor;
   if (typeof auditor?.audit === 'function') return (entry) => auditor.audit(entry);
@@ -46,18 +82,25 @@ function badRequest(message) {
   return err;
 }
 
+function sourceFor(key) {
+  const source = SOURCES[String(key ?? '').trim()];
+  if (!source) throw badRequest('That is not a system this reads security from.');
+  return source;
+}
+
 // --- matching ------------------------------------------------------------
 
-// The Huntress organisation list, live, against our clients. One or two
+// A vendor's organisation list, live, against our clients. One or two
 // requests, so this is cheap enough to be a page load.
-export async function matchingView(auditor, tenantId) {
+export async function matchingView(auditor, tenantId, sourceKey) {
+  const source = sourceFor(sourceKey);
   const audit = auditWith(auditor);
-  const connector = await getHuntressConnector(tenantId);
+  const connector = await source.connector(tenantId);
 
   const [organisations, clients, links] = await Promise.all([
     connector.listOrganisations(),
     clientStore.list(tenantId, { limit: 5000, includeArchived: true }),
-    clientLinkStore.listForSource(tenantId, SOURCE),
+    clientLinkStore.listForSource(tenantId, source.key),
   ]);
 
   // Reading the vendor's own list is a read of the vendor, not of a
@@ -66,8 +109,8 @@ export async function matchingView(auditor, tenantId) {
     tenantId,
     action: Actions.CLIENT_SOURCE_LISTED,
     outcome: 'ok',
-    objectType: 'huntress',
-    detail: { organisations: organisations.length },
+    objectType: source.key,
+    detail: { source: source.key, organisations: organisations.length },
   });
 
   const result = matchOrganisations({
@@ -78,22 +121,25 @@ export async function matchingView(auditor, tenantId) {
 
   // Noting that the vendor still has these ids. Never a delete: a short
   // list from a half failed call must not unjoin forty clients.
-  await clientLinkStore.markSeen(tenantId, SOURCE, organisations.map((o) => o.id));
+  await clientLinkStore.markSeen(tenantId, source.key, organisations.map((o) => o.id));
 
   return {
+    source: source.key,
+    label: source.label,
     ...result,
     rows: result.rows.map((row) => ({ ...row, sentence: linkSentence(row.state, row.reason) })),
   };
 }
 
-export async function linkClient(auditor, tenantId, { clientId, externalId, externalName, userId }) {
+export async function linkClient(auditor, tenantId, sourceKey, { clientId, externalId, externalName, userId }) {
+  const source = sourceFor(sourceKey);
   const audit = auditWith(auditor);
   if (!clientId || !externalId) throw badRequest('A client and an organisation are both needed.');
 
   let link;
   try {
     link = await clientLinkStore.link(tenantId, {
-      clientId, source: SOURCE, externalId, externalName,
+      clientId, source: source.key, externalId, externalName,
       matchedBy: 'person', confirmedBy: userId ?? null,
     });
   } catch (err) {
@@ -102,7 +148,7 @@ export async function linkClient(auditor, tenantId, { clientId, externalId, exte
     // which is the worst single thing this product could do, so it is a
     // refusal with a sentence rather than a 500.
     if (err.code === '23505') {
-      throw badRequest('That Huntress organisation is already joined to another client. Unjoin it there first.');
+      throw badRequest(`That ${source.label} organisation is already joined to another client. Unjoin it there first.`);
     }
     throw err;
   }
@@ -113,17 +159,19 @@ export async function linkClient(auditor, tenantId, { clientId, externalId, exte
     outcome: 'ok',
     objectType: 'client',
     objectId: clientId,
-    detail: { source: SOURCE, externalId: String(externalId) },
+    detail: { source: source.key, externalId: String(externalId) },
   });
   return link;
 }
 
-export async function unlinkClient(auditor, tenantId, clientId) {
+export async function unlinkClient(auditor, tenantId, sourceKey, clientId) {
+  const source = sourceFor(sourceKey);
   const audit = auditWith(auditor);
-  const removed = await clientLinkStore.unlink(tenantId, clientId, SOURCE);
+
+  const removed = await clientLinkStore.unlink(tenantId, clientId, source.key);
   // A reading taken about an organisation this client is no longer
   // joined to must not keep answering for them.
-  const forgotten = await huntressStore.forget(tenantId, clientId);
+  const forgotten = await source.store.forget(tenantId, clientId);
 
   await audit({
     tenantId,
@@ -131,7 +179,7 @@ export async function unlinkClient(auditor, tenantId, clientId) {
     outcome: removed > 0 ? 'ok' : 'noop',
     objectType: 'client',
     objectId: clientId,
-    detail: { source: SOURCE, coverageForgotten: forgotten },
+    detail: { source: source.key, readingForgotten: forgotten },
   });
   return { removed, forgotten };
 }
@@ -140,54 +188,58 @@ export async function unlinkClient(auditor, tenantId, clientId) {
 // they are recorded as matched by name rather than by a person, because
 // nobody looked at them one at a time and the screen should keep saying
 // so.
-export async function acceptProposals(auditor, tenantId) {
+export async function acceptProposals(auditor, tenantId, sourceKey) {
+  const source = sourceFor(sourceKey);
   const audit = auditWith(auditor);
-  const view = await matchingView(auditor, tenantId);
+
+  const view = await matchingView(auditor, tenantId, source.key);
   const proposals = acceptableProposals(view);
   if (proposals.length === 0) return { linked: 0, refused: [] };
 
-  const result = await clientLinkStore.linkMany(tenantId, SOURCE, proposals, { matchedBy: 'name' });
+  const result = await clientLinkStore.linkMany(tenantId, source.key, proposals, { matchedBy: 'name' });
 
   await audit({
     tenantId,
     action: Actions.CLIENT_LINKED,
     outcome: 'ok',
-    objectType: 'huntress',
-    detail: { source: SOURCE, matchedBy: 'name', linked: result.linked, refused: result.refused.length },
+    objectType: source.key,
+    detail: { source: source.key, matchedBy: 'name', linked: result.linked, refused: result.refused.length },
   });
   return result;
 }
 
-export async function confirmLink(auditor, tenantId, clientId, userId) {
-  const audit = auditWith(auditor);
-  const link = await clientLinkStore.confirm(tenantId, clientId, SOURCE, userId);
-  if (!link) throw badRequest('That client is not joined to Huntress.');
-  await audit({
+export async function confirmLink(auditor, tenantId, sourceKey, clientId, userId) {
+  const source = sourceFor(sourceKey);
+  const link = await clientLinkStore.confirm(tenantId, clientId, source.key, userId);
+  if (!link) throw badRequest(`That client is not joined to ${source.label}.`);
+
+  await auditWith(auditor)({
     tenantId,
     action: Actions.CLIENT_LINKED,
     outcome: 'ok',
     objectType: 'client',
     objectId: clientId,
-    detail: { source: SOURCE, confirmed: true },
+    detail: { source: source.key, confirmed: true },
   });
   return link;
 }
 
 // --- mapping -------------------------------------------------------------
 
-// Which Huntress product answers which plan feature. Five rows of
-// configuration, and without them the Security section says nobody has
-// said rather than guessing from a name.
+// Which vendor product answers which plan feature, across every source.
+// Without it the Security section says nobody has said rather than
+// guessing from a name.
 export async function mappingView(tenantId) {
-  const [all, groups, sources] = await Promise.all([
+  const [all, groups, mappings] = await Promise.all([
     planStore.listFeatures(tenantId),
     planStore.listGroups(tenantId),
-    featureSourceStore.listForSource(tenantId, SOURCE),
+    featureSourceStore.listAll(tenantId),
   ]);
 
   const securityGroupId = groups.find((g) => g.domainKey === 'security')?.id ?? null;
 
-  const byKey = new Map(sources.map((row) => [row.sourceKey, row]));
+  const byPair = new Map(mappings.map((row) => [`${row.source}:${row.sourceKey}`, row]));
+
   const features = all
     .map((f) => ({
       id: f.id,
@@ -203,30 +255,51 @@ export async function mappingView(tenantId) {
       || (a.groupName ?? '').localeCompare(b.groupName ?? '')
       || a.name.localeCompare(b.name));
 
-  return {
-    products: PRODUCTS.map((product) => {
-      const mapped = byKey.get(product.key) ?? null;
+  // Which feature each vendor product answers, and which vendor each
+  // feature is answered by. The second is what stops the screen
+  // offering a feature Huntress already has.
+  const takenBy = new Map(mappings.map((row) => [String(row.featureId), row.source]));
+
+  const products = [];
+  for (const source of Object.values(SOURCES)) {
+    for (const product of source.products) {
+      const mapped = byPair.get(`${source.key}:${product.key}`) ?? null;
       const feature = mapped
         ? features.find((f) => String(f.id) === String(mapped.featureId)) ?? null
         : null;
-      return {
+      products.push({
         ...product,
+        source: source.key,
+        sourceLabel: source.label,
         featureId: mapped?.featureId ?? null,
         featureName: feature?.name ?? null,
-      };
-    }),
-    features,
+      });
+    }
+  }
+
+  return {
+    products,
+    features: features.map((f) => ({
+      ...f,
+      // Named so the screen can say a feature is spoken for rather than
+      // letting somebody set it twice and wonder which won.
+      takenBy: takenBy.get(String(f.id)) ?? null,
+    })),
   };
 }
 
-export async function setFeatureSource(auditor, tenantId, { featureId, sourceKey, userId }) {
-  if (!PRODUCTS.some((p) => p.key === sourceKey)) {
-    throw badRequest('That is not a Huntress product this reads.');
+// `source` is the vendor ('huntress'), `productKey` is their own word
+// for the thing ('edr'). Two different identifiers that both used to be
+// called sourceKey, which is exactly how they get swapped.
+export async function setFeatureSource(auditor, tenantId, { source: vendor, productKey, featureId, userId }) {
+  const source = sourceFor(vendor);
+  if (!source.products.some((p) => p.key === productKey)) {
+    throw badRequest(`That is not a ${source.label} product this reads.`);
   }
   if (!featureId) throw badRequest('A feature is needed.');
 
   const row = await featureSourceStore.setSource(tenantId, {
-    featureId, source: SOURCE, sourceKey, createdBy: userId ?? null,
+    featureId, source: source.key, sourceKey: productKey, createdBy: userId ?? null,
   });
   await auditWith(auditor)({
     tenantId,
@@ -234,63 +307,67 @@ export async function setFeatureSource(auditor, tenantId, { featureId, sourceKey
     outcome: 'ok',
     objectType: 'plan_feature',
     objectId: featureId,
-    detail: { source: SOURCE, sourceKey },
+    detail: { source: source.key, sourceKey: productKey },
   });
   return row;
 }
 
 export async function clearFeatureSource(auditor, tenantId, featureId) {
-  const removed = await featureSourceStore.clearSource(tenantId, featureId, SOURCE);
+  const removed = await featureSourceStore.clearAllForFeature(tenantId, featureId);
   await auditWith(auditor)({
     tenantId,
     action: Actions.FEATURE_SOURCE_UNMAPPED,
     outcome: removed > 0 ? 'ok' : 'noop',
     objectType: 'plan_feature',
     objectId: featureId,
-    detail: { source: SOURCE },
+    detail: { removed },
   });
   return { removed };
 }
 
-// --- the sync ------------------------------------------------------------
+// --- the syncs -----------------------------------------------------------
 
-// Two passes, because there are two calls and they answer two different
-// questions.
-//
-// The summary pass is one or two requests and covers every joined client.
-// The detail pass is one request per client and is the only one that can
-// say whether a product is on, so it is the one that matters and the one
-// that has to be budgeted.
+// Oldest first, until the budget is gone. A client nobody has ever read
+// comes before one read last night, so a run that cannot finish still
+// makes progress on the ones most in need of it.
+function oldestFirst(entries, readAt) {
+  return [...entries].sort((a, b) => {
+    const left = readAt.get(String(a.link.clientId));
+    const right = readAt.get(String(b.link.clientId));
+    if (!left && !right) return 0;
+    if (!left) return -1;
+    if (!right) return 1;
+    return new Date(left) - new Date(right);
+  });
+}
+
+// Huntress. Two passes, because there are two calls and they answer two
+// different questions. The summary pass is one or two requests and
+// covers every joined client; the detail pass is one request per client
+// and is the only one that can say whether a product is on.
 export async function syncCoverage(tenantId, { auditor = null, budgetMs = DEFAULT_BUDGET_MS, log = null } = {}) {
   const started = Date.now();
   const connector = await getHuntressConnector(tenantId);
 
   const [organisations, links] = await Promise.all([
     connector.listOrganisations(),
-    clientLinkStore.listForSource(tenantId, SOURCE),
+    clientLinkStore.listForSource(tenantId, 'huntress'),
   ]);
 
   const orgById = new Map(organisations.map((org) => [String(org.id), org]));
-  await clientLinkStore.markSeen(tenantId, SOURCE, organisations.map((o) => o.id));
+  await clientLinkStore.markSeen(tenantId, 'huntress', organisations.map((o) => o.id));
 
   const detail = {
     organisations: organisations.length,
     joined: links.length,
-    summaries: 0,
-    usages: 0,
-    missing: 0,
-    failed: 0,
-    remaining: 0,
+    summaries: 0, usages: 0, missing: 0, failed: 0, remaining: 0,
   };
 
-  // Pass one. Free, so everybody gets it.
   const live = [];
   for (const link of links) {
     const org = orgById.get(String(link.externalId));
     if (!org) {
       detail.missing += 1;
-      // The reading is left exactly as it was. The row now says why it
-      // is going to keep getting older.
       await huntressStore.recordError(
         tenantId, link.clientId,
         'Huntress no longer reports the organisation this client is joined to.',
@@ -304,24 +381,11 @@ export async function syncCoverage(tenantId, { auditor = null, budgetMs = DEFAUL
     live.push({ link, org });
   }
 
-  // Pass two, oldest first, until the budget is gone. A client nobody
-  // has ever read comes before one read last night.
   const existing = await huntressStore.listForTenant(tenantId);
   const readAt = new Map(existing.map((row) => [String(row.clientId), row.usageFetchedAt ?? null]));
-  live.sort((a, b) => {
-    const left = readAt.get(String(a.link.clientId));
-    const right = readAt.get(String(b.link.clientId));
-    if (!left && !right) return 0;
-    if (!left) return -1;
-    if (!right) return 1;
-    return new Date(left) - new Date(right);
-  });
 
-  for (const { link, org } of live) {
-    if (Date.now() - started > budgetMs) {
-      detail.remaining += 1;
-      continue;
-    }
+  for (const { link, org } of oldestFirst(live, readAt)) {
+    if (Date.now() - started > budgetMs) { detail.remaining += 1; continue; }
     try {
       const read = await connector.readOrganisation(org.id);
       await huntressStore.recordUsage(tenantId, {
@@ -351,52 +415,172 @@ export async function syncCoverage(tenantId, { auditor = null, budgetMs = DEFAUL
   return detail;
 }
 
+// EasyDMARC. One pass, because there is one call: EasyDMARC has no
+// cheap all-organisations summary to take first.
+export async function syncDomainAuthentication(tenantId, { auditor = null, budgetMs = DEFAULT_BUDGET_MS, log = null } = {}) {
+  const started = Date.now();
+  const connector = await getEasyDmarcConnector(tenantId);
+
+  const [organisations, links] = await Promise.all([
+    connector.listOrganisations(),
+    clientLinkStore.listForSource(tenantId, 'easydmarc'),
+  ]);
+
+  const orgById = new Map(organisations.map((org) => [String(org.id), org]));
+  await clientLinkStore.markSeen(tenantId, 'easydmarc', organisations.map((o) => o.id));
+
+  const detail = {
+    organisations: organisations.length,
+    joined: links.length,
+    read: 0, missing: 0, failed: 0, remaining: 0,
+  };
+
+  const live = [];
+  for (const link of links) {
+    const org = orgById.get(String(link.externalId));
+    if (!org) {
+      detail.missing += 1;
+      await domainAuthStore.recordError(
+        tenantId, link.clientId,
+        'EasyDMARC no longer reports the organisation this client is joined to.',
+      );
+      continue;
+    }
+    live.push({ link, org });
+  }
+
+  const existing = await domainAuthStore.listForTenant(tenantId);
+  const readAt = new Map(existing.map((row) => [String(row.clientId), row.fetchedAt ?? null]));
+
+  for (const { link, org } of oldestFirst(live, readAt)) {
+    if (Date.now() - started > budgetMs) { detail.remaining += 1; continue; }
+    try {
+      const reading = await connector.readDomains(org.id);
+      await domainAuthStore.record(tenantId, {
+        clientId: link.clientId, orgId: org.id, orgName: org.name, reading,
+      });
+      detail.read += 1;
+    } catch (err) {
+      detail.failed += 1;
+      await domainAuthStore.recordError(tenantId, link.clientId, err.message ?? 'read failed');
+      if (log) log.warn?.(`[easydmarc] organisation ${org.id} failed: ${err.message}`);
+    }
+  }
+
+  if (auditor) {
+    await auditWith(auditor)({
+      tenantId,
+      action: Actions.CLIENT_SOURCE_LISTED,
+      outcome: detail.failed > 0 ? 'partial' : 'ok',
+      objectType: 'easydmarc',
+      detail,
+    });
+  }
+
+  return detail;
+}
+
 // --- what the client page asks for ---------------------------------------
 
 // The Security section. The plan rows for the security group, each with
-// what Huntress says about it, and the honest sentence when it cannot
-// say anything.
+// whatever the system mapped to it says, and the honest sentence when
+// nothing can say anything.
 export async function forClient(tenantId, clientId) {
-  const [plan, sources, coverage, link] = await Promise.all([
+  const [plan, mapped, links, huntressRow, domainRow] = await Promise.all([
     planService.forClient(tenantId, clientId),
-    featureSourceStore.keyByFeature(tenantId, SOURCE),
+    featureSourceStore.sourceByFeature(tenantId),
+    clientLinkStore.listForClient(tenantId, clientId),
     huntressStore.findForClient(tenantId, clientId),
-    clientLinkStore.findForClient(tenantId, clientId, SOURCE),
+    domainAuthStore.findForClient(tenantId, clientId),
   ]);
+
+  const readings = { huntress: huntressRow, easydmarc: domainRow };
+  const linkBySource = new Map(links.map((link) => [link.source, link]));
 
   const group = (plan.groups ?? []).find((g) => g.domainKey === 'security') ?? null;
   const rows = group
     ? (plan.features ?? []).filter((f) => String(f.groupId) === String(group.id))
     : [];
 
-  const linked = Boolean(link);
-
   return {
     group,
     onPlan: plan.onPlan,
-    link: link
-      ? {
-        orgId: link.externalId,
-        orgName: link.externalName,
-        matchedBy: link.matchedBy,
-        confirmedAt: link.confirmedAt,
-      }
-      : null,
-    coverage: coverage
-      ? {
-        orgId: coverage.orgId,
-        orgName: coverage.orgName,
-        summaryFetchedAt: coverage.summaryFetchedAt,
-        usageFetchedAt: coverage.usageFetchedAt,
-        lastError: coverage.lastError,
-      }
-      : null,
+    // One block per vendor, so the screen can say where each answer
+    // came from and when, rather than naming one system for all of
+    // them.
+    sources: Object.values(SOURCES).map((source) => {
+      const link = linkBySource.get(source.key) ?? null;
+      const reading = readings[source.key] ?? null;
+      return {
+        key: source.key,
+        label: source.label,
+        link: link
+          ? {
+            orgId: link.externalId,
+            orgName: link.externalName,
+            matchedBy: link.matchedBy,
+            confirmedAt: link.confirmedAt,
+          }
+          : null,
+        reading: reading
+          ? {
+            orgName: reading.orgName ?? null,
+            // Huntress has two readings with two ages; EasyDMARC has
+            // one. Whichever is the freshest statement about products
+            // is the one the screen should date.
+            fetchedAt: reading.usageFetchedAt ?? reading.fetchedAt ?? reading.summaryFetchedAt ?? null,
+            lastError: reading.lastError ?? null,
+          }
+          : null,
+      };
+    }),
     features: rows.map((feature) => {
-      const sourceKey = sources.get(String(feature.featureId ?? feature.id)) ?? null;
-      const state = coverageFor({ sourceKey, coverage, linked });
+      const id = String(feature.featureId ?? feature.id);
+      const mapping = mapped.get(id) ?? null;
+
+      if (!mapping) {
+        return {
+          ...feature,
+          inPlace: {
+            state: 'notMapped',
+            source: null,
+            sourceKey: null,
+            count: null,
+            sentence: 'Nobody has said what answers this.',
+          },
+        };
+      }
+
+      const source = SOURCES[mapping.source] ?? null;
+      if (!source) {
+        // A mapping to a vendor this build no longer has. Said, not
+        // swallowed: it is a row that used to be answered and is not.
+        return {
+          ...feature,
+          inPlace: {
+            state: 'notMapped',
+            source: mapping.source,
+            sourceKey: mapping.sourceKey,
+            count: null,
+            sentence: `Nothing here reads ${mapping.source} any more.`,
+          },
+        };
+      }
+
+      const state = source.coverageFor({
+        sourceKey: mapping.sourceKey,
+        reading: readings[source.key] ?? null,
+        linked: linkBySource.has(source.key),
+      });
+
       return {
         ...feature,
-        inPlace: { ...state, sentence: sentenceFor(state.state) },
+        inPlace: {
+          ...state,
+          source: source.key,
+          sourceLabel: source.label,
+          sentence: source.sentenceFor(state.state),
+        },
       };
     }),
   };

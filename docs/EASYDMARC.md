@@ -223,20 +223,87 @@ product answers this." True for fifteen of the rows, and wrong for the
 one that is EasyDMARC's, and for Password Management, which is somebody
 else's again. It now names no vendor, and a test holds it that way.
 
-## What building it would take
+---
 
-Noted so the size is known, not as a plan.
+# Built 25/11/2026
 
-- `easydmarcClient.js`: token caching with a 300 second life, manual
-  redirect handling on the token call, 429 and `Retry-After`, and an
-  explicit allow list of the method and path pairs that read.
-- `easydmarcConnector.js`: `testConnection` on `GET /v1/partners/me`,
-  which names the partner and says whether it is RESELLER or STANDARD,
-  plus `listOrganisations` and `readDomains`.
-- A catalogue row, a secret key entry for the client secret, a registry
-  line, and `source: 'easydmarc'` in `client_links`. No new join table.
-- A `domain_authentication` reading per client, in the same two tier
-  shape as `huntress_coverage`, because the same two tiers exist.
-- `setFeatureSource` currently validates against the Huntress product
-  list, so a second source needs a catalogue per source rather than one
-  hard coded list.
+Route A. Migration `035_domain_authentication_reading.sql`, one table,
+and **no new join**: an EasyDMARC organisation is a client exactly as a
+Huntress organisation is, so `client_links` carries it with
+`source = 'easydmarc'`. That is the whole reason it was built as a
+table rather than a column, one day earlier.
+
+Route B, the batched DNS lookup, is **not built**. It is on the allow
+list in the client so it can be, but it depends on the domain assets
+holding real domain names and nobody has checked that. Building on
+unverified data is the thing these two days have been about.
+
+## Read only, enforced differently
+
+`huntressClient.js` is safe because it exposes `get` and nothing else.
+That does not work here, so `easydmarcClient.js` holds an explicit allow
+list:
+
+```
+GET   /v1/partners/me
+GET   /v1/organizations
+GET   /v1/domains
+POST  /v1/domains/overview
+POST  /v1/dns-lookup/dmarc/batch
+```
+
+Exact strings, not a pattern, because a pattern is how
+`/v1/domains/overview` quietly becomes `/v1/domains/{domain}` with a
+DELETE next to it. Anything else throws before a request is built.
+
+The redirect handling is manual, for the reason the probe found: Node's
+`fetch` rewrites a 302 POST to a GET, so a redirected token request
+would arrive empty and look like bad credentials. It follows one hop,
+and only within `api2.easydmarc.com`, because a redirect carrying a
+client secret off their host is not one to follow.
+
+Both published response envelopes are read, `{ data, meta }` and
+`{ items, total }`, since the spec and the guide disagree and only one
+of them is right. `pageSize` is always sent, because the spec says it
+defaults to 1.
+
+## What the reading holds
+
+`sending` and `parked` are counted apart, and the enforcement counts are
+of sending domains only. A parked domain at `p=reject` is correct and
+expected and says nothing about whether the client is protected when
+they send.
+
+`missing` and `none` are counted apart too. No record at all and a
+record set to monitor are different problems for different people.
+
+The compliance percentage is stored with `window_start` and
+`window_end`, because the figure is over a date range and without the
+range it is a number nobody can check. The screen prints both or
+neither.
+
+## A state the Huntress module does not have
+
+`partial`. A Huntress product is on or off for an organisation. Domain
+authentication is per domain, and three of a client's four sending
+domains being at reject is neither protected nor unprotected. The cell
+reads **partly**, with "3 of 4 sending domains at enforcement" under it,
+and that row counts towards **entitled and not running** on a client who
+pays for it.
+
+## One source per feature, now enforced
+
+The mapping screen is one table across both vendors, and a feature one
+vendor already answers is not offered to the other. The write path
+enforces it as well as the screen: mapping EasyDMARC onto a feature
+Huntress answers clears the Huntress one, because two systems answering
+one row would need a rule for when they disagree and "Huntress says
+running, EasyDMARC says partly" has no honest resolution.
+
+## What has not been driven
+
+Everything above was driven in a browser against a seeded reading. **No
+call has been made to EasyDMARC**, because API access has to be enabled
+by their sales team first. So the credentials path, the token exchange,
+the redirect handling and the real response shapes are written from the
+published contract and tested against it, not against the live API.

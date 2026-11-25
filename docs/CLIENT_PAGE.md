@@ -336,8 +336,19 @@ name matching mistake one level up. Either a feature gets added for it,
 or it belongs on the Domains section as a fact about a domain rather
 than an entitlement, or both.
 
-Until that is decided the row keeps saying nobody has checked, which is
-accurate.
+**Built 25/11/2026.** Migration 034 added the feature, 035 added the
+reading, and the connector is in. The in place column gained a seventh
+state, **partly**, because domain authentication is per domain and
+three of four sending domains at reject is neither protected nor
+unprotected. A partly row on a client who pays for it counts towards
+entitled and not running.
+
+The provenance block under the table now writes one line per system,
+since Huntress and EasyDMARC are joined and read independently and one
+sentence covering both would be wrong about one of them.
+
+Nothing has called EasyDMARC yet: they have to enable API access for
+the account first.
 
 ### The provenance block replaced the apology
 

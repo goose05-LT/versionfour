@@ -11257,7 +11257,8 @@ async function openClientSecurity(clientId, pane) {
   // The row that matters at 2am and in a QBR: they pay for it and the
   // system that would run it says they are not running it. Drawn apart
   // from the entitlement counts, because it is a different question.
-  const gaps = rows.filter((r) => r.included === 'yes' && r.inPlace?.state === 'inactive');
+  const gaps = rows.filter((r) => r.included === 'yes'
+    && (r.inPlace?.state === 'inactive' || r.inPlace?.state === 'partial'));
   const running = rows.filter((r) => r.inPlace?.state === 'active');
   const unwell = rows.filter((r) => (r.inPlace?.health?.unresponsiveAgents ?? 0) > 0);
   if (running.length > 0 || gaps.length > 0 || unwell.length > 0) {
@@ -11336,36 +11337,49 @@ function securityProvenance(result, rows) {
   note.className = 'notice';
   note.append(text('div', 'Entitled to it and running it are two different questions.'));
 
-  if (!result.link) {
-    note.append(text('div',
-      'No Huntress organisation is joined to this client, so Huntress has not been asked about them. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.',
-      'muted'));
-  } else {
-    const where = result.link.orgName ?? `organisation ${result.link.orgId}`;
-    const read = result.coverage?.usageFetchedAt ?? result.coverage?.summaryFetchedAt ?? null;
+  // One line per system, because they are joined and read
+  // independently. Huntress being a day old says nothing about whether
+  // EasyDMARC has ever been asked, and one sentence covering both
+  // would be wrong about one of them.
+  //
+  // Only the systems something on this screen actually depends on. A
+  // system nothing is mapped to has nothing to be stale about.
+  const inUse = new Set(rows.map((r) => r.inPlace?.source).filter(Boolean));
+  for (const source of result.sources ?? []) {
+    if (!inUse.has(source.key)) continue;
+
+    if (!source.link) {
+      note.append(text('div',
+        `No ${source.label} organisation is joined to this client, so ${source.label} has not been asked about them. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.`,
+        'muted'));
+      continue;
+    }
+
+    const where = source.link.orgName ?? `organisation ${source.link.orgId}`;
+    const read = source.reading?.fetchedAt ?? null;
     note.append(text('div',
       read
-        ? `Read from Huntress, ${where}, on ${when(read)}.`
-        : `Joined to Huntress, ${where}, and nothing has been read yet. Admin, Import is where the security coverage sync is run.`,
+        ? `Read from ${source.label}, ${where}, on ${when(read)}.`
+        : `Joined to ${source.label}, ${where}, and nothing has been read yet. Admin, Import is where that sync is run.`,
       'muted'));
 
-    if (result.link.matchedBy !== 'person') {
+    if (source.link.matchedBy !== 'person') {
       note.append(text('div',
-        'That organisation was matched by name and nobody has confirmed it.',
+        `That ${source.label} organisation was matched by name and nobody has confirmed it.`,
         'muted'));
     }
-    if (result.coverage?.lastError) {
-      note.append(text('div', `The last read failed: ${result.coverage.lastError}`, 'muted'));
+    if (source.reading?.lastError) {
+      note.append(text('div', `The last ${source.label} read failed: ${source.reading.lastError}`, 'muted'));
     }
   }
 
   // The gap, stated on the screen that has it rather than only in the
-  // docs. Three of the six things sold under Security cannot be answered
-  // from Huntress at all.
+  // docs. Some of what Lindentech sells under Security still has
+  // nothing that could answer it.
   const unanswerable = rows.filter((r) => r.inPlace?.state === 'notMapped').length;
   if (unanswerable > 0) {
     note.append(text('div',
-      `${unanswerable} of these ${unanswerable === 1 ? 'has' : 'have'} no source at all. Huntress sells Managed Email Security but publishes no per organisation count of it, and the password manager and EasyDMARC are other vendors, so those rows say nobody has checked rather than drawing a tick.`,
+      `${unanswerable} of these ${unanswerable === 1 ? 'has' : 'have'} no source at all. Huntress sells Managed Email Security but publishes no per organisation count of it, and the password manager is a vendor nothing here reads, so those rows say nobody has checked rather than drawing a tick.`,
       'muted'));
   }
 
@@ -11374,15 +11388,17 @@ function securityProvenance(result, rows) {
 
 const IN_PLACE_WORD = {
   active: 'running',
+  partial: 'partly',
   inactive: 'not running',
   pending: 'counted, not confirmed',
   notSynced: 'not read yet',
-  notJoined: 'not joined to Huntress',
+  notJoined: 'not joined',
   notMapped: 'nobody has checked',
 };
 
 const IN_PLACE_CHIP = {
   active: 'chip ok',
+  partial: 'chip warn',
   inactive: 'chip bad',
   pending: 'chip warn',
 };
@@ -11399,9 +11415,24 @@ function inPlaceCell(row) {
   if (chip) cell.append(text('span', word, chip));
   else cell.append(text('span', word, 'muted'));
 
+  // EasyDMARC gives a sentence of its own, because "3 of 4 sending
+  // domains at enforcement" says more than a bare number and a unit.
+  const detail = row.inPlace?.detail ?? null;
   const product = row.inPlace?.product ?? null;
-  if (row.inPlace?.count !== null && row.inPlace?.count !== undefined && product) {
+  if (detail) {
+    cell.append(text('div', detail, 'muted'));
+  } else if (row.inPlace?.count !== null && row.inPlace?.count !== undefined && product) {
     cell.append(text('div', `${row.inPlace.count} ${product.unit}`, 'muted'));
+  }
+
+  // A compliance percentage is never shown without the dates it covers.
+  // On its own it is a number nobody can check.
+  const compliance = row.inPlace?.compliance ?? null;
+  const window = row.inPlace?.window ?? null;
+  if (compliance !== null && window) {
+    cell.append(text('div',
+      `${compliance}% of mail compliant, ${window.start} to ${window.end}`,
+      'muted'));
   }
 
   const health = row.inPlace?.health ?? null;
@@ -11417,6 +11448,10 @@ function inPlaceCell(row) {
 
   if (state === 'pending') {
     cell.append(text('div', 'the quick read has a count, not a product', 'muted'));
+  }
+
+  if (row.inPlace?.sourceLabel && ['active', 'partial', 'inactive', 'pending'].includes(state)) {
+    cell.append(text('div', `per ${row.inPlace.sourceLabel}`, 'muted'));
   }
 
   return cell;
@@ -11454,14 +11489,25 @@ function inclusionCell(row) {
 // Two pieces of configuration, and the client Security section can say
 // nothing until both are done.
 //
-//   1. which Huntress organisation is which client
-//   2. which Huntress product answers which plan feature
+//   1. which organisation over there is which client here
+//   2. which of their products answers which plan feature
 //
-// Neither is guessed. A name match is offered as a proposal and recorded
-// as a proposal; nothing here decides on its own that two names being
-// equal makes two records the same company.
+// Two systems answer security rows now, Huntress and EasyDMARC, and the
+// two jobs are the same two for both. So this draws one matching card
+// per source and one mapping table across all of them, rather than a
+// screen per vendor that would drift apart a pair of empty states at a
+// time.
+//
+// Neither job is guessed. A name match is offered as a proposal and
+// recorded as a proposal; nothing here decides on its own that two
+// names being equal makes two records the same company.
 
-const HUNTRESS_STATE_CHIP = {
+const SECURITY_SOURCES = [
+  { key: 'huntress', label: 'Huntress' },
+  { key: 'easydmarc', label: 'EasyDMARC' },
+];
+
+const MATCH_STATE_CHIP = {
   linked: 'chip ok',
   proposed: 'chip warn',
   ambiguous: 'chip warn',
@@ -11476,53 +11522,59 @@ async function renderSecurityAdmin() {
   pane.append(securityAdminIntro());
   holder.replaceChildren(pane);
 
-  const matching = cpCard('Clients and Huntress organisations');
-  const mapping = cpCard('Huntress products and plan features');
-  pane.append(matching, mapping);
+  const cards = SECURITY_SOURCES.map((source) => {
+    const card = cpCard(`Clients and ${source.label} organisations`);
+    pane.append(card);
+    return { source, card };
+  });
 
-  // Drawn separately, so the connector being down does not take the
-  // mapping screen with it. They are different jobs and only one of
-  // them needs the network.
+  const mapping = cpCard('Vendor products and plan features');
+  pane.append(mapping);
+
+  // Drawn separately, so one connector being down does not take the
+  // others or the mapping screen with it. They are different jobs and
+  // only some of them need the network.
   await Promise.all([
-    drawHuntressMatching(matching),
-    drawHuntressMapping(mapping),
+    ...cards.map(({ source, card }) => drawMatching(source, card)),
+    drawFeatureMapping(mapping),
   ]);
 }
 
 function securityAdminIntro() {
   const card = cpCard('Security');
   card.append(text('p',
-    'What a client is entitled to comes from their plan. What they are actually running comes from Huntress, and only once a client is joined to an organisation and a product has been said to answer a feature.',
+    'What a client is entitled to comes from their plan. What they are actually running comes from the systems that would be running it, and only once a client is joined to an organisation and a product has been said to answer a feature.',
     'muted'));
   return card;
 }
 
 // --- joining -------------------------------------------------------------
 
-async function drawHuntressMatching(card) {
-  card.replaceChildren(text('h2', 'Clients and Huntress organisations'));
-  card.append(text('p', 'Reading Huntress...', 'muted'));
+async function drawMatching(source, card) {
+  const title = `Clients and ${source.label} organisations`;
+  card.replaceChildren(text('h2', title));
+  card.append(text('p', `Reading ${source.label}...`, 'muted'));
 
   let view;
   try {
-    view = await api('/api/security/huntress/organisations');
+    view = await api(`/api/security/sources/${source.key}/organisations`);
   } catch (err) {
-    card.replaceChildren(text('h2', 'Clients and Huntress organisations'));
+    card.replaceChildren(text('h2', title));
     card.append(cpEmpty(
-      err.payload?.needsConnector ? 'Huntress is not connected' : 'Huntress could not be read',
+      err.payload?.needsConnector ? `${source.label} is not connected` : `${source.label} could not be read`,
       err.payload?.needsConnector
-        ? 'Integrations is where the API key and secret go. Create the key under a Huntress role with read access only.'
+        ? 'Integrations is where the credentials go. Create them with read access only.'
         : err.message,
     ));
     return;
   }
 
-  card.replaceChildren(text('h2', 'Clients and Huntress organisations'));
+  card.replaceChildren(text('h2', title));
 
   const counts = document.createElement('div');
   counts.className = 'stat-row';
   counts.append(
-    stat(view.counts.organisations, 'in Huntress'),
+    stat(view.counts.organisations, `in ${source.label}`),
     stat(view.counts.linked, 'joined', view.counts.linked > 0 ? 'good' : ''),
     stat(view.counts.proposed, 'same name, unconfirmed', view.counts.proposed > 0 ? 'warn' : ''),
     stat(view.counts.ambiguous, 'cannot be guessed', view.counts.ambiguous > 0 ? 'warn' : ''),
@@ -11536,12 +11588,12 @@ async function drawHuntressMatching(card) {
     // forty clients, so this is said out loud and left for a person.
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.append(text('div', `${view.counts.missing} joined ${view.counts.missing === 1 ? 'organisation is' : 'organisations are'} no longer in Huntress.`));
+    warn.append(text('div', `${view.counts.missing} joined ${view.counts.missing === 1 ? 'organisation is' : 'organisations are'} no longer in ${source.label}.`));
     warn.append(text('div',
       view.missing.map((m) => `${m.clientName ?? 'a client'} is joined to ${m.externalName ?? m.externalId}`).join('; '),
       'muted'));
     warn.append(text('div',
-      'Nothing has been unjoined. Their coverage will keep getting older and the client page says so.',
+      'Nothing has been unjoined. Their reading will keep getting older and the client page says so.',
       'muted'));
     card.append(warn);
   }
@@ -11555,9 +11607,9 @@ async function drawHuntressMatching(card) {
     accept.addEventListener('click', async () => {
       accept.disabled = true;
       try {
-        const result = await api('/api/security/huntress/organisations/accept', { method: 'POST' });
+        const result = await api(`/api/security/sources/${source.key}/organisations/accept`, { method: 'POST' });
         toast(`Joined ${result.linked}${result.refused.length > 0 ? `, refused ${result.refused.length}` : ''}`, 'ok');
-        await drawHuntressMatching(card);
+        await drawMatching(source, card);
       } catch (err) {
         toast(err.message, 'bad');
         accept.disabled = false;
@@ -11572,7 +11624,7 @@ async function drawHuntressMatching(card) {
 
   if (view.rows.length === 0) {
     card.append(cpEmpty(
-      'Huntress reports no organisations',
+      `${source.label} reports no organisations`,
       'The credentials work and the account has nothing in it, which is a different thing from the connector being wrong.',
     ));
     return;
@@ -11581,13 +11633,11 @@ async function drawHuntressMatching(card) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['In Huntress', 'State', 'Client here', '']) hr.append(text('th', h));
+  for (const h of [`In ${source.label}`, 'State', 'Client here', '']) hr.append(text('th', h));
   thead.append(hr);
   const tbody = document.createElement('tbody');
 
-  for (const row of view.rows) {
-    tbody.append(huntressMatchRow(row, view, card));
-  }
+  for (const row of view.rows) tbody.append(matchRow(source, row, view, card));
   table.append(thead, tbody);
 
   const flush = document.createElement('div');
@@ -11596,7 +11646,7 @@ async function drawHuntressMatching(card) {
   card.append(flush);
 }
 
-function huntressMatchRow(row, view, card) {
+function matchRow(source, row, view, card) {
   const tr = document.createElement('tr');
 
   const org = document.createElement('td');
@@ -11609,7 +11659,7 @@ function huntressMatchRow(row, view, card) {
   tr.append(org);
 
   const state = document.createElement('td');
-  state.append(text('span', huntressStateWord(row), HUNTRESS_STATE_CHIP[row.state] ?? 'chip'));
+  state.append(text('span', matchStateWord(row), MATCH_STATE_CHIP[row.state] ?? 'chip'));
   if (row.sentence) state.append(text('div', row.sentence, 'muted'));
   tr.append(state);
 
@@ -11634,24 +11684,24 @@ function huntressMatchRow(row, view, card) {
   if (row.state === 'linked') {
     if (row.matchedBy !== 'person') {
       actions.append(secButton('Confirm', async () => {
-        await api(`/api/security/huntress/clients/${row.clientId}/confirm`, { method: 'POST' });
+        await api(`/api/security/sources/${source.key}/clients/${row.clientId}/confirm`, { method: 'POST' });
         toast('Confirmed', 'ok');
-        await drawHuntressMatching(card);
+        await drawMatching(source, card);
       }));
     }
     actions.append(secButton('Unjoin', async () => {
-      await api(`/api/security/huntress/clients/${row.clientId}/link`, { method: 'DELETE' });
-      toast('Unjoined, and the coverage reading with it', 'ok');
-      await drawHuntressMatching(card);
+      await api(`/api/security/sources/${source.key}/clients/${row.clientId}/link`, { method: 'DELETE' });
+      toast('Unjoined, and the reading with it', 'ok');
+      await drawMatching(source, card);
     }));
   } else {
     if (row.state === 'proposed') {
       actions.append(secButton('Join', async () => {
-        await joinHuntress(row.clientId, row, card);
+        await joinOrganisation(source, row.clientId, row, card);
       }, 'primary'));
     }
     actions.append(secButton('Choose a client', () => {
-      openClientPicker(row, view, card);
+      openClientPicker(source, row, view, card);
     }));
   }
 
@@ -11659,7 +11709,7 @@ function huntressMatchRow(row, view, card) {
   return tr;
 }
 
-function huntressStateWord(row) {
+function matchStateWord(row) {
   if (row.state === 'linked') return 'joined';
   if (row.state === 'proposed') return 'same name';
   if (row.state === 'ambiguous') return 'cannot be guessed';
@@ -11682,22 +11732,22 @@ function secButton(label, onClick, className = '') {
   return el;
 }
 
-async function joinHuntress(clientId, row, card) {
-  await api(`/api/security/huntress/clients/${clientId}/link`, {
+async function joinOrganisation(source, clientId, row, card) {
+  await api(`/api/security/sources/${source.key}/clients/${clientId}/link`, {
     method: 'PUT',
     body: { externalId: row.externalId, externalName: row.externalName },
   });
   toast('Joined', 'ok');
   closeModal();
-  await drawHuntressMatching(card);
+  await drawMatching(source, card);
 }
 
 // A search rather than a select. There are around 1,500 clients and a
 // select holding all of them, once per row, is a screen nobody can use.
-function openClientPicker(row, view, card) {
+function openClientPicker(source, row, view, card) {
   const body = document.createElement('div');
   body.append(text('p',
-    `Which client is "${row.externalName ?? row.externalId}"? Only clients that are not already joined to a Huntress organisation are listed.`,
+    `Which client is "${row.externalName ?? row.externalId}"? Only clients that are not already joined to a ${source.label} organisation are listed.`,
     'muted'));
 
   const search = document.createElement('input');
@@ -11722,7 +11772,7 @@ function openClientPicker(row, view, card) {
     }
     for (const client of matches) {
       const button = secButton(client.name, async () => {
-        await joinHuntress(client.id, row, card);
+        await joinOrganisation(source, client.id, row, card);
       });
       button.className = 'link';
       const line = document.createElement('div');
@@ -11739,33 +11789,34 @@ function openClientPicker(row, view, card) {
 
   search.addEventListener('input', draw);
   draw();
-  openModal('Join to a client', body);
+  openModal(`Join to a client`, body);
 }
 
 // --- which product answers which feature ---------------------------------
 
-async function drawHuntressMapping(card) {
-  card.replaceChildren(text('h2', 'Huntress products and plan features'));
+async function drawFeatureMapping(card) {
+  const title = 'Vendor products and plan features';
+  card.replaceChildren(text('h2', title));
   card.append(text('p', 'Reading...', 'muted'));
 
   let view;
   try {
-    view = await api('/api/security/huntress/mapping');
+    view = await api('/api/security/mapping');
   } catch (err) {
-    card.replaceChildren(text('h2', 'Huntress products and plan features'));
+    card.replaceChildren(text('h2', title));
     card.append(cpEmpty('That could not be read', err.message));
     return;
   }
 
-  card.replaceChildren(text('h2', 'Huntress products and plan features'));
+  card.replaceChildren(text('h2', title));
   card.append(text('p',
-    'Huntress reports products. Lindentech sells features. Which one answers which is stored here rather than matched on a name, because "Endpoint Protection" is our word for it and somebody else calls theirs something else.',
+    'The vendors report products. Lindentech sells features. Which one answers which is stored here rather than matched on a name, because "Endpoint Protection" is our word for it and somebody else calls theirs something else.',
     'muted'));
 
   if (view.features.length === 0) {
     card.append(cpEmpty(
       'There are no plan features yet',
-      'Plans is where features come from, imported from the Halo agreements. Until there are some, there is nothing for a Huntress product to answer.',
+      'Plans is where features come from, imported from the Halo agreements. Until there are some, there is nothing for a vendor product to answer.',
     ));
     return;
   }
@@ -11773,12 +11824,14 @@ async function drawHuntressMapping(card) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['Huntress reports', 'Counted in', 'Answers this feature', '']) hr.append(text('th', h));
+  for (const h of ['System', 'Reports', 'Counted in', 'Answers this feature', '']) hr.append(text('th', h));
   thead.append(hr);
   const tbody = document.createElement('tbody');
 
   for (const product of view.products) {
     const tr = document.createElement('tr');
+
+    tr.append(text('td', product.sourceLabel));
 
     const what = document.createElement('td');
     what.append(text('div', product.name));
@@ -11794,6 +11847,12 @@ async function drawHuntressMapping(card) {
     blank.textContent = 'nobody has said';
     select.append(blank);
     for (const feature of view.features) {
+      // A feature another vendor already answers is not offered. Two
+      // systems answering one row would need a rule for when they
+      // disagree, and there is no honest one.
+      const spokenFor = feature.takenBy && feature.takenBy !== product.source;
+      if (spokenFor && String(feature.id) !== String(product.featureId)) continue;
+
       const option = document.createElement('option');
       option.value = feature.id;
       option.textContent = feature.security
@@ -11807,17 +11866,17 @@ async function drawHuntressMapping(card) {
       try {
         if (select.value === '') {
           if (product.featureId) {
-            await api(`/api/security/huntress/mapping/feature/${product.featureId}`, { method: 'DELETE' });
+            await api(`/api/security/mapping/feature/${product.featureId}`, { method: 'DELETE' });
           }
           toast(`${product.name} answers nothing`, 'ok');
         } else {
-          await api(`/api/security/huntress/mapping/${product.key}`, {
+          await api(`/api/security/mapping/${product.source}/${product.key}`, {
             method: 'PUT',
             body: { featureId: select.value },
           });
           toast(`${product.name} answers that feature`, 'ok');
         }
-        await drawHuntressMapping(card);
+        await drawFeatureMapping(card);
       } catch (err) {
         toast(err.message, 'bad');
         select.disabled = false;
@@ -11841,14 +11900,14 @@ async function drawHuntressMapping(card) {
   flush.append(table);
   card.append(flush);
 
-  // The gap, stated. Three of the six things Lindentech sells under
-  // Security cannot be answered from Huntress at all, and a screen that
-  // did not say so would look like it had simply not been finished.
+  // The gap, stated. Two of the things Lindentech sells under Security
+  // still cannot be answered by anything, and a screen that did not say
+  // so would look like it had simply not been finished.
   const note = document.createElement('div');
   note.className = 'notice';
-  note.append(text('div', 'Huntress cannot answer everything under Security.'));
+  note.append(text('div', 'These two systems cannot answer everything under Security.'));
   note.append(text('div',
-    'It sells Managed Email Security but publishes no per organisation count of it, only incidents, so a client with the product and no incidents would look identical to a client without it. The password manager and EasyDMARC are other vendors. Those rows keep saying nobody has checked until there is a source that can honestly answer them.',
+    'Huntress sells Managed Email Security but publishes no per organisation count of it, only incidents, so a client with the product and no incidents would look identical to a client without it. The password manager is a vendor nothing here reads. Those rows keep saying nobody has checked until there is a source that can honestly answer them.',
     'muted'));
   card.append(note);
 }

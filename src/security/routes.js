@@ -1,5 +1,10 @@
 // Thin routes. Every rule lives in domain/clientLinks.js,
-// domain/huntressCoverage.js or the service.
+// domain/huntressCoverage.js, domain/domainAuthentication.js or the
+// service.
+//
+// The joining and mapping routes take the vendor in the path rather
+// than having one set per vendor, because the three jobs are the same
+// three whichever system is answering.
 
 import express from 'express';
 
@@ -18,7 +23,7 @@ function handle(err, res, next) {
   if (err.name === 'ConnectorNotConfigured') {
     return res.status(503).json({ error: err.message, needsConnector: true });
   }
-  if (err.name === 'HuntressError') {
+  if (err.name === 'HuntressError' || err.name === 'EasyDmarcError') {
     return res.status(err.status >= 500 ? 502 : err.status)
       .json({ error: err.message, detail: err.detail ?? null });
   }
@@ -44,7 +49,10 @@ router.get('/clients/:id', async (req, res, next) => {
       outcome: 'ok',
       objectType: 'client',
       objectId: req.params.id,
-      detail: { features: result.features.length, joined: Boolean(result.link) },
+      detail: {
+        features: result.features.length,
+        joined: result.sources.filter((s) => s.link).map((s) => s.key),
+      },
     });
 
     return res.json(result);
@@ -55,63 +63,72 @@ router.get('/clients/:id', async (req, res, next) => {
 
 // --- joining, and saying which product answers what ---------------------
 //
-// Administrators only. Joining a client to a Huntress organisation
-// decides whose security posture appears on whose page.
+// Administrators only. Joining a client to an organisation decides
+// whose security posture appears on whose page.
 
 router.use(requireAdmin);
 
-router.get('/huntress/organisations', async (req, res, next) => {
-  try {
-    return res.json(await securityService.matchingView(req.audit, req.user.tenantId));
-  } catch (err) {
-    return handle(err, res, next);
-  }
-});
+router.get('/sources', (req, res) => res.json({ sources: securityService.SOURCE_KEYS }));
 
-router.post('/huntress/organisations/accept', async (req, res, next) => {
+router.get('/sources/:source/organisations', async (req, res, next) => {
   try {
-    return res.json(await securityService.acceptProposals(req.audit, req.user.tenantId));
-  } catch (err) {
-    return handle(err, res, next);
-  }
-});
-
-router.put('/huntress/clients/:id/link', async (req, res, next) => {
-  try {
-    const client = await clientStore.findById(req.user.tenantId, req.params.id);
-    if (!client) return res.status(404).json({ error: 'not found' });
-
-    const link = await securityService.linkClient(req.audit, req.user.tenantId, {
-      clientId: req.params.id,
-      externalId: req.body?.externalId,
-      externalName: req.body?.externalName ?? null,
-      userId: req.user.id,
-    });
-    return res.json(link);
-  } catch (err) {
-    return handle(err, res, next);
-  }
-});
-
-router.post('/huntress/clients/:id/confirm', async (req, res, next) => {
-  try {
-    return res.json(await securityService.confirmLink(
-      req.audit, req.user.tenantId, req.params.id, req.user.id,
+    return res.json(await securityService.matchingView(
+      req.audit, req.user.tenantId, req.params.source,
     ));
   } catch (err) {
     return handle(err, res, next);
   }
 });
 
-router.delete('/huntress/clients/:id/link', async (req, res, next) => {
+router.post('/sources/:source/organisations/accept', async (req, res, next) => {
   try {
-    return res.json(await securityService.unlinkClient(req.audit, req.user.tenantId, req.params.id));
+    return res.json(await securityService.acceptProposals(
+      req.audit, req.user.tenantId, req.params.source,
+    ));
   } catch (err) {
     return handle(err, res, next);
   }
 });
 
-router.get('/huntress/mapping', async (req, res, next) => {
+router.put('/sources/:source/clients/:id/link', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    if (!client) return res.status(404).json({ error: 'not found' });
+
+    return res.json(await securityService.linkClient(
+      req.audit, req.user.tenantId, req.params.source, {
+        clientId: req.params.id,
+        externalId: req.body?.externalId,
+        externalName: req.body?.externalName ?? null,
+        userId: req.user.id,
+      },
+    ));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/sources/:source/clients/:id/confirm', async (req, res, next) => {
+  try {
+    return res.json(await securityService.confirmLink(
+      req.audit, req.user.tenantId, req.params.source, req.params.id, req.user.id,
+    ));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/sources/:source/clients/:id/link', async (req, res, next) => {
+  try {
+    return res.json(await securityService.unlinkClient(
+      req.audit, req.user.tenantId, req.params.source, req.params.id,
+    ));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.get('/mapping', async (req, res, next) => {
   try {
     return res.json(await securityService.mappingView(req.user.tenantId));
   } catch (err) {
@@ -119,11 +136,12 @@ router.get('/huntress/mapping', async (req, res, next) => {
   }
 });
 
-router.put('/huntress/mapping/:sourceKey', async (req, res, next) => {
+router.put('/mapping/:source/:productKey', async (req, res, next) => {
   try {
     return res.json(await securityService.setFeatureSource(req.audit, req.user.tenantId, {
+      source: req.params.source,
+      productKey: req.params.productKey,
       featureId: req.body?.featureId,
-      sourceKey: req.params.sourceKey,
       userId: req.user.id,
     }));
   } catch (err) {
@@ -131,7 +149,7 @@ router.put('/huntress/mapping/:sourceKey', async (req, res, next) => {
   }
 });
 
-router.delete('/huntress/mapping/feature/:featureId', async (req, res, next) => {
+router.delete('/mapping/feature/:featureId', async (req, res, next) => {
   try {
     return res.json(await securityService.clearFeatureSource(
       req.audit, req.user.tenantId, req.params.featureId,
