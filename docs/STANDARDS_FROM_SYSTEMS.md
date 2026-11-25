@@ -95,7 +95,7 @@ conclusion `feature_sources` reached this afternoon.
 
 Not a scripting language. Three shapes, finite and testable:
 
-**number** — two thresholds, because a standard has three ratings:
+**number**. Two thresholds, because a standard has three ratings:
 
 ```json
 { "satisfactoryAtOrAbove": 50, "needsAttentionAtOrAbove": 30 }
@@ -109,13 +109,13 @@ such as `agentsWithoutEdr`:
 { "satisfactoryAtOrBelow": 0, "needsAttentionAtOrBelow": 2 }
 ```
 
-**boolean** — which rating each way:
+**boolean**. Which rating each way:
 
 ```json
 { "whenTrue": "satisfactory", "whenFalse": "at_risk" }
 ```
 
-**date** — how fresh is fresh enough:
+**date**. How fresh is fresh enough:
 
 ```json
 { "satisfactoryWithinDays": 7, "needsAttentionWithinDays": 30 }
