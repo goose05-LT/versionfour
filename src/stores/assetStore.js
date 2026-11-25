@@ -264,3 +264,26 @@ async function explain(tenantId, id) {
   if (!current) throw new NotFoundError('Asset not found');
   throw new ConflictError('This asset was changed by somebody else. Reload and try again.');
 }
+
+// An asset created here rather than imported.
+//
+// The first write path into `assets` that is not the Halo import, and
+// it is deliberately narrow: a name, a client and a type. Everything
+// else about the asset is filled in by a person afterwards or by a
+// sync that owns that field.
+//
+// `source` is the system that told us the thing exists, not the system
+// that owns it. A domain adopted from EasyDMARC carries source
+// 'easydmarc' and no halo_id, so the screen can say where it came from
+// and the Halo import will never think it owns it.
+export async function createFromSource(tenantId, {
+  clientId, name, assetTypeId = null, source, sourceTypeName = null,
+}) {
+  const { rows } = await query(
+    `INSERT INTO assets (tenant_id, client_id, name, source, source_type_name, asset_type_id, status)
+     VALUES ($1, $2, $3, $4, $5, $6, 'active')
+     RETURNING ${COLUMNS}`,
+    [tenantId, clientId, String(name).trim(), source, sourceTypeName, assetTypeId],
+  );
+  return camelKeys(rows[0]);
+}

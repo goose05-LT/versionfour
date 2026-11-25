@@ -10010,6 +10010,15 @@ async function renderTypedAssets(pane, data, section) {
   const rows = assetsOfTypes(data.assets, section.types);
   const unmapped = (data.assets ?? []).filter((a) => !a.typeKey);
 
+  // What EasyDMARC says about the same domains. Fetched rather than
+  // computed here: the match is a rule, and a rule the browser works
+  // out is a rule nobody can check.
+  let dmarc = null;
+  if (section.key === 'domains') {
+    dmarc = await api(`/api/security/clients/${data.client.id}/domains`).catch(() => null);
+  }
+  const byAsset = new Map((dmarc?.rows ?? []).map((r) => [String(r.assetId), r]));
+
   const head = cpCard(null);
   head.append(text('h2', section.name));
   head.append(text('p',
@@ -10036,7 +10045,11 @@ async function renderTypedAssets(pane, data, section) {
     const table = document.createElement('table');
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
-    for (const heading of ['Name', 'Type', 'Site', 'Status', 'Last synced', 'In Halo']) {
+    const headings = ['Name', 'Type', 'Site', 'Status', 'Last synced', 'In Halo'];
+    // Added only when a reading exists. An empty DMARC column on a
+    // client nobody has synced would read as "no DMARC".
+    if (dmarc?.read) headings.splice(4, 0, 'DMARC', 'Mail passing');
+    for (const heading of headings) {
       hr.append(text('th', heading));
     }
     thead.append(hr);
@@ -10050,6 +10063,11 @@ async function renderTypedAssets(pane, data, section) {
       const status = document.createElement('td');
       status.append(statusChip(asset.status));
       tr.append(status);
+      if (dmarc?.read) {
+        const row = byAsset.get(String(asset.id)) ?? null;
+        tr.append(dmarcCell(row));
+        tr.append(dmarcMailCell(row));
+      }
       tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
       const inHalo = document.createElement('td');
       if (asset.haloUrl) inHalo.append(haloLink(asset.haloUrl, 'Open in Halo'));
@@ -10061,6 +10079,8 @@ async function renderTypedAssets(pane, data, section) {
     card.append(table);
     pane.append(card);
   }
+
+  if (section.key === 'domains') renderDmarcExtras(pane, data, dmarc);
 
   if (unmapped.length) {
     const note = cpCard(null);
@@ -11454,6 +11474,16 @@ function inPlaceCell(row) {
     cell.append(text('div', `per ${row.inPlace.sourceLabel}`, 'muted'));
   }
 
+  // A number on its own is a dead end. Which three of the four, and
+  // which one is not, is a click away on the section that lists them.
+  if (row.inPlace?.source === 'easydmarc' && ['active', 'partial', 'inactive'].includes(state)) {
+    const go = document.createElement('button');
+    go.className = 'link';
+    go.textContent = 'See the domains';
+    go.addEventListener('click', () => showClientSection('domains'));
+    cell.append(go);
+  }
+
   return cell;
 }
 
@@ -11910,4 +11940,182 @@ async function drawFeatureMapping(card) {
     'Huntress sells Managed Email Security but publishes no per organisation count of it, only incidents, so a client with the product and no incidents would look identical to a client without it. The password manager is a vendor nothing here reads. Those rows keep saying nobody has checked until there is a source that can honestly answer them.',
     'muted'));
   card.append(note);
+}
+
+
+// --- domains, ours against EasyDMARC's ----------------------------------
+//
+// A join, not an import. The asset came from Halo and may have a
+// technician's notes on it; EasyDMARC knows the policy and how much
+// mail is passing. Neither overwrites the other, and the screen says
+// which system said which thing.
+
+const DMARC_POLICY_CHIP = {
+  reject: 'chip ok',
+  quarantine: 'chip ok',
+  none: 'chip warn',
+  missing: 'chip bad',
+  invalid: 'chip bad',
+};
+
+function dmarcCell(row) {
+  const cell = document.createElement('td');
+
+  if (!row) { cell.append(text('span', 'not known', 'muted')); return cell; }
+
+  if (row.notADomainName) {
+    // Said rather than hidden. An asset called "Main website" cannot be
+    // looked up, and that is a thing to fix in the name.
+    cell.append(text('span', 'name is not a domain', 'muted'));
+    return cell;
+  }
+  if (row.ambiguous) {
+    cell.append(text('span', 'cannot be matched', 'muted'));
+    cell.append(text('div', `shares a name with ${row.ambiguousWith.join(', ')}`, 'muted'));
+    return cell;
+  }
+  if (!row.easydmarc) {
+    // Documented here and EasyDMARC has never heard of it. Either
+    // nobody put it in, or it is not theirs any more.
+    cell.append(text('span', 'not in EasyDMARC', 'muted'));
+    return cell;
+  }
+
+  const d = row.easydmarc;
+  cell.append(text('span', d.policyWord ?? d.policy, DMARC_POLICY_CHIP[d.policy] ?? 'chip'));
+  if (d.type) {
+    // A parked domain at reject is correct and expected. A sending one
+    // at none is not, and the two must not read the same.
+    cell.append(text('div', d.type === 'sending' ? 'they send from it' : 'parked', 'muted'));
+  }
+  return cell;
+}
+
+function dmarcMailCell(row) {
+  const cell = document.createElement('td');
+  const d = row?.easydmarc ?? null;
+  if (!d) { cell.append(text('span', '', 'muted')); return cell; }
+
+  if (d.type !== 'sending') {
+    cell.append(text('span', 'no mail expected', 'muted'));
+    return cell;
+  }
+  const bits = [];
+  if (d.spfPassRate !== null && d.spfPassRate !== undefined) bits.push(`SPF ${d.spfPassRate}%`);
+  if (d.dkimPassRate !== null && d.dkimPassRate !== undefined) bits.push(`DKIM ${d.dkimPassRate}%`);
+  if (bits.length === 0) {
+    cell.append(text('span', 'nothing reported', 'muted'));
+    return cell;
+  }
+  cell.append(text('div', bits.join(', ')));
+  if (d.compliance !== null && d.compliance !== undefined) {
+    cell.append(text('div', `${d.compliance}% compliant`, 'muted'));
+  }
+  if (d.volume !== null && d.volume !== undefined) {
+    cell.append(text('div', `${d.volume} messages seen`, 'muted'));
+  }
+  return cell;
+}
+
+function renderDmarcExtras(pane, data, dmarc) {
+  const card = cpCard('EasyDMARC');
+
+  if (!dmarc) {
+    card.append(text('p', 'EasyDMARC could not be read just now, so this section is only what Halo has.', 'muted'));
+    pane.append(card);
+    return;
+  }
+
+  if (!dmarc.joined) {
+    card.append(text('p',
+      'No EasyDMARC organisation is joined to this client, so nothing here can say whether these domains are protected. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.',
+      'muted'));
+    pane.append(card);
+    return;
+  }
+
+  if (!dmarc.read) {
+    const where = dmarc.link?.orgName ?? `organisation ${dmarc.link?.orgId}`;
+    card.append(text('p',
+      `Joined to EasyDMARC, ${where}, and nothing has been read yet. Admin, Import is where that sync is run.`,
+      'muted'));
+    pane.append(card);
+    return;
+  }
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(dmarc.counts.watched, 'EasyDMARC watches'),
+    stat(dmarc.counts.matched, 'matched to one here', dmarc.counts.matched > 0 ? 'good' : ''),
+    stat(dmarc.counts.undocumented, 'not written down here',
+      dmarc.counts.undocumented > 0 ? 'warn' : ''),
+    stat(dmarc.counts.unwatched, 'here but not in EasyDMARC',
+      dmarc.counts.unwatched > 0 ? 'warn' : ''),
+  );
+  card.append(counts);
+  card.append(text('p',
+    `Read from EasyDMARC, ${dmarc.link?.orgName ?? 'the joined organisation'}, on ${when(dmarc.fetchedAt)}.`,
+    'muted'));
+  if (dmarc.lastError) {
+    card.append(text('p', `The last read failed: ${dmarc.lastError}`, 'muted'));
+  }
+  pane.append(card);
+
+  if (dmarc.extra.length === 0) {
+    pane.append(cpEmpty(
+      'EasyDMARC is watching nothing this client has not already got documented',
+      'Every domain over there lines up with one here. The column above says what each one is published at.',
+    ));
+    return;
+  }
+
+  // The list this whole screen exists for.
+  const list = cpCard(null);
+  list.append(text('h2', `${dmarc.extra.length} ${dmarc.extra.length === 1 ? 'domain' : 'domains'} EasyDMARC watches that nobody has written down here`));
+  list.append(text('p',
+    'Adding one creates a domain asset against this client, named as EasyDMARC names it, and marked as having come from there. It does not touch anything already documented.',
+    'muted'));
+  pane.append(list);
+
+  const card2 = document.createElement('div');
+  card2.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Domain', 'DMARC', 'Sends', '']) hr.append(text('th', h));
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+
+  for (const row of dmarc.extra) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', row.domain));
+
+    const policy = document.createElement('td');
+    policy.append(text('span', row.policyWord ?? row.policy, DMARC_POLICY_CHIP[row.policy] ?? 'chip'));
+    tr.append(policy);
+
+    tr.append(text('td', row.type === 'sending' ? 'yes' : 'parked',
+      row.type === 'sending' ? '' : 'muted'));
+
+    const actions = document.createElement('td');
+    actions.className = 'right';
+    actions.append(secButton('Add as a domain', async () => {
+      await api(`/api/security/clients/${data.client.id}/domains/adopt`, {
+        method: 'POST',
+        body: { domain: row.domain },
+      });
+      toast(`${row.domain} written down`, 'ok');
+      // Reopened rather than patched in: the asset list the rest of
+      // the page is drawn from came down with the client, and a row
+      // added to one copy and not the other is how a screen starts
+      // disagreeing with itself.
+      await openClient(data.client.id, 'domains');
+    }));
+    tr.append(actions);
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  card2.append(table);
+  pane.append(card2);
 }

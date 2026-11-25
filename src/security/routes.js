@@ -61,6 +61,49 @@ router.get('/clients/:id', async (req, res, next) => {
   }
 });
 
+// The domains we have documented, against the ones EasyDMARC is
+// watching. A read of client data, so it is checked and logged like
+// one, and open to anybody who can see the client.
+
+router.get('/clients/:id/domains', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    if (!client) return res.status(404).json({ error: 'not found' });
+
+    const result = await securityService.domainsForClient(req.user.tenantId, req.params.id);
+
+    await req.audit({
+      action: Actions.CLIENT_SECURITY_READ,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: req.params.id,
+      detail: { domains: result.counts.documented, watched: result.counts.watched },
+    });
+
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Writing down a domain EasyDMARC has and we do not. Documenting a
+// client is what a technician does here, so this is not an
+// administrator action, but it does create a record and is audited as
+// one.
+router.post('/clients/:id/domains/adopt', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    if (!client) return res.status(404).json({ error: 'not found' });
+
+    const asset = await securityService.adoptDomain(
+      req.audit, req.user.tenantId, req.params.id, req.body?.domain, { userId: req.user.id },
+    );
+    return res.status(201).json(asset);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 // --- joining, and saying which product answers what ---------------------
 //
 // Administrators only. Joining a client to an organisation decides

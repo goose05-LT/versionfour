@@ -350,6 +350,27 @@ sentence covering both would be wrong about one of them.
 Nothing has called EasyDMARC yet: they have to enable API access for
 the account first.
 
+### Domains stopped being a list of names
+
+The per domain detail was already being stored and nothing drew it. The
+Domains section now shows the join: a DMARC column and a Mail passing
+column on each asset EasyDMARC knows about, and underneath, the domains
+EasyDMARC watches that nobody here has written down, each with an Add
+as a domain button.
+
+That last list is what the join is for. Three domains documented, five
+being watched, and two of them undocumented is a gap found for free out
+of two things already in the database.
+
+Adding one creates an asset with `source = 'easydmarc'` and no
+`halo_id`, so it reads "not from Halo" and the Halo import will never
+think it owns it. It is the first write into `assets` that is not the
+import, and it is audited as one.
+
+The Security row links through with **See the domains**, because
+"partly, 3 of 4" is a dead end without a way to find out which one is
+not.
+
 ### The provenance block replaced the apology
 
 It used to say nothing reads Huntress. It now says which organisation the

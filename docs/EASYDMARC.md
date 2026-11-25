@@ -300,6 +300,60 @@ Huntress answers clears the Huntress one, because two systems answering
 one row would need a rule for when they disagree and "Huntress says
 running, EasyDMARC says partly" has no honest resolution.
 
+## The Domains section, 25/11/2026
+
+The per domain detail was being stored and nothing was drawing it. It
+is now on the client's Domains section, as a **join and not an import**.
+
+The domain assets came from Halo and may have a technician's notes on
+them. EasyDMARC knows the policy and how much mail is passing. Neither
+overwrites the other, and `domainMatch.js` lines them up by name.
+
+Three outputs, and the third is the one worth having:
+
+| | |
+|---|---|
+| Matched | the asset's row gains a **DMARC** column (at reject, monitoring only, no DMARC record) and a **Mail passing** column (SPF and DKIM pass rates, compliance, messages seen) |
+| Documented here, not in EasyDMARC | counted as **here but not in EasyDMARC**: either nobody added it there, or it is not theirs any more |
+| In EasyDMARC, not documented here | listed underneath with an **Add as a domain** button |
+
+Matching strips a scheme, a path, a port, a trailing dot and a leading
+`www.`, so an asset somebody typed as `https://www.example.com/` finds
+EasyDMARC's `example.com`. An asset whose name is not a domain name at
+all, such as "Main website", says so rather than matching nothing
+silently, because that is a thing to fix in the name.
+
+Where two assets normalise onto one name, both say **cannot be
+matched** and neither takes the reading. Attaching a DMARC policy to
+the wrong one of a pair is worse than attaching it to neither.
+
+The undocumented list is ordered sending first and weakest policy
+first, so an undocumented sending domain with no DMARC record is the
+top row.
+
+### Add as a domain
+
+The first write into `assets` that is not the Halo import.
+`assetStore.createFromSource` takes a name, a client and a type, and
+nothing else. The asset carries `source = 'easydmarc'` and no
+`halo_id`, so the screen says "not from Halo" and the Halo import will
+never think it owns it.
+
+**The name is never taken from the request.** It is looked up in the
+stored reading, so a client cannot post any string and have an asset
+made from it, and the asset is named exactly what EasyDMARC calls it. A
+domain that already matches an asset is refused rather than duplicated.
+
+Creating a record here is audited as `asset.created`. An asset nobody
+can account for is how a documentation platform starts being
+distrusted.
+
+### And a link from Security
+
+"partly, 3 of 4 sending domains at enforcement" is a dead end without a
+way to find out which one is not. The Security row now carries **See
+the domains**, which opens the section that lists them.
+
 ## What has not been driven
 
 Everything above was driven in a browser against a seeded reading. **No

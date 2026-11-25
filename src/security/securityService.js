@@ -18,6 +18,8 @@
 // database or a vendor. This orchestrates.
 
 import * as clientStore from '../stores/clientStore.js';
+import * as assetStore from '../stores/assetStore.js';
+import * as assetTypeStore from '../stores/assetTypeStore.js';
 import * as clientLinkStore from '../stores/clientLinkStore.js';
 import * as featureSourceStore from '../stores/featureSourceStore.js';
 import * as huntressStore from '../stores/huntressStore.js';
@@ -26,6 +28,7 @@ import * as planService from '../plans/planService.js';
 import * as planStore from '../stores/planStore.js';
 import { getHuntressConnector, getEasyDmarcConnector } from '../connectors/index.js';
 import { matchOrganisations, acceptableProposals, sentenceFor as linkSentence } from '../domain/clientLinks.js';
+import { matchDomains, normaliseDomain } from '../domain/domainMatch.js';
 import * as huntress from '../domain/huntressCoverage.js';
 import * as easydmarc from '../domain/domainAuthentication.js';
 import { Actions } from '../audit/auditService.js';
@@ -584,4 +587,94 @@ export async function forClient(tenantId, clientId) {
       };
     }),
   };
+}
+
+// --- the domains, ours against theirs ------------------------------------
+//
+// A join, not an import. The domain assets came from Halo and may have
+// a technician's notes on them; EasyDMARC knows the DMARC policy and
+// how much mail is passing. Neither overwrites the other.
+
+const DOMAIN_TYPE_KEYS = Object.freeze(['domain', 'website']);
+
+export async function domainsForClient(tenantId, clientId) {
+  const [assets, types, reading, link] = await Promise.all([
+    assetStore.listForClient(tenantId, clientId, { includeArchived: true }),
+    assetTypeStore.listTypes(tenantId),
+    domainAuthStore.findForClient(tenantId, clientId),
+    clientLinkStore.findForClient(tenantId, clientId, 'easydmarc'),
+  ]);
+
+  const domainTypeIds = new Set(
+    types.filter((t) => DOMAIN_TYPE_KEYS.includes(t.key)).map((t) => String(t.id)),
+  );
+  const ours = assets.filter((a) => domainTypeIds.has(String(a.assetTypeId)));
+
+  // Stored as jsonb by the sync, already shaped by the domain module.
+  const theirs = Array.isArray(reading?.domains) ? reading.domains : [];
+
+  const match = matchDomains({
+    assets: ours.map((a) => ({ id: a.id, name: a.name, status: a.status })),
+    domains: theirs,
+  });
+
+  return {
+    joined: Boolean(link),
+    link: link ? { orgId: link.externalId, orgName: link.externalName } : null,
+    // Absent is not empty: no reading at all is a different fact from a
+    // reading that found no domains, and the screen says which.
+    read: Boolean(reading),
+    fetchedAt: reading?.fetchedAt ?? null,
+    lastError: reading?.lastError ?? null,
+    ...match,
+  };
+}
+
+// Write down a domain EasyDMARC is watching that nobody here has.
+//
+// Creates an asset, which is a new kind of write for this codebase: the
+// first one into `assets` that is not the Halo import. Two guards, and
+// both matter.
+//
+// The name is never taken from the request. It is looked up in the
+// reading, so a client cannot post any string and have an asset made
+// from it, and so the asset is named exactly what EasyDMARC calls it.
+//
+// And a domain that already matches an asset is refused rather than
+// duplicated.
+export async function adoptDomain(auditor, tenantId, clientId, requested, { userId = null } = {}) {
+  const view = await domainsForClient(tenantId, clientId);
+  const key = normaliseDomain(requested);
+  if (key === '') throw badRequest('That is not a domain name.');
+
+  const found = view.extra.find((d) => d.key === key);
+  if (!found) {
+    throw badRequest('EasyDMARC does not report that domain for this client, or it is already written down here.');
+  }
+
+  const type = await assetTypeStore.findTypeByKey(tenantId, 'domain');
+  if (!type) {
+    throw badRequest('There is no Domain asset type. Admin, Assets is where types are added.');
+  }
+
+  const asset = await assetStore.createFromSource(tenantId, {
+    clientId,
+    // What EasyDMARC calls it, not what the browser sent.
+    name: found.domain,
+    assetTypeId: type.id,
+    source: 'easydmarc',
+    sourceTypeName: 'Domain',
+  });
+
+  await auditWith(auditor)({
+    tenantId,
+    action: Actions.ASSET_CREATED,
+    outcome: 'ok',
+    objectType: 'asset',
+    objectId: asset.id,
+    clientId,
+    detail: { source: 'easydmarc', name: found.domain, createdBy: userId },
+  });
+
+  return asset;
 }

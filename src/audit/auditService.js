@@ -51,6 +51,11 @@ export const Actions = {
   // Opening one asset is a read of client data, so it is recorded the
   // same way opening a client is.
   ASSET_READ: 'asset.read',
+  // An asset written down here rather than imported. The first write
+  // into assets that is not the Halo import, so it is worth a trail of
+  // its own: an asset nobody can account for is how a documentation
+  // platform starts being distrusted.
+  ASSET_CREATED: 'asset.created',
   ASSET_FIELDS_SAVED: 'asset.fields.saved',
   ASSET_FIELD_CHANGED: 'asset.field.changed',
   // Where a field's value comes from. Reading the vendor's catalogue is a
