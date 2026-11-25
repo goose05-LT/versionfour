@@ -1634,3 +1634,68 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .search-hit:hover { background: var(--surface-sunk); }
 .search-hit .what { font-weight: 600; }
 .search-hit .where { color: var(--ink-faint); font-size: 13px; }
+
+/* --- the Import rail: one block per integration ------------------------
+   Grouped by what kind of system it is, because adding a vendor should
+   be the same shape every time: credentials in Integrations, everything
+   else in its block here.
+
+   A mark rather than a logo. The initial and a colour per category
+   separate the blocks at a glance without drawing an approximation of
+   somebody else's trademark, and a real logo file can replace it later
+   without the layout moving. */
+
+.nav-category {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  padding: 14px 10px 2px;
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+.nav-category:first-child { border-top: none; margin-top: 0; padding-top: 4px; }
+
+.nav-group.is-integration {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.nav-group.is-integration:hover { background: var(--surface-sunk); color: var(--ink); }
+.nav-group.is-integration[aria-current="true"] {
+  background: var(--surface-sunk);
+  color: var(--ink);
+}
+
+/* The non-clickable ones line up with the clickable ones, so the rail
+   does not look ragged where an integration has no page of its own. */
+.nav-group:not(.is-integration) { display: flex; align-items: center; gap: 8px; }
+
+.integ-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--surface);
+  background: var(--ink-faint);
+}
+.integ-mark[data-category="PSA"] { background: var(--brand-dark); }
+.integ-mark[data-category="RMM"] { background: var(--ok); }
+.integ-mark[data-category="Security"] { background: var(--bad); }
+.integ-mark[data-category="Network"] { background: var(--warn); }
+
+/* On a card heading the mark sits beside the name at heading size. */
+h2 > .integ-mark { width: 24px; height: 24px; flex-basis: 24px; font-size: 13px; }
+h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }

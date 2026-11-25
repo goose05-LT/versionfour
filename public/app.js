@@ -2030,7 +2030,7 @@ $('asset-apply').addEventListener('click', () => runAssetImport(true));
 // configuration it needs. Clients change weekly, assets daily, staff when
 // somebody joins, and one schedule could not say that.
 
-state.import = { key: 'clients', adopted: false, versions: {} };
+state.import = { key: 'clients', view: 'import', adopted: false, versions: {} };
 
 // The asset type map lives with the asset import rather than on the Assets
 // screen. Moved rather than rebuilt, so it keeps its markup and its wiring.
@@ -2059,23 +2059,80 @@ async function loadSync() {
   return showImport(state.import.key);
 }
 
+// A mark rather than a logo. The initial and a colour per category
+// separate the blocks visually without drawing an approximation of
+// somebody's trademark, and a real logo file can replace it later
+// without the layout moving.
+function integrationMark(integration) {
+  const mark = document.createElement('span');
+  mark.className = 'integ-mark';
+  mark.dataset.category = integration.category ?? 'Other';
+  mark.textContent = (integration.name ?? '?').trim().charAt(0).toUpperCase();
+  mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
+
+// Grouped by what kind of system it is, systems of record first. One
+// block per integration, holding everything that integration needs, so
+// adding a vendor is credentials in Integrations and a block here, and
+// never a screen of its own.
+const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Other'];
+
 function drawImportNav() {
   const nav = $('import-nav');
   nav.replaceChildren();
+
+  const byCategory = new Map();
   for (const integration of state.import.integrations ?? []) {
-    const head = text('div', integration.name, 'nav-group');
+    const category = integration.category ?? 'Other';
+    if (!byCategory.has(category)) byCategory.set(category, []);
+    byCategory.get(category).push(integration);
+  }
+
+  for (const category of IMPORT_CATEGORIES) {
+    const group = byCategory.get(category);
+    if (!group) continue;
+    nav.append(text('div', category, 'nav-category'));
+    for (const integration of group) drawImportNavIntegration(nav, integration);
+  }
+}
+
+function drawImportNavIntegration(nav, integration) {
+  // Joining clients to the vendor's own records belongs to the
+  // integration, not to any one import, so it is the integration's own
+  // page. Halo has no such page because its configuration belongs to
+  // the imports that use it: the type map is the asset import's.
+  if (integration.joins) {
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'nav-group is-integration';
+    head.setAttribute('aria-current', String(
+      state.import.view === 'setup' && state.import.key === integration.key,
+    ));
+    head.append(integrationMark(integration), text('span', integration.name));
+    head.addEventListener('click', () => showImportSetup(integration.key));
     nav.append(head);
+  } else {
+    const head = document.createElement('div');
+    head.className = 'nav-group';
+    head.append(integrationMark(integration), text('span', integration.name));
+    nav.append(head);
+  }
+
+  {
     // An integration the connector seam knows about but nothing reads from
     // yet. Listed rather than left out, because "we have not built that"
     // and "that does not exist" are different facts.
     if (!integration.imports.length) {
       nav.append(text('div', 'nothing reads from it yet', 'nav-note'));
-      continue;
+      return;
     }
     for (const row of integration.imports) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.setAttribute('aria-current', String(row.key === state.import.key));
+      button.setAttribute('aria-current', String(
+        state.import.view === 'import' && row.key === state.import.key,
+      ));
       // Turned off is a choice somebody made, so it is drawn quietly
       // rather than hidden. Hiding it would make the list look like all
       // there is.
@@ -2091,8 +2148,59 @@ function drawImportNav() {
   }
 }
 
+function clearImportPane() {
+  for (const which of ['clients', 'assets', 'agents', 'contacts']) {
+    $(`import-config-${which}`).hidden = true;
+  }
+  $('import-schedule').replaceChildren();
+  $('import-runs').replaceChildren();
+}
+
+// An integration's own page: how its records are joined to our clients,
+// and what its products answer. Everything about that vendor that is
+// not one import's business.
+async function showImportSetup(key) {
+  state.import.key = key;
+  state.import.view = 'setup';
+  drawImportNav();
+  clearImportPane();
+
+  const integration = (state.import.integrations ?? []).find((i) => i.key === key);
+  const head = $('import-head');
+  head.replaceChildren();
+
+  if (!integration) {
+    head.append(cpEmpty('That integration is not here', 'It may have been removed since this screen was loaded.'));
+    return;
+  }
+
+  const intro = cpCard(null);
+  const title = document.createElement('h2');
+  title.append(integrationMark(integration), text('span', integration.name));
+  intro.append(title);
+  intro.append(text('p', integration.purpose, 'muted'));
+  if (!integration.connected) {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.textContent = 'This is not connected, so nothing below can be read. Integrations is the screen next door.';
+    intro.append(warn);
+  }
+  head.append(intro);
+
+  const matching = cpCard(null);
+  const mapping = cpCard(null);
+  head.append(matching, mapping);
+
+  // Separately, so one of them failing does not take the other with it.
+  await Promise.all([
+    drawMatching({ key: integration.key, label: integration.name, noun: 'records' }, matching),
+    drawFeatureMapping(mapping, integration.key),
+  ]);
+}
+
 async function showImport(key) {
   state.import.key = key;
+  state.import.view = 'import';
   drawImportNav();
 
   for (const which of ['clients', 'assets', 'agents', 'contacts']) {
@@ -7803,11 +7911,6 @@ const ADMIN_SECTIONS = [
   // captures about a thing, and the fields it captures. It sat in the top
   // bar while it still held the type map, and the map has moved to Import.
   { key: 'assets', name: 'Assets', view: 'assets' },
-  // Joining a client to a Huntress organisation decides whose security
-  // posture appears on whose page, and saying which Huntress product
-  // answers which plan feature decides what the client Security section
-  // may claim. Both are configuration, and both are administrators only.
-  { key: 'security', name: 'Security' },
   { key: 'integrations', name: 'Integrations', view: 'connectors' },
   { key: 'import', name: 'Import', view: 'import' },
   { key: 'audit', name: 'Audit log', view: 'audit' },
@@ -7865,7 +7968,6 @@ function showAdminSection(key) {
   if (key === 'roles') renderRoles();
   if (key === 'systems') renderSystems();
   if (key === 'assets') loadAssets();
-  if (key === 'security') renderSecurityAdmin();
   if (key === 'integrations') loadConnectors();
   if (key === 'import') loadSync();
   if (key === 'audit') loadAudit({ reset: true });
@@ -11514,32 +11616,23 @@ function inclusionCell(row) {
 }
 
 
-// --- admin: security ----------------------------------------------------
+// --- joining clients, and saying what a product answers -----------------
 //
 // Two pieces of configuration, and the client Security section can say
 // nothing until both are done.
 //
-//   1. which organisation over there is which client here
+//   1. which record over there is which client here
 //   2. which of their products answers which plan feature
 //
-// Two systems answer security rows now, Huntress and EasyDMARC, and the
-// two jobs are the same two for both. So this draws one matching card
-// per source and one mapping table across all of them, rather than a
-// screen per vendor that would drift apart a pair of empty states at a
-// time.
+// Both belong to an integration rather than to any one import, so they
+// are drawn on that integration's own page under Import. There is no
+// screen of their own: a vendor is set up in Integrations and
+// everything else about it is in its block, which is the same for
+// every vendor added after.
 //
 // Neither job is guessed. A name match is offered as a proposal and
 // recorded as a proposal; nothing here decides on its own that two
 // names being equal makes two records the same company.
-
-const SECURITY_SOURCES = [
-  // The noun is a fallback for the heading before the fetch answers.
-  // The server sends the real one, because what a client joins to is
-  // the server's business: an organisation in Huntress, a domain group
-  // in EasyDMARC.
-  { key: 'huntress', label: 'Huntress', noun: 'organisations' },
-  { key: 'easydmarc', label: 'EasyDMARC', noun: 'domain groups' },
-];
 
 const MATCH_STATE_CHIP = {
   linked: 'chip ok',
@@ -11548,44 +11641,10 @@ const MATCH_STATE_CHIP = {
   unmatched: 'chip',
 };
 
-async function renderSecurityAdmin() {
-  const holder = $('admin-security');
-  holder.replaceChildren(text('p', 'Reading...', 'muted'));
-
-  const pane = document.createElement('div');
-  pane.append(securityAdminIntro());
-  holder.replaceChildren(pane);
-
-  const cards = SECURITY_SOURCES.map((source) => {
-    const card = cpCard(`Clients and ${source.label} ${source.noun}`);
-    pane.append(card);
-    return { source, card };
-  });
-
-  const mapping = cpCard('Vendor products and plan features');
-  pane.append(mapping);
-
-  // Drawn separately, so one connector being down does not take the
-  // others or the mapping screen with it. They are different jobs and
-  // only some of them need the network.
-  await Promise.all([
-    ...cards.map(({ source, card }) => drawMatching(source, card)),
-    drawFeatureMapping(mapping),
-  ]);
-}
-
-function securityAdminIntro() {
-  const card = cpCard('Security');
-  card.append(text('p',
-    'What a client is entitled to comes from their plan. What they are actually running comes from the systems that would be running it, and only once a client is joined to an organisation and a product has been said to answer a feature.',
-    'muted'));
-  return card;
-}
-
 // --- joining -------------------------------------------------------------
 
 async function drawMatching(source, card) {
-  let title = `Clients and ${source.label} ${source.noun}`;
+  let title = `Clients and ${source.label}`;
   card.replaceChildren(text('h2', title));
   card.append(text('p', `Reading ${source.label}...`, 'muted'));
 
@@ -11605,7 +11664,7 @@ async function drawMatching(source, card) {
 
   // The server names the thing, so a vendor that calls it something
   // else again needs no change here.
-  title = `Clients and ${source.label} ${view.noun ?? source.noun}`;
+  title = `Clients and ${source.label} ${view.noun ?? 'records'}`;
   card.replaceChildren(text('h2', title));
 
   const counts = document.createElement('div');
@@ -11625,7 +11684,7 @@ async function drawMatching(source, card) {
     // forty clients, so this is said out loud and left for a person.
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    const noun = view.noun ?? source.noun;
+    const noun = view.noun ?? 'records';
     const one = noun.replace(/s$/, '');
     warn.append(text('div', `${view.counts.missing} joined ${view.counts.missing === 1 ? `${one} is` : `${noun} are`} no longer in ${source.label}.`));
     warn.append(text('div',
@@ -11663,7 +11722,7 @@ async function drawMatching(source, card) {
 
   if (view.rows.length === 0) {
     card.append(cpEmpty(
-      `${source.label} reports no ${view.noun ?? source.noun}`,
+      `${source.label} reports no ${view.noun ?? 'records'}`,
       'The credentials work and the account has nothing in it, which is a different thing from the connector being wrong.',
     ));
     return;
@@ -11837,8 +11896,8 @@ function openClientPicker(source, row, view, card) {
 
 // --- which product answers which feature ---------------------------------
 
-async function drawFeatureMapping(card) {
-  const title = 'Vendor products and plan features';
+async function drawFeatureMapping(card, onlySource = null) {
+  const title = onlySource ? 'What its products answer' : 'Vendor products and plan features';
   card.replaceChildren(text('h2', title));
   card.append(text('p', 'Reading...', 'muted'));
 
@@ -11851,10 +11910,22 @@ async function drawFeatureMapping(card) {
     return;
   }
 
+  const products = onlySource
+    ? view.products.filter((p) => p.source === onlySource)
+    : view.products;
+
   card.replaceChildren(text('h2', title));
   card.append(text('p',
     'The vendors report products. Lindentech sells features. Which one answers which is stored here rather than matched on a name, because "Endpoint Protection" is our word for it and somebody else calls theirs something else.',
     'muted'));
+
+  if (products.length === 0) {
+    card.append(cpEmpty(
+      'This one reports nothing the Security section asks about',
+      'It still imports, it just has no product that answers a plan feature.',
+    ));
+    return;
+  }
 
   if (view.features.length === 0) {
     card.append(cpEmpty(
@@ -11867,14 +11938,17 @@ async function drawFeatureMapping(card) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['System', 'Reports', 'Counted in', 'Answers this feature', '']) hr.append(text('th', h));
+  const headings = onlySource
+    ? ['Reports', 'Counted in', 'Answers this feature', '']
+    : ['System', 'Reports', 'Counted in', 'Answers this feature', ''];
+  for (const h of headings) hr.append(text('th', h));
   thead.append(hr);
   const tbody = document.createElement('tbody');
 
-  for (const product of view.products) {
+  for (const product of products) {
     const tr = document.createElement('tr');
 
-    tr.append(text('td', product.sourceLabel));
+    if (!onlySource) tr.append(text('td', product.sourceLabel));
 
     const what = document.createElement('td');
     what.append(text('div', product.name));
@@ -11946,6 +12020,7 @@ async function drawFeatureMapping(card) {
   // The gap, stated. Two of the things Lindentech sells under Security
   // still cannot be answered by anything, and a screen that did not say
   // so would look like it had simply not been finished.
+  if (onlySource) return;
   const note = document.createElement('div');
   note.className = 'notice';
   note.append(text('div', 'These two systems cannot answer everything under Security.'));

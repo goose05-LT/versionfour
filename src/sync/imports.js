@@ -22,34 +22,50 @@ export const INTEGRATIONS = [
   {
     key: 'halo',
     name: 'HaloPSA',
+    category: 'PSA',
     connector: { kind: 'psa', provider: 'halo' },
     purpose: 'The system of record for who the clients are, what they are on, and who works here.',
   },
   {
     key: 'ninja',
     name: 'NinjaRMM',
+    category: 'RMM',
     connector: { kind: 'rmm', provider: 'ninja' },
     purpose: 'Devices, their patch state and what is actually installed on them.',
   },
   {
     key: 'unifi',
     name: 'Unifi',
+    category: 'Network',
     connector: { kind: 'network', provider: 'unifi' },
     purpose: 'Networks, wifi and the security settings a controller can report.',
   },
   {
     key: 'huntress',
     name: 'Huntress',
+    category: 'Security',
+    // Clients are joined to something over there, and that vendor's
+    // products are pointed at plan features. Both belong on this
+    // integration's own page rather than on a screen of their own,
+    // so adding a vendor is always the same two places: credentials
+    // in Integrations, everything else in its block here.
+    joins: true,
     connector: { kind: 'security', provider: 'huntress' },
     purpose: 'Which security products a client is actually running, as against what their plan says they get.',
   },
   {
     key: 'easydmarc',
     name: 'EasyDMARC',
+    category: 'Security',
+    joins: true,
     connector: { kind: 'security', provider: 'easydmarc' },
     purpose: 'Whether the domains a client sends from are published at enforcement, so nobody else can send as them.',
   },
 ];
+
+// The order the Import screen groups them in. Systems of record
+// first, then the things that overlay what they say.
+export const CATEGORIES = Object.freeze(['PSA', 'RMM', 'Security', 'Network']);
 
 export const IMPORTS = [
   {

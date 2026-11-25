@@ -102,6 +102,10 @@ router.get('/', async (req, res, next) => {
         key: integration.key,
         name: integration.name,
         purpose: integration.purpose,
+        // What kind of system it is, so the screen can group them, and
+        // whether it has joining and mapping of its own to draw.
+        category: integration.category ?? null,
+        joins: integration.joins === true,
         // Three states, kept apart: connected, set up but switched off,
         // and never configured at all.
         connected: isConfigured(integration.connector),

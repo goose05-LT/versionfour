@@ -41,13 +41,57 @@ Admin
   Roles         jobs people hold
   Systems       where the work happens
   Assets        our asset types, and the fields each one captures
-  Security      which client is which organisation in Huntress and in
-                EasyDMARC, and which of their products answers which
-                plan feature
-  Integrations  the credentials for Halo, Huntress, EasyDMARC, Ninja, Unifi
-  Import        what gets read from them, and on what schedule
+  Integrations  the credentials, and nothing else
+  Import        one block per integration: what it reads, on what
+                schedule, and how its records are joined to ours
   Audit log     who looked at what
 ```
+
+## Two places per integration, 25/11/2026
+
+There was briefly a third. Joining clients to Huntress organisations
+and saying which product answered which plan feature needed somewhere
+to live, and they got an Admin, Security screen of their own. Glyn:
+*"Seems disjointed having that security section. Needs to flow. So,
+when we add new integrations the import and mapping is a consistent
+experience."*
+
+He is right, and the fault was putting the configuration where the
+feature was rather than where the pattern was. Three screens then
+disagreed about where an integration lives.
+
+So there are two, always:
+
+**Integrations** is credentials. One card per vendor, test the
+connection, nothing else.
+
+**Import** is everything else about that vendor, in its own block,
+grouped by what kind of system it is:
+
+```
+PSA        HaloPSA     clients and sites, assets, users, agents
+RMM        NinjaRMM
+SECURITY   Huntress    security coverage
+                       + clients and Huntress organisations
+                       + what its products answer
+           EasyDMARC   domain authentication
+                       + clients and EasyDMARC domain groups
+                       + what its products answer
+NETWORK    Unifi
+```
+
+An integration with records of its own to join is a page you can open
+from the rail. Halo has none, because its configuration belongs to the
+imports that use it: the asset type map is the asset import's, and it
+is already there.
+
+Adding a vendor is therefore always the same two steps in the same two
+places, and never a new screen.
+
+**A mark, not a logo.** Each integration gets a coloured initial,
+sized the same, coloured by category. It separates the blocks at a
+glance without drawing an approximation of somebody else's trademark,
+and a real logo file can replace it later without the layout moving.
 
 **The sections were not rebuilt.** `app.js` moves the existing elements into
 the pane at startup, so each keeps its markup and its wiring and only the way
