@@ -307,6 +307,11 @@ export function whatClientGets({
     const base = {
       featureId: feature.id,
       name: feature.name,
+      // Which group of the matrix this row belongs to. The client page
+      // asks a narrower question of the same rows, so the Security
+      // section can be a view rather than a second table.
+      groupId: feature.groupId ?? null,
+      groupName: feature.groupName ?? null,
       domainId: feature.domainId ?? null,
       standardId: feature.standardId ?? null,
       // What the plans they hold say, kept whether or not it is overridden.

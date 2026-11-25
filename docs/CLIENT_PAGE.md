@@ -171,3 +171,104 @@ Across clients, sites, assets, documents and networks.
   client. The audit log records who opened which, so the question is
   answerable; the access check is still an open decision in
   `docs/BUILD_PHASES.md`
+
+---
+
+## Filtering a client's assets, 25/11/2026
+
+Glyn: *"I would want to be able to filter assets better. So showing
+totals and being able to filter by server etc easily. Showing inactive as
+we might have linked assets and documents etc, so dont want them to be
+deleted when we offboard."*
+
+Three counts rows and a search box, all over the same list.
+
+**Archived assets now come down with the client.** They did not before:
+the server filtered them out, so an asset archived when a client was
+offboarded was invisible, which reads exactly like deleted. The page
+decides what is on show; the server does not decide it is gone.
+
+**The counts are over everything, not over what is showing.** A count
+that changes when you filter is a number nobody can use. So the tiles
+always say what this client has, and the line under them says how much of
+it is on screen.
+
+**One function behind the counts and the table.** `filterClientAssets` is
+what the table iterates and what the chips are drawn from, so a chip
+cannot promise a number the table does not show. That is a stronger
+guarantee than a test on two implementations that agree today.
+
+**A type nobody has mapped is named with Halo's word and marked.** On a
+real client that is rows like `Remote Mgmt (IPMI) (Halo)`, which is both
+a useful filter and a visible piece of work outstanding, rather than
+blending in as though it were one of ours.
+
+**Nothing matching a filter is not the same empty state as a client with
+no assets,** and it says so: "This client has 150 assets. None of them
+match what is picked above."
+
+The filter resets when you open a different client, or the type picked on
+one shows an empty table on the next and reads like missing data.
+
+---
+
+## Security, 25/11/2026
+
+Glyn: *"Clients section probably needs security as well. So, when they
+are only our plans some get EDR etc... EDR, SAT, ITDR which will sync
+from Huntress. Manually set if out of our standard. Password manager,
+Email Security, Easy Dmarc."*
+
+### It is a view, not a new table
+
+Every one of those is already a plan feature. The Security group holds
+seventeen of them, imported from the Halo agreements: Endpoint
+Protection, Security Awareness Training, Identity Threat Detection &
+Response, Password Management, Email Security, 24/7 Threat Detection &
+Response and more.
+
+"Manually set if out of our standard" is already built too, and has been
+since phase 5: `client_inclusions` is a per-client override with a
+mandatory reason, and the screen shows the override **and** what the plan
+says, because the interesting part of the row is that this client is
+different and why.
+
+So the Security section asks the same rows a narrower question. The same
+reasoning as Domains and Internet being filtered views of the asset list:
+a second place to record the same fact is a second place for it to be
+wrong.
+
+### Which group is the security one is stored, not guessed
+
+Matching a group called "Security" would work for Lindentech and quietly
+show the wrong rows for anybody who calls theirs something else.
+`plan_feature_groups.domain_id` already pointed at `technology_domains`,
+where `security` is defined as "enforcement and defence: MFA, Conditional
+Access, threat protection, email security, awareness training and
+incident response". It had simply never been filled in.
+
+`032_security_group_domain.sql` backfills it by name **once**, where it is
+unambiguous. From then on it is a stored decision somebody can change. A
+tenant with no match gets an honest empty state rather than a guess.
+
+### The column that says nothing, on purpose
+
+The table has four columns: what, entitled to, where that comes from, and
+**in place**. The last one reads "not checked" on every row, and a notice
+under the table says why: nothing yet reads Huntress, the password
+manager or EasyDMARC.
+
+Entitled to EDR with nothing reporting is the row that matters at 2am and
+in a QBR, and it is a different fact from being entitled to it. Drawing a
+tick there from the plan would make the one column worth having the one
+column nobody could check.
+
+### What is not built
+
+The Huntress sync, and the table behind it. That is deliberately not
+designed yet. The asset field mapping was designed on 24/11 without
+anybody having read what Halo returns, and three things in it were wrong;
+the probe the next morning corrected them. The same applies here: the
+shape of what Huntress reports, and whether coverage is per endpoint, per
+organisation or both, is a question for the API rather than for a
+whiteboard.

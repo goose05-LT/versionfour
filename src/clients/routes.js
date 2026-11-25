@@ -122,7 +122,11 @@ router.get('/:id', async (req, res, next) => {
 
     const [sites, assets, halo, plans, connectors] = await Promise.all([
       siteStore.listForClient(req.user.tenantId, client.id),
-      assetStore.listForClient(req.user.tenantId, client.id),
+      // Archived too. An asset archived when a client was offboarded still
+      // has documents and links hanging off it, and a screen that cannot
+      // show it reads as though it was deleted. The filter on the page
+      // decides what is on show; the server does not decide it is gone.
+      assetStore.listForClient(req.user.tenantId, client.id, { includeArchived: true }),
       connectorStore.findForDisplay(req.user.tenantId, 'psa', 'halo').catch(() => null),
       // The header names the plan wherever you are on the client, so it
       // comes with the client rather than only when the Plan section is

@@ -206,7 +206,7 @@ export async function deletePlan(tenantId, id) {
 
 export async function listGroups(tenantId) {
   const { rows } = await query(
-    `SELECT ${prefixed(GROUP_COLUMNS, 'g')}, d.name AS domain_name
+    `SELECT ${prefixed(GROUP_COLUMNS, 'g')}, d.name AS domain_name, d.key AS domain_key
        FROM plan_feature_groups g
        LEFT JOIN technology_domains d ON d.id = g.domain_id
       WHERE g.tenant_id = $1 AND g.deleted_at IS NULL

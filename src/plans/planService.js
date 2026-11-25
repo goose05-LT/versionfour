@@ -110,13 +110,17 @@ export async function matrix(tenantId, { scope = 'current', groupId = null, sort
 // What one client actually gets, which is the question a technician asks on
 // a ticket. Undecided stays undecided: it is not drawn as a cross.
 export async function forClient(tenantId, clientId) {
-  const [clientPlans, features, values, plans, links, overrides] = await Promise.all([
+  const [clientPlans, features, values, plans, links, overrides, groups] = await Promise.all([
     planStore.listClientPlans(tenantId, clientId),
     planStore.listFeatures(tenantId),
     planStore.listValues(tenantId),
     planStore.listPlans(tenantId, { scope: 'all' }),
     planStore.listFeatureLinks(tenantId),
     planStore.listClientInclusions(tenantId, clientId),
+    // Which group is which. The Security section reads the group mapped
+    // to the security technology domain rather than one named 'Security',
+    // so a tenant that calls theirs something else still works.
+    planStore.listGroups(tenantId),
   ]);
 
   const linksByFeature = new Map();
@@ -135,6 +139,9 @@ export async function forClient(tenantId, clientId) {
     plans: clientPlans,
     onPlan: current.length > 0,
     features: gets,
+    groups: groups.map((g) => ({
+      id: g.id, name: g.name, domainKey: g.domainKey ?? null, position: g.position,
+    })),
     counts: {
       included: gets.filter((g) => g.included === 'yes').length,
       optional: gets.filter((g) => g.included === 'optional').length,

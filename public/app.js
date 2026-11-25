@@ -8801,6 +8801,15 @@ const CLIENT_GROUPS = [
     ],
   },
   {
+    // Security is its own group rather than a line under Account
+    // management, because "what are they protected by" is the question
+    // somebody asks at 2am and in a QBR, and it is not a billing question.
+    name: 'Security',
+    sections: [
+      { key: 'security', name: 'Security' },
+    ],
+  },
+  {
     name: 'Applications',
     sections: [
       { key: 'client_apps', name: 'Client applications', types: ['client_application'] },
@@ -8873,6 +8882,9 @@ async function openClient(id, section = 'overview') {
     },
     showInactiveSites: false,
   };
+  // A filter belongs to the client it was set on. Carrying it to the next
+  // one shows an empty table for a client that has plenty.
+  state.clientAssets = { status: 'all', type: null, q: '' };
   showView('client');
   drawClientHead();
   drawClientNav();
@@ -9062,6 +9074,7 @@ async function showClientSection(key) {
     case 'networks': return renderClientNetworks(pane);
     case 'processes': return renderClientProcesses(pane, data);
     case 'assets': return renderClientAssets(pane, data);
+    case 'security': return openClientSecurity(data.client.id, pane);
     case 'sites': return renderClientSites(pane, data);
     case 'onboarding': return renderClientOnboarding(pane, data);
     case 'roadmap': return renderClientRoadmap(pane, data);
@@ -10446,6 +10459,44 @@ function drawAssetFields(pane, detail, cameFrom) {
   pane.append(card);
 }
 
+// Statuses, named the way the rest of the product names them. Archived is
+// on the list rather than hidden: an asset archived when a client was
+// offboarded still has documents and links hanging off it, and a screen
+// that cannot show it reads as though somebody deleted it.
+const ASSET_STATUS_FILTERS = [
+  { key: 'all', label: 'all', match: () => true },
+  { key: 'active', label: 'active', match: (a) => a.status === 'active' },
+  { key: 'inactive', label: 'inactive', match: (a) => a.status === 'inactive' },
+  { key: 'archived', label: 'archived', match: (a) => a.status === 'archived' },
+];
+
+state.clientAssets = { status: 'all', type: null, q: '' };
+
+// The type as a person would name it: ours where it is mapped, the
+// vendor's where it is not, and never a blank that reads as untyped.
+function assetTypeOf(asset) {
+  if (asset.typeName) return { key: `ours:${asset.typeName}`, name: asset.typeName, mapped: true };
+  if (asset.sourceTypeName) {
+    return { key: `halo:${asset.sourceTypeName}`, name: asset.sourceTypeName, mapped: false };
+  }
+  return { key: 'none', name: 'no type at all', mapped: false };
+}
+
+// One function behind both the counts and the table, so a chip can never
+// promise a number the table does not show.
+function filterClientAssets(assets, filter) {
+  const status = ASSET_STATUS_FILTERS.find((f) => f.key === filter.status)
+    ?? ASSET_STATUS_FILTERS[0];
+  const q = filter.q.trim().toLowerCase();
+  return assets.filter((asset) => {
+    if (!status.match(asset)) return false;
+    if (filter.type !== null && assetTypeOf(asset).key !== filter.type) return false;
+    if (q === '') return true;
+    return [asset.name, asset.inventoryNumber, asset.siteName, assetTypeOf(asset).name]
+      .some((v) => typeof v === 'string' && v.toLowerCase().includes(q));
+  });
+}
+
 function renderClientAssets(pane, data) {
   const head = cpCard(null);
   head.append(text('h2', 'Assets'));
@@ -10453,7 +10504,7 @@ function renderClientAssets(pane, data) {
 
   if (!data.assets.length) {
     head.append(text('p',
-      'Assets are imported from Halo on the Assets screen, one client at a time.',
+      'Assets are imported from Halo on Admin, Import, Assets.',
       'muted'));
     pane.append(cpEmpty(
       'No assets recorded for this client',
@@ -10462,7 +10513,120 @@ function renderClientAssets(pane, data) {
     return;
   }
 
-  head.append(text('p', `${data.assets.length} recorded.`, 'muted'));
+  const filter = state.clientAssets;
+  const redraw = () => { showClientSection('assets'); };
+
+  // Counts over everything, not over what is currently on show, because a
+  // filtered count is a number that changes when you look at it.
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  for (const option of ASSET_STATUS_FILTERS) {
+    const n = data.assets.filter(option.match).length;
+    const tile = stat(n, option.label,
+      option.key === 'inactive' && n > 0 ? 'warn' : '');
+    tile.classList.add('is-filter');
+    tile.setAttribute('role', 'button');
+    tile.tabIndex = 0;
+    tile.setAttribute('aria-pressed', String(filter.status === option.key));
+    // A filter that would empty the table is still drawn, so the nought
+    // can be read, and refuses the click rather than showing a blank
+    // screen somebody then has to undo.
+    if (n === 0 && option.key !== 'all') tile.classList.add('is-empty');
+    else {
+      const pick = () => {
+        filter.status = filter.status === option.key ? 'all' : option.key;
+        redraw();
+      };
+      tile.addEventListener('click', pick);
+      tile.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+      });
+    }
+    counts.append(tile);
+  }
+  head.append(counts);
+
+  // By type, biggest first, because that is the order somebody looking for
+  // the servers scans in.
+  const tallies = new Map();
+  for (const asset of data.assets) {
+    const type = assetTypeOf(asset);
+    const row = tallies.get(type.key) ?? { ...type, n: 0 };
+    row.n += 1;
+    tallies.set(type.key, row);
+  }
+  const byType = [...tallies.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+
+  if (byType.length > 1) {
+    const types = document.createElement('div');
+    types.className = 'stat-row';
+    const everything = stat(data.assets.length, 'every type');
+    everything.classList.add('is-filter');
+    everything.setAttribute('role', 'button');
+    everything.tabIndex = 0;
+    everything.setAttribute('aria-pressed', String(filter.type === null));
+    everything.addEventListener('click', () => { filter.type = null; redraw(); });
+    types.append(everything);
+
+    for (const row of byType) {
+      // A type nobody has mapped is named with Halo's word for it and
+      // marked, rather than quietly reading like one of ours.
+      const tile = stat(row.n, row.mapped ? row.name : `${row.name} (Halo)`,
+        row.mapped ? '' : 'warn');
+      tile.classList.add('is-filter');
+      tile.setAttribute('role', 'button');
+      tile.tabIndex = 0;
+      tile.setAttribute('aria-pressed', String(filter.type === row.key));
+      const pick = () => {
+        filter.type = filter.type === row.key ? null : row.key;
+        redraw();
+      };
+      tile.addEventListener('click', pick);
+      tile.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); }
+      });
+      types.append(tile);
+    }
+    head.append(types);
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = 'Name, inventory number or site';
+  search.setAttribute('aria-label', "Search this client's assets");
+  search.value = filter.q;
+  search.addEventListener('input', () => {
+    filter.q = search.value;
+    redraw();
+    // Redrawing replaces the box, so the caret goes back where it was.
+    const again = pane.querySelector('input[type="search"]');
+    if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+  });
+  bar.append(search);
+  if (filter.status !== 'all' || filter.type !== null || filter.q !== '') {
+    bar.append(cpButton('Clear the filter', () => {
+      state.clientAssets = { status: 'all', type: null, q: '' };
+      redraw();
+    }));
+  }
+  head.append(bar);
+
+  const shown = filterClientAssets(data.assets, filter);
+  head.append(text('p', shown.length === data.assets.length
+    ? `${data.assets.length} recorded.`
+    : `Showing ${shown.length} of ${data.assets.length}.`, 'muted'));
+
+  if (shown.length === 0) {
+    // Not the same empty state as a client with no assets, and it must
+    // not read like one.
+    pane.append(cpEmpty(
+      'Nothing matches that filter',
+      `This client has ${data.assets.length} assets. None of them match what is picked above.`,
+    ));
+    return;
+  }
 
   const card_ = cpCard(null);
   card_.className = 'card flush';
@@ -10475,13 +10639,12 @@ function renderClientAssets(pane, data) {
   thead.append(hr);
   table.append(thead);
   const tbody = document.createElement('tbody');
-  for (const asset of data.assets) {
+  for (const asset of shown) {
     const tr = document.createElement('tr');
     tr.append(assetNameCell(asset));
-    // The vendor's own type is shown where ours has not been decided, rather
-    // than a blank that reads as untyped.
-    tr.append(text('td', asset.typeName ?? asset.sourceTypeName ?? 'unmapped',
-      asset.typeName ? '' : 'muted'));
+    const type = assetTypeOf(asset);
+    tr.append(text('td', type.mapped ? type.name : `${type.name} (Halo)`,
+      type.mapped ? '' : 'muted'));
     tr.append(text('td', asset.siteName ?? 'no site', asset.siteName ? '' : 'muted'));
     const status = document.createElement('td');
     status.append(statusChip(asset.status));
@@ -11020,3 +11183,160 @@ async function runSearch(term) {
 }
 
 start();
+
+
+// --- security ---------------------------------------------------------------
+//
+// A view of the plan matrix, not a second place to record the same facts.
+// EDR, security awareness training, ITDR, password management, email
+// security and DMARC are already plan features in the Security group, so
+// this asks the same rows a narrower question.
+//
+// Which group that is comes from the technology domain it is mapped to,
+// not from a group called 'Security', so a tenant who names theirs
+// something else maps it rather than renaming to suit the code.
+
+async function openClientSecurity(clientId, pane) {
+  pane.replaceChildren(text('p', 'Reading...', 'muted'));
+  let result;
+  try {
+    result = await api(`/api/plans/clients/${clientId}/plan`);
+  } catch (err) {
+    pane.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+  pane.replaceChildren();
+
+  const head = cpCard(null);
+  head.append(text('h2', 'Security'));
+  pane.append(head);
+
+  const group = (result.groups ?? []).find((g) => g.domainKey === 'security') ?? null;
+  if (!group) {
+    // Said rather than guessed. Matching a group called "Security" would
+    // work here and quietly show the wrong rows somewhere else.
+    head.append(text('p',
+      'No group of plan features is mapped to the Security domain, so there is nothing this section can honestly show.',
+      'muted'));
+    pane.append(cpEmpty(
+      'Nobody has said which features are the security ones',
+      'The Plans screen is where a group of features is filed under a technology domain. Until one is, this section would be guessing from a name.',
+    ));
+    return;
+  }
+
+  const rows = (result.features ?? []).filter((f) => String(f.groupId) === String(group.id));
+
+  if (!result.onPlan) {
+    head.append(text('p',
+      'Nobody has recorded a plan for this client, so nothing below is decided. That is not the same as them being unprotected.',
+      'muted'));
+  }
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(rows.filter((r) => r.included === 'yes').length, 'included', 'good'),
+    stat(rows.filter((r) => r.included === 'addon' || r.included === 'optional' || r.included === 'payg').length, 'add on or optional'),
+    stat(rows.filter((r) => r.included === 'no').length, 'not included'),
+    // The number worth seeing: where this client is not on the standard.
+    stat(rows.filter((r) => r.origin === 'override').length, 'set for this client',
+      rows.some((r) => r.origin === 'override') ? 'warn' : ''),
+    // Undecided is not a cross. It is nobody having said.
+    stat(rows.filter((r) => !r.decided).length, 'nobody has said',
+      rows.some((r) => !r.decided) ? 'warn' : ''),
+  );
+  head.append(counts);
+
+  if (rows.length === 0) {
+    pane.append(cpEmpty(
+      `No features are filed under ${group.name}`,
+      'The group exists and is mapped to the Security domain, but nothing has been put in it yet. Plans is where features are grouped.',
+    ));
+    return;
+  }
+
+  const card = cpCard(null);
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['What', 'Entitled to', 'Where that comes from', 'In place']) {
+    hr.append(text('th', h));
+  }
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+
+    const what = document.createElement('td');
+    what.append(text('div', row.name));
+    if (row.detail) what.append(text('div', row.detail, 'muted'));
+    tr.append(what);
+
+    tr.append(inclusionCell(row));
+
+    // Where the answer comes from, named, so when it is wrong somebody
+    // knows which screen to go and fix.
+    const origin = document.createElement('td');
+    if (row.origin === 'override') {
+      origin.append(text('div', 'set for this client', 'chip warn'));
+      if (row.reason) origin.append(text('div', row.reason, 'muted'));
+      if (row.plan?.decided) {
+        origin.append(text('div', `The plan says ${inclusionWord(row.plan.included)}.`, 'muted'));
+      }
+    } else if (row.plan?.fromPlanName) {
+      origin.append(text('span', row.plan.fromPlanName, 'muted'));
+    } else {
+      origin.append(text('span', 'nobody has said', 'muted'));
+    }
+    tr.append(origin);
+
+    // The column this section exists to grow into. Entitled to EDR and
+    // nothing reporting is the row that matters, and today nothing can
+    // answer it, so it says that rather than drawing a tick.
+    const inPlace = document.createElement('td');
+    inPlace.append(text('span', 'not checked', 'muted'));
+    tr.append(inPlace);
+
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  card.append(table);
+  pane.append(card);
+
+  const note = document.createElement('div');
+  note.className = 'notice';
+  note.append(text('div', 'This is what they are entitled to, not what is deployed.'));
+  note.append(text('div',
+    'Nothing yet reads Huntress, the password manager or EasyDMARC, so the last column is honest about saying nothing. A tick there would be the one thing on this screen nobody could check.',
+    'muted'));
+  pane.append(note);
+}
+
+// One word for an inclusion, used in a sentence rather than as a chip.
+function inclusionWord(included) {
+  switch (included) {
+    case 'yes': return 'included';
+    case 'no': return 'not included';
+    case 'addon': return 'an add on';
+    case 'optional': return 'optional';
+    case 'payg': return 'pay as you go';
+    case 'quoted': return 'quoted';
+    default: return 'nothing';
+  }
+}
+
+function inclusionCell(row) {
+  const cell = document.createElement('td');
+  // Undecided is drawn as undecided. A cross would say somebody
+  // considered it and said no, and nobody did.
+  if (!row.decided) {
+    cell.append(text('span', 'undecided', 'chip'));
+    return cell;
+  }
+  const kind = row.included === 'yes' ? 'ok' : (row.included === 'no' ? '' : 'warn');
+  cell.append(text('span', inclusionWord(row.included), `chip ${kind}`.trim()));
+  return cell;
+}

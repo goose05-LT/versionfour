@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { describe, it } from 'node:test';
 
 import {
   INCLUSION,
@@ -713,4 +713,52 @@ test('a client on two plans gets the better answer when one calls it a project',
   });
   assert.equal(gets[0].included, 'addon');
   assert.equal(gets[0].fromPlanName, 'Complete');
+});
+
+// --- the group a row belongs to, added 25/11/2026 ---------------------------
+//
+// The client Security section asks the same rows a narrower question, so
+// each row has to say which group of the matrix it came from. Without it
+// the section would have to match on a group called "Security", which is
+// a rule in the code pretending to be a decision somebody made.
+
+describe('whatClientGets carries the group', () => {
+  const plans = [{ id: 'p1', name: 'Complete' }];
+  const clientPlans = [{ planId: 'p1', endedOn: null }];
+  const features = [
+    { id: 'f1', name: 'Endpoint Protection', groupId: 'g-sec', groupName: 'Security', position: 1 },
+    { id: 'f2', name: 'Monthly reporting', groupId: 'g-rep', groupName: 'Reporting', position: 2 },
+  ];
+  const values = [
+    { planId: 'p1', featureId: 'f1', included: 'yes' },
+    { planId: 'p1', featureId: 'f2', included: 'no' },
+  ];
+
+  it('names the group on every row', () => {
+    const rows = whatClientGets({ clientPlans, features, values, plans });
+    assert.deepEqual(rows.map((r) => r.groupId), ['g-sec', 'g-rep']);
+    assert.equal(rows[0].groupName, 'Security');
+  });
+
+  it('keeps the group on a row the client overrides', () => {
+    const rows = whatClientGets({
+      clientPlans, features, values, plans,
+      overrides: [{ featureId: 'f1', included: 'no', reason: 'They run their own' }],
+    });
+    const edr = rows.find((r) => r.featureId === 'f1');
+    assert.equal(edr.origin, 'override');
+    assert.equal(edr.groupId, 'g-sec');
+    // And the plan's answer survives beside the override, which is what
+    // the Security section shows as "the plan says included".
+    assert.equal(edr.plan.included, 'yes');
+  });
+
+  it('leaves the group null when a feature is in none', () => {
+    const rows = whatClientGets({
+      clientPlans, plans, values: [],
+      features: [{ id: 'f3', name: 'Unfiled', position: 1 }],
+    });
+    assert.equal(rows[0].groupId, null);
+    assert.equal(rows[0].decided, false);
+  });
 });
