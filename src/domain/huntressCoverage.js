@@ -169,7 +169,12 @@ const SENTENCE = Object.freeze({
   pending: 'Only the quick read has run. It carries a count but not whether the product is on.',
   notSynced: 'The client is joined to Huntress, but nothing has been read yet.',
   notJoined: 'No Huntress organisation is joined to this client, so Huntress cannot be asked about them.',
-  notMapped: 'Nobody has said which Huntress product answers this.',
+  // Deliberately names no vendor. This state is reached by every row
+  // nothing is mapped to, and most of them are rows Huntress could
+  // never answer: Domain Authentication is EasyDMARC's, Password
+  // Management is somebody else's again. Saying "no Huntress product"
+  // on those would point whoever reads it at the wrong screen.
+  notMapped: 'Nobody has said what answers this.',
 });
 
 export function sentenceFor(state) {

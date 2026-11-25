@@ -233,6 +233,14 @@ describe('the product catalogue', () => {
     }
     assert.equal(sentenceFor('nonsense'), null);
   });
+
+  it('does not name Huntress in the sentence for an unmapped row', () => {
+    // Most unmapped rows are ones Huntress could never answer. Domain
+    // Authentication is EasyDMARC's and Password Management is somebody
+    // else's again, so "no Huntress product answers this" would send
+    // whoever read it to the wrong screen.
+    assert.ok(!/huntress/i.test(sentenceFor('notMapped')), sentenceFor('notMapped'));
+  });
 });
 
 test('ageInDays states the age rather than deciding it is fine', () => {

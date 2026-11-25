@@ -196,20 +196,32 @@ services bought from different vendors to stop different attacks, and
 one feature answering both would be the name matching mistake again,
 one level up.
 
-Three ways out, and this is Glyn's call:
+**Glyn chose to add a feature, 25/11/2026.** Migration 034 adds
+**Domain Authentication (DMARC)** to whichever group is mapped to the
+security technology domain, at position 35, which puts it directly after
+Email Security so the two rows about email sit together.
 
-1. **Add a plan feature** such as Domain Authentication or DMARC
-   Enforcement, in the Security group. Honest, and it makes the row a
-   thing clients are entitled to, which is what the Security section is
-   for.
-2. **Put it on Domains instead.** Whether a domain is published at
-   reject is a fact about the domain, not an entitlement, and the client
-   page already has a Domains section wanting more than a name.
-3. **Both**, which is probably right: the per domain detail on Domains,
-   and one summary row on Security once a feature exists for it.
+The key is spelled out, `domain-authentication`, rather than carrying
+the random four character suffix every imported feature has. That suffix
+is right for a name somebody typed into a contract and wrong for a row
+code will want to find again.
 
-Until that is decided, the EasyDMARC row on Security keeps saying nobody
-has checked, which is accurate.
+**It says nothing about who gets it.** Which plans include domain
+authentication is a commercial decision, so the migration adds no plan
+values. Every client's Security section gains one more undecided row
+until somebody says, which is the honest state rather than a gap.
+
+The per domain detail still belongs on the Domains section eventually.
+A feature is what a client is entitled to; whether a particular domain
+is published at reject is a fact about that domain, and the two want
+different screens.
+
+### One thing the new row caught
+
+The unmapped sentence used to read "Nobody has said which Huntress
+product answers this." True for fifteen of the rows, and wrong for the
+one that is EasyDMARC's, and for Password Management, which is somebody
+else's again. It now names no vendor, and a test holds it that way.
 
 ## What building it would take
 
