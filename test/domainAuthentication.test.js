@@ -14,6 +14,7 @@ import {
   PRODUCT_KEYS,
   coverageFor,
   domainFrom,
+  groupRows,
   productFor,
   readingFrom,
   rowsFrom,
@@ -249,4 +250,42 @@ test('the product catalogue has the same shape as the Huntress one', () => {
     assert.equal(productFor(product.key), product);
   }
   assert.equal(productFor('edr'), null, 'a Huntress key is not an EasyDMARC product');
+});
+
+describe('groupRows', () => {
+  it('splits one organisation read across the groups underneath it', () => {
+    // The whole reason the sync is one call per organisation rather
+    // than one per client.
+    const byGroup = groupRows([
+      { domain: 'bourkes.com.au', domain_group: 'BOURKES' },
+      { domain: 'coreexploration.com.au', domain_group: 'CORE LITHIUM' },
+      { domain: 'beamml.com.au', domain_group: 'BEAM MEDICOLEGAL' },
+      { domain: 'core2.com.au', domain_group: 'CORE LITHIUM' },
+    ]);
+    assert.equal(byGroup.size, 3);
+    assert.deepEqual(byGroup.get('CORE LITHIUM').map((d) => d.domain),
+      ['coreexploration.com.au', 'core2.com.au']);
+  });
+
+  it('collects the domains filed under no group rather than losing them', () => {
+    const byGroup = groupRows([
+      { domain: 'a.com', domain_group: 'BOURKES' },
+      { domain: 'b.com' },
+      { domain: 'c.com', domain_group: '' },
+    ]);
+    assert.equal(byGroup.get(null).length, 2, 'a domain belonging to nobody is still counted');
+  });
+
+  it('survives an empty read', () => {
+    assert.equal(groupRows([]).size, 0);
+    assert.equal(groupRows().size, 0);
+  });
+});
+
+test('a domain keeps the group it is filed under', () => {
+  // Nothing about coreexploration.com.au says Core Lithium, so the
+  // group is the only thing that attributes it to a client.
+  const d = domainFrom({ domain: 'coreexploration.com.au', type: 'sending', domain_group: 'CORE LITHIUM' });
+  assert.equal(d.group, 'CORE LITHIUM');
+  assert.equal(domainFrom({ domain: 'x.com' }).group, null);
 });

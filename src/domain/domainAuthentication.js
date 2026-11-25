@@ -67,6 +67,23 @@ function rate(value) {
 // version drops the wrapper. Returns [] rather than throwing: a sync
 // that falls over because a vendor renamed a key is a sync that takes
 // a client's documentation down with it.
+// Split a flat list of raw domain rows by the group they are filed
+// under. One read of an organisation covers every client in it, so the
+// splitting happens here rather than in a call per client.
+//
+// Keyed on the group name as EasyDMARC spells it, because that is all
+// the overview call returns. Rows with no group are collected under
+// null, where they can be shown rather than silently attributed.
+export function groupRows(rows = []) {
+  const byGroup = new Map();
+  for (const row of rows) {
+    const key = text(row?.domain_group);
+    if (!byGroup.has(key)) byGroup.set(key, []);
+    byGroup.get(key).push(row);
+  }
+  return byGroup;
+}
+
 export function rowsFrom(payload) {
   if (Array.isArray(payload)) return payload;
   if (!payload || typeof payload !== 'object') return [];
@@ -89,6 +106,12 @@ export function domainFrom(raw = {}) {
     // sending or parked. Null when EasyDMARC did not say, which is not
     // the same as parked and is not counted as either.
     type,
+    // Which domain group EasyDMARC files it under, by name. This is
+    // what says the domain belongs to a client, so it is kept rather
+    // than dropped on the way through: CORE LITHIUM holds
+    // coreexploration.com.au, and nothing about the domain name says
+    // whose it is.
+    group: text(raw.domain_group),
     policy,
     enforcing: type === 'sending' && ENFORCING.includes(policy),
     verified: raw.domain_verified === true,

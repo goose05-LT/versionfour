@@ -61,6 +61,7 @@ const RETRY_DELAYS_MS = [5_000, 20_000];
 const ALLOWED = Object.freeze([
   { method: 'GET', path: '/v1/partners/me' },
   { method: 'GET', path: '/v1/organizations' },
+  { method: 'GET', path: '/v1/domain-groups' },
   { method: 'GET', path: '/v1/domains' },
   { method: 'POST', path: '/v1/domains/overview' },
   { method: 'POST', path: '/v1/dns-lookup/dmarc/batch' },

@@ -354,6 +354,60 @@ distrusted.
 way to find out which one is not. The Security row now carries **See
 the domains**, which opens the section that lists them.
 
+---
+
+# An organisation is not a client, 25/11/2026
+
+The first build assumed EasyDMARC works like Huntress, where an
+organisation is a client. **It does not, and the screen said so
+immediately:** two organisations, both called Lindentech, nought
+joined, sixty five clients not joined.
+
+Lindentech's account holds every client's domains in a **domain group**
+named after the client. BOURKES holds `bourkes.com.au`. CORE LITHIUM
+holds `coreexploration.com.au`, which is also the clearest proof that
+matching on domain names would not have worked either: nothing about
+that domain says Core Lithium.
+
+So the thing that belongs to a client is a domain group.
+
+## What changed
+
+`client_links` did not. A group is an external thing with an id and a
+name that belongs to exactly one client, which is what that table
+holds, so `source = 'easydmarc'` now carries a `dmngrp_…` instead of an
+`org_…`. Migration 036 renames `domain_authentication.org_id` and
+`org_name` to `external_id` and `external_name`, because a column
+called `org_id` holding a group id is the kind of small lie that costs
+somebody an hour in six months. Nothing had ever been written to it.
+
+Each source now says what a client joins to, and the screens use the
+word: **organisations** for Huntress, **domain groups** for EasyDMARC.
+A row also names the organisation its group sits under, since two
+organisations can hold a group of the same name.
+
+## The sync got much cheaper
+
+It was one call per client. It is now **one call per organisation**,
+because every client's domains come back in the same read and are
+split by `domain_group` afterwards. Two organisations means two calls
+for the whole estate, against sixty five for the old shape.
+
+That removes the 170 second budget and the oldest first ordering
+entirely. Everybody is read every run.
+
+Two things that fall out and are worth keeping:
+
+**Domains filed under no group** are counted rather than lost. A domain
+EasyDMARC watches that belongs to nobody is a real thing to go and fix.
+
+**A group with no domains is a real answer**, not a failure. It records
+an empty reading rather than an error, because the group existing and
+being empty is a fact.
+
+`domainFrom` now keeps `domain_group`. The first build dropped it,
+which would have made the attribution impossible.
+
 ## What has not been driven
 
 Everything above was driven in a browser against a seeded reading. **No

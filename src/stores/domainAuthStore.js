@@ -8,7 +8,7 @@
 import { query, camelKeys } from '../db.js';
 
 const COLUMNS = `
-  id, tenant_id, client_id, org_id, org_name,
+  id, tenant_id, client_id, external_id, external_name,
   domains_total, sending_total, parked_total,
   reject_count, quarantine_count, none_count, missing_count, invalid_count,
   overall_compliance, window_start, window_end,
@@ -34,18 +34,18 @@ export async function findForClient(tenantId, clientId) {
   return rows[0] ? camelKeys(rows[0]) : null;
 }
 
-export async function record(tenantId, { clientId, orgId, orgName, reading }) {
+export async function record(tenantId, { clientId, externalId, externalName, reading }) {
   const { rows } = await query(
     `INSERT INTO domain_authentication
-       (tenant_id, client_id, org_id, org_name,
+       (tenant_id, client_id, external_id, external_name,
         domains_total, sending_total, parked_total,
         reject_count, quarantine_count, none_count, missing_count, invalid_count,
         overall_compliance, window_start, window_end, domains, fetched_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())
      ON CONFLICT (tenant_id, client_id) WHERE deleted_at IS NULL
      DO UPDATE SET
-       org_id = EXCLUDED.org_id,
-       org_name = COALESCE(EXCLUDED.org_name, domain_authentication.org_name),
+       external_id = EXCLUDED.external_id,
+       external_name = COALESCE(EXCLUDED.external_name, domain_authentication.external_name),
        domains_total = EXCLUDED.domains_total,
        sending_total = EXCLUDED.sending_total,
        parked_total = EXCLUDED.parked_total,
@@ -64,7 +64,7 @@ export async function record(tenantId, { clientId, orgId, orgName, reading }) {
        updated_at = now()
      RETURNING ${COLUMNS}`,
     [
-      tenantId, clientId, String(orgId), orgName ?? null,
+      tenantId, clientId, String(externalId), externalName ?? null,
       reading?.domainsTotal ?? null,
       reading?.sendingTotal ?? null,
       reading?.parkedTotal ?? null,

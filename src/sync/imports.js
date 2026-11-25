@@ -131,7 +131,7 @@ export const IMPORTS = [
     name: 'Domain authentication',
     kind: 'easydmarc_domains',
     scheduleKey: 'easydmarc_domains_schedule',
-    reads: 'Every domain under each joined client, with its DMARC policy, whether the client sends from it, and how much of their mail is passing. One call per client against a limit of 60 a minute.',
+    reads: 'Every domain EasyDMARC watches, with its DMARC policy, whether the client sends from it and how much of their mail is passing, split across the domain groups each client is joined to. One read per EasyDMARC organisation covers every client under it.',
     ownsRunRow: false,
     run: async (tenantId, { auditor }) => securityService.syncDomainAuthentication(tenantId, { auditor }),
   },

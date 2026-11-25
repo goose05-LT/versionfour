@@ -31,6 +31,7 @@ import { matchOrganisations, acceptableProposals, sentenceFor as linkSentence } 
 import { matchDomains, normaliseDomain } from '../domain/domainMatch.js';
 import * as huntress from '../domain/huntressCoverage.js';
 import * as easydmarc from '../domain/domainAuthentication.js';
+import { groupRows, readingFrom } from '../domain/domainAuthentication.js';
 import { Actions } from '../audit/auditService.js';
 
 // App Service gives a request 230 seconds. Both syncs are one request
@@ -46,6 +47,12 @@ const SOURCES = Object.freeze({
   huntress: {
     key: 'huntress',
     label: 'Huntress',
+    // What a client is joined to over there. An organisation in
+    // Huntress is a client. In EasyDMARC it is not, so the word is
+    // carried rather than assumed and the screens use it.
+    noun: 'organisations',
+    listJoinable: async (connector) => (await connector.listOrganisations())
+      .map((o) => ({ id: o.id, name: o.name })),
     products: huntress.PRODUCTS,
     connector: getHuntressConnector,
     store: huntressStore,
@@ -59,6 +66,12 @@ const SOURCES = Object.freeze({
   easydmarc: {
     key: 'easydmarc',
     label: 'EasyDMARC',
+    // Lindentech's EasyDMARC holds two organisations, both its own,
+    // with every client's domains underneath them in a domain group
+    // named after the client. So the group is the client.
+    noun: 'domain groups',
+    listJoinable: async (connector) => (await connector.listGroups()).groups
+      .map((g) => ({ id: g.id, name: g.name, context: g.orgName })),
     products: easydmarc.PRODUCTS,
     connector: getEasyDmarcConnector,
     store: domainAuthStore,
@@ -101,7 +114,7 @@ export async function matchingView(auditor, tenantId, sourceKey) {
   const connector = await source.connector(tenantId);
 
   const [organisations, clients, links] = await Promise.all([
-    connector.listOrganisations(),
+    source.listJoinable(connector),
     clientStore.list(tenantId, { limit: 5000, includeArchived: true }),
     clientLinkStore.listForSource(tenantId, source.key),
   ]);
@@ -126,11 +139,21 @@ export async function matchingView(auditor, tenantId, sourceKey) {
   // list from a half failed call must not unjoin forty clients.
   await clientLinkStore.markSeen(tenantId, source.key, organisations.map((o) => o.id));
 
+  // Where a group came from, for the screen. Two organisations can
+  // hold a group of the same name, and a row that cannot say which is
+  // a row nobody can act on.
+  const contextById = new Map(organisations.map((o) => [String(o.id), o.context ?? null]));
+
   return {
     source: source.key,
     label: source.label,
+    noun: source.noun,
     ...result,
-    rows: result.rows.map((row) => ({ ...row, sentence: linkSentence(row.state, row.reason) })),
+    rows: result.rows.map((row) => ({
+      ...row,
+      context: contextById.get(String(row.externalId)) ?? null,
+      sentence: linkSentence(row.state, row.reason),
+    })),
   };
 }
 
@@ -418,56 +441,78 @@ export async function syncCoverage(tenantId, { auditor = null, budgetMs = DEFAUL
   return detail;
 }
 
-// EasyDMARC. One pass, because there is one call: EasyDMARC has no
-// cheap all-organisations summary to take first.
-export async function syncDomainAuthentication(tenantId, { auditor = null, budgetMs = DEFAULT_BUDGET_MS, log = null } = {}) {
-  const started = Date.now();
+// EasyDMARC. One read per ORGANISATION, not per client.
+//
+// Every client's domains come back in the same call, because they sit
+// in domain groups under the one organisation. Two organisations means
+// two calls for the whole estate, so there is no budget to spend and
+// no oldest first ordering to do: everybody gets read every run.
+export async function syncDomainAuthentication(tenantId, { auditor = null, log = null } = {}) {
   const connector = await getEasyDmarcConnector(tenantId);
 
-  const [organisations, links] = await Promise.all([
-    connector.listOrganisations(),
+  const [{ organisations, groups }, links] = await Promise.all([
+    connector.listGroups(),
     clientLinkStore.listForSource(tenantId, 'easydmarc'),
   ]);
 
-  const orgById = new Map(organisations.map((org) => [String(org.id), org]));
-  await clientLinkStore.markSeen(tenantId, 'easydmarc', organisations.map((o) => o.id));
+  const groupById = new Map(groups.map((g) => [String(g.id), g]));
+  await clientLinkStore.markSeen(tenantId, 'easydmarc', groups.map((g) => g.id));
 
   const detail = {
     organisations: organisations.length,
+    groups: groups.length,
     joined: links.length,
-    read: 0, missing: 0, failed: 0, remaining: 0,
+    read: 0, missing: 0, failed: 0, ungrouped: 0,
   };
 
-  const live = [];
+  // Read each organisation once. A failure here is a failure for every
+  // client under it, so it is recorded per client below rather than
+  // thrown away.
+  const byOrg = new Map();
+  for (const org of organisations) {
+    try {
+      const { window, rows } = await connector.readOrganisationDomains(org.id);
+      byOrg.set(String(org.id), { window, byGroup: groupRows(rows), error: null });
+      // Domains filed under no group belong to nobody, and that is
+      // worth counting rather than losing.
+      detail.ungrouped += (groupRows(rows).get(null) ?? []).length;
+    } catch (err) {
+      byOrg.set(String(org.id), { window: null, byGroup: new Map(), error: err.message ?? 'read failed' });
+      if (log) log.warn?.(`[easydmarc] organisation ${org.id} failed: ${err.message}`);
+    }
+  }
+
   for (const link of links) {
-    const org = orgById.get(String(link.externalId));
-    if (!org) {
+    const group = groupById.get(String(link.externalId));
+    if (!group) {
       detail.missing += 1;
       await domainAuthStore.recordError(
         tenantId, link.clientId,
-        'EasyDMARC no longer reports the organisation this client is joined to.',
+        'EasyDMARC no longer reports the domain group this client is joined to.',
       );
       continue;
     }
-    live.push({ link, org });
-  }
 
-  const existing = await domainAuthStore.listForTenant(tenantId);
-  const readAt = new Map(existing.map((row) => [String(row.clientId), row.fetchedAt ?? null]));
-
-  for (const { link, org } of oldestFirst(live, readAt)) {
-    if (Date.now() - started > budgetMs) { detail.remaining += 1; continue; }
-    try {
-      const reading = await connector.readDomains(org.id);
-      await domainAuthStore.record(tenantId, {
-        clientId: link.clientId, orgId: org.id, orgName: org.name, reading,
-      });
-      detail.read += 1;
-    } catch (err) {
+    const org = byOrg.get(String(group.orgId));
+    if (!org || org.error) {
       detail.failed += 1;
-      await domainAuthStore.recordError(tenantId, link.clientId, err.message ?? 'read failed');
-      if (log) log.warn?.(`[easydmarc] organisation ${org.id} failed: ${err.message}`);
+      await domainAuthStore.recordError(tenantId, link.clientId, org?.error ?? 'the organisation could not be read');
+      continue;
     }
+
+    // An empty list here is a real answer: the group exists and has no
+    // domains in it. That is different from the read having failed,
+    // and recordError is not called for it.
+    const rows = org.byGroup.get(group.name) ?? [];
+    const reading = readingFrom({ data: rows }, { window: org.window });
+
+    await domainAuthStore.record(tenantId, {
+      clientId: link.clientId,
+      externalId: group.id,
+      externalName: group.name,
+      reading,
+    });
+    detail.read += 1;
   }
 
   if (auditor) {
@@ -527,7 +572,7 @@ export async function forClient(tenantId, clientId) {
           : null,
         reading: reading
           ? {
-            orgName: reading.orgName ?? null,
+            orgName: reading.orgName ?? reading.externalName ?? null,
             // Huntress has two readings with two ages; EasyDMARC has
             // one. Whichever is the freshest statement about products
             // is the one the screen should date.
@@ -620,7 +665,7 @@ export async function domainsForClient(tenantId, clientId) {
 
   return {
     joined: Boolean(link),
-    link: link ? { orgId: link.externalId, orgName: link.externalName } : null,
+    link: link ? { groupId: link.externalId, groupName: link.externalName } : null,
     // Absent is not empty: no reading at all is a different fact from a
     // reading that found no domains, and the screen says which.
     read: Boolean(reading),

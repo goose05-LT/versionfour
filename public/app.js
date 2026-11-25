@@ -11370,7 +11370,7 @@ function securityProvenance(result, rows) {
 
     if (!source.link) {
       note.append(text('div',
-        `No ${source.label} organisation is joined to this client, so ${source.label} has not been asked about them. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.`,
+        `Nothing in ${source.label} is joined to this client, so ${source.label} has not been asked about them. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.`,
         'muted'));
       continue;
     }
@@ -11385,7 +11385,7 @@ function securityProvenance(result, rows) {
 
     if (source.link.matchedBy !== 'person') {
       note.append(text('div',
-        `That ${source.label} organisation was matched by name and nobody has confirmed it.`,
+        `That ${source.label} match was made on a name and nobody has confirmed it.`,
         'muted'));
     }
     if (source.reading?.lastError) {
@@ -11533,8 +11533,12 @@ function inclusionCell(row) {
 // names being equal makes two records the same company.
 
 const SECURITY_SOURCES = [
-  { key: 'huntress', label: 'Huntress' },
-  { key: 'easydmarc', label: 'EasyDMARC' },
+  // The noun is a fallback for the heading before the fetch answers.
+  // The server sends the real one, because what a client joins to is
+  // the server's business: an organisation in Huntress, a domain group
+  // in EasyDMARC.
+  { key: 'huntress', label: 'Huntress', noun: 'organisations' },
+  { key: 'easydmarc', label: 'EasyDMARC', noun: 'domain groups' },
 ];
 
 const MATCH_STATE_CHIP = {
@@ -11553,7 +11557,7 @@ async function renderSecurityAdmin() {
   holder.replaceChildren(pane);
 
   const cards = SECURITY_SOURCES.map((source) => {
-    const card = cpCard(`Clients and ${source.label} organisations`);
+    const card = cpCard(`Clients and ${source.label} ${source.noun}`);
     pane.append(card);
     return { source, card };
   });
@@ -11581,7 +11585,7 @@ function securityAdminIntro() {
 // --- joining -------------------------------------------------------------
 
 async function drawMatching(source, card) {
-  const title = `Clients and ${source.label} organisations`;
+  let title = `Clients and ${source.label} ${source.noun}`;
   card.replaceChildren(text('h2', title));
   card.append(text('p', `Reading ${source.label}...`, 'muted'));
 
@@ -11599,6 +11603,9 @@ async function drawMatching(source, card) {
     return;
   }
 
+  // The server names the thing, so a vendor that calls it something
+  // else again needs no change here.
+  title = `Clients and ${source.label} ${view.noun ?? source.noun}`;
   card.replaceChildren(text('h2', title));
 
   const counts = document.createElement('div');
@@ -11618,7 +11625,9 @@ async function drawMatching(source, card) {
     // forty clients, so this is said out loud and left for a person.
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.append(text('div', `${view.counts.missing} joined ${view.counts.missing === 1 ? 'organisation is' : 'organisations are'} no longer in ${source.label}.`));
+    const noun = view.noun ?? source.noun;
+    const one = noun.replace(/s$/, '');
+    warn.append(text('div', `${view.counts.missing} joined ${view.counts.missing === 1 ? `${one} is` : `${noun} are`} no longer in ${source.label}.`));
     warn.append(text('div',
       view.missing.map((m) => `${m.clientName ?? 'a client'} is joined to ${m.externalName ?? m.externalId}`).join('; '),
       'muted'));
@@ -11654,7 +11663,7 @@ async function drawMatching(source, card) {
 
   if (view.rows.length === 0) {
     card.append(cpEmpty(
-      `${source.label} reports no organisations`,
+      `${source.label} reports no ${view.noun ?? source.noun}`,
       'The credentials work and the account has nothing in it, which is a different thing from the connector being wrong.',
     ));
     return;
@@ -11680,7 +11689,11 @@ function matchRow(source, row, view, card) {
   const tr = document.createElement('tr');
 
   const org = document.createElement('td');
-  org.append(text('div', row.externalName ?? `organisation ${row.externalId}`));
+  org.append(text('div', row.externalName ?? row.externalId));
+  // Which organisation the group sits under. Two organisations can
+  // hold a group of the same name, and a row that cannot say which is
+  // a row nobody can act on.
+  if (row.context) org.append(text('div', `under ${row.context}`, 'muted'));
   if (row.renamedFrom) {
     // Named rather than silently accepted. A renamed organisation may be
     // the same company or a reused shell, and only a person knows which.
@@ -11777,7 +11790,7 @@ async function joinOrganisation(source, clientId, row, card) {
 function openClientPicker(source, row, view, card) {
   const body = document.createElement('div');
   body.append(text('p',
-    `Which client is "${row.externalName ?? row.externalId}"? Only clients that are not already joined to a ${source.label} organisation are listed.`,
+    `Which client is "${row.externalName ?? row.externalId}"? Only clients that are not already joined to something in ${source.label} are listed.`,
     'muted'));
 
   const search = document.createElement('input');
@@ -12028,16 +12041,16 @@ function renderDmarcExtras(pane, data, dmarc) {
 
   if (!dmarc.joined) {
     card.append(text('p',
-      'No EasyDMARC organisation is joined to this client, so nothing here can say whether these domains are protected. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.',
+      'No EasyDMARC domain group is joined to this client, so nothing here can say whether these domains are protected. That is a gap in our mapping, not a statement about the client. Admin, Security is where they are joined.',
       'muted'));
     pane.append(card);
     return;
   }
 
   if (!dmarc.read) {
-    const where = dmarc.link?.orgName ?? `organisation ${dmarc.link?.orgId}`;
+    const where = dmarc.link?.groupName ?? `group ${dmarc.link?.groupId}`;
     card.append(text('p',
-      `Joined to EasyDMARC, ${where}, and nothing has been read yet. Admin, Import is where that sync is run.`,
+      `Joined to the EasyDMARC domain group ${where}, and nothing has been read yet. Admin, Import is where that sync is run.`,
       'muted'));
     pane.append(card);
     return;
@@ -12055,7 +12068,7 @@ function renderDmarcExtras(pane, data, dmarc) {
   );
   card.append(counts);
   card.append(text('p',
-    `Read from EasyDMARC, ${dmarc.link?.orgName ?? 'the joined organisation'}, on ${when(dmarc.fetchedAt)}.`,
+    `Read from the EasyDMARC domain group ${dmarc.link?.groupName ?? 'this client is joined to'}, on ${when(dmarc.fetchedAt)}.`,
     'muted'));
   if (dmarc.lastError) {
     card.append(text('p', `The last read failed: ${dmarc.lastError}`, 'muted'));
