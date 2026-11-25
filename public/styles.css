@@ -1731,3 +1731,13 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   background: var(--logo-tile);
 }
 .integ-mark { position: relative; overflow: hidden; }
+
+/* Bigger on a catalogue card than in the rail. The card is the screen
+   you scan to find a vendor, and 20px of logo is not something you
+   scan. */
+.app-card .app-head .integ-mark {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+  font-size: 16px;
+}

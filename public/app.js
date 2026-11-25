@@ -2055,23 +2055,26 @@ function integrationMark(integration) {
   mark.textContent = (integration.name ?? '?').trim().charAt(0).toUpperCase();
   mark.setAttribute('aria-hidden', 'true');
 
-  // A real logo where we hold one, the initial where we do not.
+  // A real logo where we hold one, the initial where we do not. The
+  // initial is drawn first and the image sits on top of it, so a file
+  // that fails to load leaves the initial rather than a gap.
   //
-  // The file is tried rather than announced: the browser finds out by
-  // asking for it, so adding a vendor's mark is dropping an SVG into
-  // public/logos and nothing else. A missing one falls back to the
-  // initial, which is why the initial is drawn first and the image
-  // sits on top of it.
+  // The filename comes from logos.json rather than being guessed from
+  // the key, because vendors publish what they publish: two of these
+  // are SVG, three are PNG and NinjaOne's CDN serves nothing but AVIF.
+  // Guessing an extension would mean three requests and two 404s per
+  // vendor to find out.
   //
   // Served through <img> and never inlined. An SVG can carry script,
   // and an SVG inlined from our own origin would run it; one loaded
   // as an image cannot. That matters because these files come from
   // outside.
   const key = integration.logo ?? integration.key ?? integration.provider ?? null;
-  if (key) {
+  const file = key ? (state.integrations?.logos?.[key] ?? null) : null;
+  if (file) {
     const img = document.createElement('img');
     img.className = 'integ-logo';
-    img.src = `/logos/${key}.svg`;
+    img.src = `/logos/${file}`;
     img.alt = '';
     img.addEventListener('error', () => img.remove());
     mark.append(img);
@@ -2864,7 +2867,7 @@ function integrationForm(entry, saved) {
 // Adding a vendor is a catalogue row and, if it reads anything, a block
 // in sync/imports.js. It is never a new screen.
 
-state.integrations = { open: null, adopted: false, catalogue: [], saved: [] };
+state.integrations = { open: null, adopted: false, catalogue: [], saved: [], logos: null };
 
 // The import layout is moved in here rather than rebuilt, so it keeps
 // its markup and its wiring. Same reasoning as the admin sections: a
@@ -2885,10 +2888,16 @@ async function loadConnectors() {
   try {
     // The credentials and what each integration is set to read. One
     // screen needs both, which is the whole argument for one screen.
-    const [connectors, sync] = await Promise.all([
+    const [connectors, sync, logos] = await Promise.all([
       api('/api/connectors'),
       api('/api/sync').catch(() => ({ integrations: [] })),
+      // Which vendors we hold a mark for. Fetched once and kept: a
+      // screen without it still draws, with the coloured initials.
+      state.integrations.logos
+        ? Promise.resolve(state.integrations.logos)
+        : api('/logos/logos.json').catch(() => ({})),
     ]);
+    state.integrations.logos = logos;
     result = connectors;
     state.import.integrations = sync.integrations;
     state.integrations.catalogue = connectors.catalogue ?? [];

@@ -1,42 +1,69 @@
 # Vendor logos
 
-One SVG per connector provider, named after the provider key:
+One file per connector provider, listed in `logos.json`:
 
-```
-halo.svg  huntress.svg  easydmarc.svg  ninja.svg  unifi.svg  meraki.svg
+```json
+{ "halo": "halo.png", "huntress": "huntress.png", ... }
 ```
 
-Drop a file in and the mark picks it up. There is no list to update:
-`integrationMark()` asks for `/logos/<key>.svg` and falls back to the
-coloured initial when the request fails, so a vendor with no file
+`integrationMark()` reads that manifest and draws the file over the
+coloured initial. A vendor with no entry keeps its initial, which
 looks deliberate rather than broken.
+
+**The filename is in the manifest rather than guessed from the key**
+because vendors publish what they publish. Of the six here, two are
+SVG, three are PNG and NinjaOne's CDN serves nothing but AVIF whatever
+you ask it for. Guessing an extension would mean three requests and
+two 404s per vendor to find out.
+
+## Where these came from, 25/11/2026
+
+| | From | Why |
+|---|---|---|
+| `halo.png` | halopsa.com apple-touch-icon, 180px | no SVG published |
+| `huntress.png` | extracted from huntress.com's SVG favicon | that "SVG" is a 256px PNG in a wrapper with a dark mode filter on it, which would have inverted the mark on our white tile |
+| `easydmarc.png` | easydmarc.com apple-touch-icon, 180px | no SVG published |
+| `ninja.avif` | NinjaOne's own favicon, 300px | their CDN content negotiates and serves AVIF only |
+| `unifi.svg` | Simple Icons, Ubiquiti | CC0, single path |
+| `meraki.svg` | Simple Icons, Cisco | CC0, single path. Meraki is Cisco |
+
+The two Simple Icons marks render black on the tile and the other four
+are full colour. That is each vendor's mark as they publish it, which
+matters more than the set matching.
 
 ## Rules for what goes in here
 
 **The vendor's own published mark, unaltered.** Their brand or press
-page, not a redraw and not something pulled off an image search. Using
-a trademark to identify that vendor's own integration is nominative
-use and is what every PSA and RMM does; altering the mark, or using it
-in a way that implies they endorse VersionFour, is not.
+page, or an openly licensed set that reproduces it. Not a redraw, not
+something off an image search. Using a trademark to identify that
+vendor's own integration is nominative use and is what every PSA and
+RMM does; altering the mark, or using it so as to imply they endorse
+VersionFour, is not.
 
-**Self hosted, never hotlinked.** The CSP is `img-src 'self' data:`
-and a logo service would mean widening it, a key in the page, and a
-third party being told which systems Lindentech uses every time
+**Self hosted, never hotlinked.** The CSP is `img-src 'self' data:`,
+so a logo service would mean widening it, a key in the page, and a
+third party being told which systems Lindentech runs every time
 somebody opens the screen. Clearbit's free Logo API, which everybody
-used for this, was sunset in December 2025; the replacements all need
-an account.
+used for this, was sunset in December 2025 and the replacements all
+need an account.
 
-**Served through `<img>`, never inlined.** An SVG can carry script,
-and one inlined from our own origin would run it. Loaded as an image
-it cannot. These files come from outside, so that distinction is the
+**Served through `<img>`, never inlined.** An SVG can carry script and
+one inlined from our own origin would run it. Loaded as an image it
+cannot. These files come from outside, so that distinction is the
 whole of the security story here.
 
-**Check the file before committing it.** Open it in a text editor: it
-should be paths and fills. Anything with a `<script>`, an
-`xlink:href` to another host or an embedded `<foreignObject>` does not
-go in.
+**Check an SVG before committing it.** Open it in a text editor: it
+should be `<path>` and fills. Anything with a `<script>`, an
+`xlink:href` to another host, a `<foreignObject>` or an `<iframe>`
+does not go in. An `<image>` with a `data:` URI is not dangerous but
+means it is a raster in a wrapper, so take the raster out instead:
+that is what happened to the Huntress one.
 
-**Square, or close to it.** The tile is 20px on the rail and 28px in
-the page heading. A wide wordmark will be letterboxed into something
-unreadable; use the vendor's icon or monogram mark rather than their
-full logotype where they publish both.
+**Square, or close to it.** The tile is 20px on the rail and 32px on a
+catalogue card. A wide wordmark letterboxes into something unreadable,
+so use the vendor's icon or monogram where they publish both.
+
+**The tile is white in both themes** and that is deliberate. A mark
+drawn for white paper vanishes on a dark background, and recolouring
+somebody else's trademark to fix that is altering it. Giving it a tile
+is not.
