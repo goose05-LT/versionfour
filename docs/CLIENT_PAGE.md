@@ -320,6 +320,25 @@ different, and that line is the only place the difference shows.
 home**. The middle one is the number this whole section exists for: they
 pay for it and the system that would run it says they are not running it.
 
+### EasyDMARC, probed the same day
+
+See `EASYDMARC.md`. Two things can answer it and they answer different
+questions: one call per client against the organisation it is joined to,
+which knows whether mail is actually passing, and a batched DNS lookup
+that needs no organisation and covers every client at once but only
+knows what is published.
+
+The blocker is not the API. **No plan feature in the Security group is
+what EasyDMARC reports.** Email Security in the Halo agreements means
+inbound protection, which is Defender for Office 365 or Huntress, not
+outbound domain authentication. Mapping EasyDMARC there would be the
+name matching mistake one level up. Either a feature gets added for it,
+or it belongs on the Domains section as a fact about a domain rather
+than an entitlement, or both.
+
+Until that is decided the row keeps saying nobody has checked, which is
+accurate.
+
 ### The provenance block replaced the apology
 
 It used to say nothing reads Huntress. It now says which organisation the
