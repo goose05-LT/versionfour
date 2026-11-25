@@ -195,3 +195,91 @@ decision from this one.
    Nothing, if the rule is frozen onto the item like the weight is.
 4. **One signal per standard, or several?** One, unless there is a
    real case. Two is a disagreement with no honest resolution.
+
+---
+
+# Built 25/11/2026
+
+Migration `038_standard_signals.sql`, and nothing in migration 010 was
+changed: `auto_source`, `suggested_rating`, `suggested_reason` and
+`suggested_at` were already right.
+
+## What went in
+
+**`standard_signals`**, one row per standard: the source, the signal
+key, and the rule as jsonb. One signal per standard, enforced by a
+unique index, because two systems answering one standard needs a rule
+for disagreement and there is no honest one.
+
+**`assessment_items.suggested_signal`**, frozen. The source, the
+signal, the value, when it was read and the rule applied, all in one
+column because it is one statement. `weight_at_time` exists so
+editing a standard does not rewrite November's assessment; a
+threshold needed the same treatment, or raising the bar from 50 to 70
+would turn last quarter's satisfactory into an at risk after the
+fact.
+
+**`domain/standardSignals.js`**, the catalogue and the rules. Seven
+signals today, all of them things something already stores a reading
+for:
+
+```
+huntress    edrActive, agentsWithoutEdr, quietAgents, satLearners
+easydmarc   allSendingEnforced, sendingDomainsNotEnforced, dmarcCompliance
+```
+
+**Inforcer's are deliberately absent.** A signal nothing stores a
+reading for would let somebody point a standard at it and get
+permanent silence, which looks identical to a broken sync. They go in
+with the connector.
+
+## The line the whole thing turns on
+
+A missing reading produces **no suggestion**, never "at risk". Not
+joined, never synced, a reading shaped differently from what the
+signal expected: all of them leave the item null, which already means
+nobody has looked.
+
+This is tested twice: in the unit tests, and against the real stack
+by deleting the reading and starting an assessment, which produced
+nought suggestions rather than an at risk. `null < 50` is true in
+every language anybody would reach for, and that is the single way
+this feature could have started lying.
+
+## Two more refusals
+
+**A rule that could never produce a rating is refused when it is
+written**, not when a sync runs. Needs attention above the
+satisfactory mark would make the middle band unreachable; one
+threshold with no second gives two ratings out of three; a rule that
+goes both ways at once is nonsense. All three are refused by the
+route with a sentence.
+
+**A client with no sending domains is not fully enforced.** Vacuous
+truth is still a lie on a client page, so `allSendingEnforced` reads
+null rather than true.
+
+## What a suggestion says
+
+> Machines with no EDR installed: 2 machines, read from Huntress on
+> 25/11/26. The standard asks for 0 or fewer is satisfactory, 2 or
+> fewer needs attention. Confirm it.
+
+The measurement, the source, the date and the threshold, so it can be
+checked without opening the vendor. Not "passed".
+
+## A measurement beats an entitlement
+
+Where a plan inclusion and a measurement both suggest, the
+measurement wins. Being on a plan that includes EDR and Huntress
+reporting it is off are not the same quality of evidence.
+
+## Still to do
+
+- The date rule shape is designed and not built, because no signal is
+  a date yet. Inforcer's `lastBackupAt` will be the first.
+- Confirming a suggestion is still one click per row. The Huntress
+  joins got a bulk confirm this morning for exactly this reason, and
+  an assessment wants the same.
+- Not applicable still shares the rating control rather than sitting
+  somewhere quieter with a reason.

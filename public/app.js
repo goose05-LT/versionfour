@@ -4005,6 +4005,11 @@ async function openStandard(id) {
   weightWrap.append(weight);
   body.append(weightWrap);
 
+  // What answers it, if a system can.
+  const signalBox = document.createElement('div');
+  body.append(signalBox);
+  drawStandardSignal(signalBox, standard, admin);
+
   // Links: where the how-to actually lives.
   const linkBox = document.createElement('div');
   linkBox.append(text('h3', 'Linked guidance', 'sub'));
@@ -12737,4 +12742,159 @@ function agentTamperCell(agent) {
     cell.append(text('span', 'not asked for', 'muted'));
   }
   return cell;
+}
+
+
+// --- what answers a standard --------------------------------------------
+//
+// A standard links to a signal, and a signal is something a system has
+// declared it can measure. The catalogue comes from the server,
+// because reading a value out of a stored reading is code and the
+// browser must not have its own idea of what exists.
+//
+// It never decides anything: it produces a suggestion on an
+// assessment, and a person confirms the rating. Glyn, 25/11/2026,
+// asked whether a measured standard could answer itself and said no.
+
+async function drawStandardSignal(box, standard, admin) {
+  box.replaceChildren(text('h3', 'What can answer it', 'sub'));
+
+  let cat;
+  try {
+    cat = await api('/api/standards/signals/catalogue');
+  } catch {
+    box.append(text('p', 'The signal catalogue could not be read.', 'muted'));
+    return;
+  }
+
+  const mapped = cat.mapped?.[standard.id] ?? null;
+  const current = mapped
+    ? cat.signals.find((x) => x.source === mapped.source && x.key === mapped.signalKey)
+    : null;
+
+  box.append(text('p',
+    'A system can measure something and suggest a rating from it. It is only ever a suggestion: a person still confirms, and a standard with no reading gets no suggestion rather than a bad one.',
+    'muted hint'));
+
+  const pick = document.createElement('label');
+  pick.append(text('span', 'Measured by'));
+  const select = document.createElement('select');
+  select.disabled = !admin;
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = 'nothing, it stays manual';
+  select.append(none);
+  for (const signal of cat.signals) {
+    const option = document.createElement('option');
+    option.value = `${signal.source}:${signal.key}`;
+    option.textContent = `${sourceWord(signal.source)}: ${signal.name}`;
+    if (mapped && signal.source === mapped.source && signal.key === mapped.signalKey) {
+      option.selected = true;
+    }
+    select.append(option);
+  }
+  pick.append(select);
+  box.append(pick);
+
+  const detail = document.createElement('div');
+  box.append(detail);
+
+  const draw = () => {
+    detail.replaceChildren();
+    const chosen = cat.signals.find((x) => `${x.source}:${x.key}` === select.value) ?? null;
+    if (!chosen) {
+      if (mapped && admin) {
+        const bar = document.createElement('div');
+        bar.className = 'toolbar';
+        bar.append(secButton('Stop measuring it', async () => {
+          await api(`/api/standards/${standard.id}/signal`, { method: 'DELETE' });
+          toast('It stays manual', 'ok');
+          drawStandardSignal(box, standard, admin);
+        }));
+        detail.append(bar);
+      }
+      return;
+    }
+
+    detail.append(text('p', chosen.about, 'muted hint'));
+
+    // Two thresholds for a number, because a standard has three
+    // ratings and one comparison only gives two.
+    const fields = {};
+    if (chosen.type === 'number') {
+      const lowerIsBetter = chosen.higherIsBetter === false;
+      const unit = chosen.unit ? ` (${chosen.unit})` : '';
+      for (const [key, label] of [
+        ['satisfactory', lowerIsBetter ? `Satisfactory at or below${unit}` : `Satisfactory at or above${unit}`],
+        ['needsAttention', lowerIsBetter ? `Needs attention at or below${unit}` : `Needs attention at or above${unit}`],
+      ]) {
+        const wrap = document.createElement('label');
+        wrap.append(text('span', label));
+        const input = document.createElement('input');
+        input.type = 'number';
+        input.disabled = !admin;
+        const ruleKey = lowerIsBetter
+          ? (key === 'satisfactory' ? 'satisfactoryAtOrBelow' : 'needsAttentionAtOrBelow')
+          : (key === 'satisfactory' ? 'satisfactoryAtOrAbove' : 'needsAttentionAtOrAbove');
+        if (mapped && current === chosen) input.value = mapped.rule?.[ruleKey] ?? '';
+        wrap.append(input);
+        detail.append(wrap);
+        fields[ruleKey] = input;
+      }
+      // Anything worse than the second threshold is at risk, which is
+      // said rather than left to be worked out.
+      detail.append(text('p', 'Anything worse than that is at risk.', 'muted hint'));
+    } else {
+      for (const [when, label] of [['whenTrue', 'When it is true'], ['whenFalse', 'When it is false']]) {
+        const wrap = document.createElement('label');
+        wrap.append(text('span', label));
+        const sel = document.createElement('select');
+        sel.disabled = !admin;
+        for (const [value, word] of [
+          ['satisfactory', 'Satisfactory'],
+          ['needs_attention', 'Needs attention'],
+          ['at_risk', 'At risk'],
+        ]) {
+          const o = document.createElement('option');
+          o.value = value;
+          o.textContent = word;
+          const fallback = when === 'whenTrue' ? 'satisfactory' : 'at_risk';
+          if ((mapped && current === chosen ? mapped.rule?.[when] : fallback) === value) o.selected = true;
+          sel.append(o);
+        }
+        wrap.append(sel);
+        detail.append(wrap);
+        fields[when] = sel;
+      }
+    }
+
+    if (!admin) return;
+
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(secButton('Save what answers it', async () => {
+      const rule = {};
+      for (const [key, field] of Object.entries(fields)) {
+        if (field.value === '') continue;
+        rule[key] = chosen.type === 'number' ? Number(field.value) : field.value;
+      }
+      // The server checks the rule as well, and its answer is the one
+      // that counts: a rule that could never produce a rating is
+      // refused there rather than going quiet at 3am.
+      await api(`/api/standards/${standard.id}/signal`, {
+        method: 'PUT',
+        body: { source: chosen.source, signalKey: chosen.key, rule },
+      });
+      toast('Saved', 'ok');
+      drawStandardSignal(box, standard, admin);
+    }, 'primary'));
+    detail.append(bar);
+  };
+
+  select.addEventListener('change', draw);
+  draw();
+}
+
+function sourceWord(source) {
+  return { huntress: 'Huntress', easydmarc: 'EasyDMARC', inforcer: 'Inforcer' }[source] ?? source;
 }

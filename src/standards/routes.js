@@ -3,7 +3,9 @@
 import express from 'express';
 
 import * as standardStore from '../stores/standardStore.js';
+import * as standardSignalStore from '../stores/standardSignalStore.js';
 import * as standardService from './standardService.js';
+import { SIGNALS, signalFor, validateRule } from '../domain/standardSignals.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -156,6 +158,75 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
     return res.json({ ok: true });
   } catch (err) {
     return handle(err, res, next);
+  }
+});
+
+// What each system has declared it can measure, and which standard
+// each one is already answering. Read by the screen that maps them,
+// so the catalogue is never typed twice.
+router.get('/signals/catalogue', async (req, res, next) => {
+  try {
+    return res.json({
+      signals: SIGNALS.map((signal) => ({
+        source: signal.source,
+        key: signal.key,
+        name: signal.name,
+        type: signal.type,
+        unit: signal.unit ?? null,
+        higherIsBetter: signal.higherIsBetter ?? null,
+        about: signal.about,
+      })),
+      mapped: Object.fromEntries(await standardSignalStore.byStandard(req.user.tenantId)),
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Which measurement answers this standard, and what counts as met.
+router.put('/:id/signal', requireAdmin, async (req, res, next) => {
+  try {
+    const { source, signalKey, rule } = req.body ?? {};
+    const signal = signalFor(source, signalKey);
+    if (!signal) return res.status(400).json({ error: 'That is not a signal this reads.' });
+
+    // Checked here rather than when a sync runs. A rule that could
+    // never produce a rating is refused at the point somebody writes
+    // it, instead of going quiet at 3am.
+    const wrong = validateRule(signal, rule);
+    if (wrong) return res.status(400).json({ error: wrong });
+
+    const saved = await standardSignalStore.setForStandard(req.user.tenantId, {
+      standardId: req.params.id, source, signalKey, rule, createdBy: req.user.id,
+    });
+
+    await req.audit({
+      action: Actions.STANDARD_CHANGED,
+      outcome: 'ok',
+      objectType: 'standard',
+      objectId: req.params.id,
+      detail: { signal: `${source}:${signalKey}`, rule },
+    });
+
+    return res.json(saved);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.delete('/:id/signal', requireAdmin, async (req, res, next) => {
+  try {
+    const removed = await standardSignalStore.clearForStandard(req.user.tenantId, req.params.id);
+    await req.audit({
+      action: Actions.STANDARD_CHANGED,
+      outcome: removed > 0 ? 'ok' : 'noop',
+      objectType: 'standard',
+      objectId: req.params.id,
+      detail: { signal: null },
+    });
+    return res.json({ removed });
+  } catch (err) {
+    return next(err);
   }
 });
 

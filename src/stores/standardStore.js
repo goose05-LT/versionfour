@@ -39,7 +39,7 @@ const ASSESSMENT_COLUMNS = `
 
 const ITEM_COLUMNS = `
   id, tenant_id, assessment_id, standard_id, domain_id, rating, comment,
-  source, suggested_rating, suggested_reason, suggested_at,
+  source, suggested_rating, suggested_reason, suggested_at, suggested_signal,
   rated_by, rated_at, title_at_time, why_at_time, how_to_assess_at_time,
   weight_at_time, version, created_at, updated_at, deleted_at
 `;
@@ -449,11 +449,20 @@ export async function recordSuggestions(tenantId, assessmentId, suggestions) {
             SET suggested_rating = $4,
                 suggested_reason = $5,
                 suggested_at = now(),
+                suggested_signal = $6,
                 source = CASE WHEN rating IS NULL THEN 'suggested' ELSE source END,
                 updated_at = now()
           WHERE tenant_id = $1 AND assessment_id = $2 AND standard_id = $3
             AND deleted_at IS NULL`,
-        [tenantId, assessmentId, suggestion.standardId, suggestion.suggestedRating, suggestion.suggestedReason],
+        [
+          tenantId, assessmentId, suggestion.standardId,
+          suggestion.suggestedRating, suggestion.suggestedReason,
+          // How it got there, frozen, so a later change of threshold
+          // does not rewrite what this assessment said. Null where the
+          // suggestion came from a plan inclusion rather than a
+          // measurement.
+          suggestion.suggestedSignal ? JSON.stringify(suggestion.suggestedSignal) : null,
+        ],
       );
       n += rowCount;
     }

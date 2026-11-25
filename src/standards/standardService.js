@@ -3,6 +3,10 @@
 
 import * as standardStore from '../stores/standardStore.js';
 import * as planStore from '../stores/planStore.js';
+import * as standardSignalStore from '../stores/standardSignalStore.js';
+import * as huntressStore from '../stores/huntressStore.js';
+import * as domainAuthStore from '../stores/domainAuthStore.js';
+import { suggestFromSignals, mergeSuggestions } from '../domain/standardSignals.js';
 import {
   resolveStandards,
   impactOfStandardChange,
@@ -81,6 +85,17 @@ export async function startAssessment(tenantId, { clientId, title, assessedOn, a
 }
 
 async function suggestionsForClient(tenantId, clientId, resolved) {
+  const [fromPlan, fromSignals] = await Promise.all([
+    planSuggestions(tenantId, clientId, resolved),
+    signalSuggestions(tenantId, clientId, resolved),
+  ]);
+  // A measurement beats an entitlement. Being on a plan that includes
+  // EDR and Huntress reporting it is off are not the same quality of
+  // evidence.
+  return mergeSuggestions(fromPlan, fromSignals);
+}
+
+async function planSuggestions(tenantId, clientId, resolved) {
   const [clientPlans, features, values, plans] = await Promise.all([
     planStore.listClientPlans(tenantId, clientId),
     planStore.listFeatures(tenantId),
@@ -95,6 +110,41 @@ async function suggestionsForClient(tenantId, clientId, resolved) {
   const planNames = new Map(plans.map((p) => [String(p.id), p.name]));
 
   return suggestFromPlan(resolved, evidence, planNames);
+}
+
+// What the systems actually measured. Every reading held for this
+// client, handed to the signals the standards are mapped to.
+async function signalSuggestions(tenantId, clientId, resolved) {
+  const [signals, huntress, easydmarc] = await Promise.all([
+    standardSignalStore.byStandard(tenantId),
+    huntressStore.findForClient(tenantId, clientId).catch(() => null),
+    domainAuthStore.findForClient(tenantId, clientId).catch(() => null),
+  ]);
+
+  if (signals.size === 0) return [];
+
+  const standards = resolved.map((entry) => ({
+    id: entry.standardId ?? entry.id,
+    signal: signals.get(String(entry.standardId ?? entry.id)) ?? null,
+  }));
+
+  return suggestFromSignals({
+    standards,
+    readings: { huntress, easydmarc },
+    // When each system was last read, so the suggestion can say so
+    // and nobody has to trust a number with no date on it.
+    readAt: {
+      huntress: formatDay(huntress?.usageFetchedAt ?? huntress?.agentsFetchedAt ?? huntress?.summaryFetchedAt),
+      easydmarc: formatDay(easydmarc?.fetchedAt),
+    },
+  });
+}
+
+function formatDay(value) {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString('en-AU', { day: '2-digit', month: '2-digit', year: '2-digit' });
 }
 
 // An assessment, scored. Never returns the score without the coverage.
