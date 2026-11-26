@@ -29,6 +29,21 @@ describe('the self routes', () => {
   it('only lets an administrator create it', () => {
     assert.match(source, /router\.post\('\/self', requireAdmin/);
   });
+
+  it('matches the Halo link routes before /:id too', () => {
+    // /self/halo is two segments, so /:id cannot swallow it, but
+    // declaring it below would still be the habit that eventually does.
+    const halo = source.indexOf(`router.put('/self/halo'`);
+    const byId = source.indexOf(`router.get('/:id'`);
+    assert.ok(halo > -1 && halo < byId);
+  });
+
+  it('only lets an administrator say which Halo client is us', () => {
+    // It decides whose people and assets arrive wearing our name.
+    assert.match(source, /router\.put\('\/self\/halo', requireAdmin/);
+    assert.match(source, /router\.delete\('\/self\/halo', requireAdmin/);
+    assert.match(source, /router\.get\('\/self\/halo\/candidates', requireAdmin/);
+  });
 });
 
 describe('the self client', { skip: live ? false : 'no DATABASE_URL' }, () => {
@@ -116,13 +131,130 @@ describe('the self client', { skip: live ? false : 'no DATABASE_URL' }, () => {
     );
   });
 
-  it('refuses to be an imported client', async () => {
+  it('refuses to be an imported row', async () => {
+    // Migration 041 narrowed this: the halo_id is now allowed, because
+    // Lindentech is in Halo and its sites and people are worth pulling.
+    // What stays refused is the row claiming it came from Halo. It did
+    // not. We made it, we name it, and the link only brings in what
+    // hangs off it.
     await assert.rejects(
-      () => db.query(
-        `UPDATE clients SET halo_id = 999999 WHERE id = $1`, [selfId],
-      ),
+      () => db.query(`UPDATE clients SET source = 'halo' WHERE id = $1`, [selfId]),
       /clients_self_is_not_imported/,
-      'a self row with a halo_id would be claimed by a sync',
     );
+  });
+});
+
+// Linking our own company to the Halo client that is us. The danger
+// migration 040 named is real and did not go away: it moved to where
+// it can be dealt with, so these tests are the ones that say it was.
+describe('our own company, linked to Halo', { skip: live ? false : 'no DATABASE_URL' }, () => {
+  const HALO_ID = 987654;
+  let db;
+  let clientStore;
+  let tenantId;
+  let selfId;
+
+  before(async () => {
+    db = await import('../src/db.js');
+    clientStore = await import('../src/stores/clientStore.js');
+
+    const tenant = (await db.query(
+      `INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id`,
+      [`selflink-${Date.now()}`, 'Self Link Test'],
+    )).rows[0];
+    tenantId = tenant.id;
+    selfId = (await clientStore.createSelf(tenantId, { name: 'Zed Link Test Company' })).id;
+  });
+
+  after(async () => {
+    if (!tenantId) return;
+    await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [tenantId]);
+    await db.query(`DELETE FROM tenants WHERE id = $1`, [tenantId]);
+    await db.closePool();
+  });
+
+  it('can be linked, and stays ours', async () => {
+    const linked = await clientStore.linkSelfToHalo(tenantId, HALO_ID);
+    assert.equal(linked.haloId, HALO_ID);
+    assert.equal(linked.isSelf, true);
+    // The link says where to read from. It does not say where the row
+    // came from, so the source is untouched.
+    assert.equal(linked.source, 'self');
+  });
+
+  it('is still not offered to the import', async () => {
+    // The whole point. A halo_id is what the matcher works on, so a
+    // linked self row is exactly the one that would be renamed,
+    // restated or reported missing by a sync at 3am.
+    const rows = await clientStore.listForImport(tenantId);
+    assert.ok(!rows.some((r) => r.id === selfId));
+  });
+
+  it('is in the list things are pulled into', async () => {
+    const rows = await clientStore.listForPull(tenantId);
+    const us = rows.find((r) => r.id === selfId);
+    assert.ok(us, 'our own company is swept for contacts, sites and assets');
+    assert.equal(us.haloId, HALO_ID);
+    assert.equal(us.isSelf, true);
+  });
+
+  it('is not swept for before anybody has linked it', async () => {
+    // A self row with no halo_id has nothing to ask Halo about, and
+    // asking anyway is a sweep for null.
+    const other = (await db.query(
+      `INSERT INTO tenants (slug, name) VALUES ($1, $2) RETURNING id`,
+      [`selfnolink-${Date.now()}`, 'Self No Link Test'],
+    )).rows[0].id;
+    await clientStore.createSelf(other, { name: 'Zed Unlinked Company' });
+    const rows = await clientStore.listForPull(other);
+    assert.deepEqual(rows, []);
+    await db.query(`DELETE FROM clients WHERE tenant_id = $1`, [other]);
+    await db.query(`DELETE FROM tenants WHERE id = $1`, [other]);
+  });
+
+  it('cannot be renamed by an import that reaches it anyway', async () => {
+    // Belt and braces, and the braces are what this tests. The plan is
+    // built from listForImport so it should never contain us. If one
+    // ever does, the SQL itself refuses.
+    await clientStore.applyImportPlan(tenantId, {
+      create: [],
+      update: [{
+        client: {
+          haloId: HALO_ID,
+          name: 'Renamed By A Sync',
+          topLevelId: 156,
+          topLevelName: 'Internal Use Only',
+          haloInactive: false,
+          stopped: 0,
+          isVip: false,
+          isAccount: false,
+          itglueId: null,
+          xeroId: null,
+          xeroTenantId: null,
+          accountsId: null,
+          customerType: null,
+          customerTypeName: null,
+          body: {},
+        },
+        status: 'inactive',
+      }],
+      unchanged: [],
+    });
+
+    const after = await clientStore.findById(tenantId, selfId);
+    assert.equal(after.name, 'Zed Link Test Company');
+    assert.equal(after.status, 'active');
+    // And the last-synced touch leaves it alone too: the client record
+    // is never confirmed against Halo, so a date here would be a sync
+    // that did not happen.
+    assert.equal(after.lastSyncedAt, null);
+  });
+
+  it('can be unlinked, and what was pulled is left alone', async () => {
+    const unlinked = await clientStore.unlinkSelf(tenantId);
+    assert.equal(unlinked.haloId, null);
+    assert.equal(unlinked.isSelf, true);
+    const rows = await clientStore.listForPull(tenantId);
+    assert.ok(!rows.some((r) => r.id === selfId));
   });
 });

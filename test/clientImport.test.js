@@ -263,6 +263,39 @@ describe('customer type, relationship and stopped', () => {
     assert.equal(plan.counts.excluded, 1);
     assert.match(plan.excluded[0].reason, /Services Only Client/);
   });
+
+  it('never offers to create a second us', () => {
+    // Our own company is linked to a Halo client on purpose and is kept
+    // out of `existing` on purpose, so without this the record would
+    // read as new and the import would offer to create us as a client.
+    const plan = planImport(
+      [haloClient({ id: 12, name: 'Lindentech' })],
+      [],
+      { topLevelIds: [482] },
+      { ...lookups, selfHaloId: 12 },
+    );
+    assert.equal(plan.counts.create, 0);
+    assert.equal(plan.counts.excluded, 1);
+    assert.match(plan.excluded[0].reason, /our own company/);
+  });
+
+  it('says it is us rather than whichever filter rule caught it', () => {
+    // On 26/11/2026 Lindentech sits in 156 Internal Use Only, which the
+    // filter excludes anyway. "top level 156 is not imported" is true
+    // and useless: it sends somebody off to change the filter.
+    const plan = planImport(
+      [haloClient({ id: 12, name: 'Lindentech', toplevel_id: 156, toplevel_name: 'Internal Use Only' })],
+      [],
+      { topLevelIds: [482] },
+      { ...lookups, selfHaloId: 12 },
+    );
+    assert.match(plan.excluded[0].reason, /our own company/);
+  });
+
+  it('leaves everybody else alone when nothing is linked', () => {
+    const plan = planImport([haloClient({ id: 12 })], [], { topLevelIds: [482] }, lookups);
+    assert.equal(plan.counts.create, 1);
+  });
 });
 
 describe('changesBetween', () => {

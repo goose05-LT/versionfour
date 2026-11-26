@@ -94,3 +94,51 @@ test('nothing joined says so rather than reading as empty', () => {
   // explanation is the thing that makes somebody guess.
   for (const one of r.rows) assert.ok(one.detail.length > 20, one.provider);
 });
+
+// Our own company is the one client whose Halo join is typed rather than
+// matched, and the two sentences the other clients get are wrong about it
+// in both directions.
+test('our own company is the only one that can be joined from here', () => {
+  const us = describeClientIntegrations({
+    catalogue: CATALOGUE,
+    configured: [{ kind: 'psa', provider: 'halo', enabled: true }],
+    client: { isSelf: true, haloId: null },
+  });
+  const halo = row(us, 'halo');
+  assert.equal(halo.linkable, true);
+  assert.match(halo.detail, /nobody has said which Halo client is us/);
+  // One client, one system. Nothing else grows a button.
+  assert.equal(row(us, 'ninja').linkable, false);
+
+  const them = describeClientIntegrations({
+    catalogue: CATALOGUE,
+    configured: [{ kind: 'psa', provider: 'halo', enabled: true }],
+    client: { haloId: null },
+  });
+  assert.equal(row(them, 'halo').linkable, false);
+});
+
+test('a button that cannot work is worse than no button', () => {
+  // Nobody has given VersionFour Halo credentials, so there is nothing
+  // to search and nothing to confirm an id against.
+  const us = describeClientIntegrations({
+    catalogue: CATALOGUE, configured: [], client: { isSelf: true, haloId: null },
+  });
+  assert.equal(row(us, 'halo').linkable, false);
+  assert.equal(row(us, 'halo').state, 'notConnected');
+});
+
+test('linked to us says what the link does and does not bring', () => {
+  const us = describeClientIntegrations({
+    catalogue: CATALOGUE,
+    configured: [{ kind: 'psa', provider: 'halo', enabled: true }],
+    client: { isSelf: true, haloId: 12, haloUrl: 'https://x.halopsa.com/customers?&clientid=12' },
+  });
+  const halo = row(us, 'halo');
+  assert.equal(halo.state, 'mapped');
+  assert.equal(halo.externalId, '12');
+  // The distinction the whole design rests on: what hangs off the record
+  // is pulled, the record itself is ours.
+  assert.match(halo.detail, /Sites, people and assets are pulled/);
+  assert.match(halo.detail, /no sync changes them/);
+});

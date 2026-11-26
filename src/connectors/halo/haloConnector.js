@@ -69,6 +69,43 @@ export function createHaloConnector(config) {
     return { clients, total: total ?? clients.length };
   }
 
+  // One page of named matches, for the picker that joins our own company
+  // to the Halo client that is us.
+  //
+  // Not the 1,501-row sweep: the thing being picked is one record somebody
+  // already knows the name of, and it lives in a top level the import
+  // deliberately excludes, so the imported set cannot offer it.
+  async function searchClients(term, { limit = 25 } = {}) {
+    const page = await client.get('/Client', {
+      search: String(term ?? '').trim(),
+      count: limit,
+      includeinactive: true,
+    });
+    return readRows(page)
+      .map((row) => ({
+        haloId: Number.parseInt(row?.id, 10),
+        name: typeof row?.name === 'string' ? row.name.trim() : '',
+        topLevelName: typeof row?.toplevel_name === 'string' ? row.toplevel_name.trim() : null,
+        inactive: row?.inactive === true,
+      }))
+      .filter((row) => Number.isFinite(row.haloId) && row.name !== '')
+      .slice(0, limit);
+  }
+
+  // One client by id, to confirm that what an administrator picked is
+  // really there before it is written down as who we are.
+  async function getClient(haloId) {
+    const row = await client.get(`/Client/${encodeURIComponent(haloId)}`);
+    const id = Number.parseInt(row?.id, 10);
+    if (!Number.isFinite(id)) return null;
+    return {
+      haloId: id,
+      name: typeof row?.name === 'string' ? row.name.trim() : '',
+      topLevelName: typeof row?.toplevel_name === 'string' ? row.toplevel_name.trim() : null,
+      inactive: row?.inactive === true,
+    };
+  }
+
   // GET /TopLevel needs a permission the client list does not, and Halo
   // answers 500 rather than 403 when it is missing. Every client record
   // already carries its own toplevel_id and toplevel_name, so the list is
@@ -410,6 +447,8 @@ export function createHaloConnector(config) {
   return {
     testConnection,
     listClients,
+    searchClients,
+    getClient,
     listAgents,
     listUsersForClient,
     listUsersForClients,

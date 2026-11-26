@@ -222,8 +222,16 @@ export function changesBetween(existing, incoming) {
 //
 // haloClients: raw records straight from the API
 // existing:    what is already in VersionFour, normalised, keyed by haloId
+// selfHaloId:  the Halo client our own company is linked to, if any
 export function planImport(haloClients, existing = [], filter = DEFAULT_FILTER, lookups = {}) {
   const rules = normaliseFilter(filter);
+  // We are not one of our own clients. Our own company is linked to a
+  // Halo client on purpose (migration 041) and is kept out of `existing`
+  // on purpose, so without this the record would read as new and the
+  // import would offer to create a second us. Checked before the filter
+  // so the reason on the preview is the true one rather than whichever
+  // rule happened to catch it.
+  const selfHaloId = Number.isFinite(lookups.selfHaloId) ? lookups.selfHaloId : null;
   const byHaloId = new Map(
     existing.filter((c) => c.haloId !== null && c.haloId !== undefined)
       .map((c) => [c.haloId, c]),
@@ -245,6 +253,11 @@ export function planImport(haloClients, existing = [], filter = DEFAULT_FILTER, 
     // Named before deciding, so an exclusion reason reads
     // "Managed Services - Premium is not imported" rather than "34".
     const client = label(parsed, lookups);
+
+    if (selfHaloId !== null && client.haloId === selfHaloId) {
+      excluded.push({ client, reason: 'is our own company, not a client' });
+      continue;
+    }
 
     const verdict = decide(client, rules);
     if (!verdict.include) {

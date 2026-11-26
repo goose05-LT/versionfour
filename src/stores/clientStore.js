@@ -22,10 +22,31 @@ const IMPORT_COLUMNS = `
   customer_type, customer_type_name, version
 `;
 
+// The rows the client import may create, rename, archive or report as
+// missing. Our own company is not one of them and never will be: the
+// matcher must not be able to reach it. See migration 041.
 export async function listForImport(tenantId) {
   const { rows } = await query(
     `SELECT ${IMPORT_COLUMNS} FROM clients
       WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+// The rows anything may be pulled INTO. A different question from the
+// one above, and the difference is the whole of the self link: the
+// client record is ours, the sites, people and assets hanging off it
+// are Halo's.
+//
+// Our own company is in this list only once somebody has linked it. A
+// self row with no halo_id has nothing to sweep for and must not be
+// swept for, or a contact sweep asks Halo about null.
+export async function listForPull(tenantId) {
+  const { rows } = await query(
+    `SELECT ${IMPORT_COLUMNS}, is_self FROM clients
+      WHERE tenant_id = $1 AND deleted_at IS NULL
+        AND (NOT is_self OR halo_id IS NOT NULL)`,
     [tenantId],
   );
   return rows.map(camelKeys);
@@ -236,6 +257,12 @@ function valuesFor(client) {
 //
 // It does exactly what the plan says and nothing more. No deletes, no
 // archiving: those are human decisions and a sync must never make them.
+//
+// Every write here also carries AND NOT is_self. The plan is built from
+// listForImport, which excludes our own company, so this should never
+// matter. It is here because "should never" is how our own company gets
+// renamed by a 3am sync the week somebody changes the filter, and the
+// insert is covered by clients_halo_id_key doing nothing on conflict.
 export async function applyImportPlan(tenantId, plan) {
   return tx(async (client) => {
     const applied = { created: 0, updated: 0 };
@@ -264,7 +291,7 @@ export async function applyImportPlan(tenantId, plan) {
                 status = $17, last_synced_at = $18,
                 version = version + 1, updated_at = now()
           WHERE tenant_id = $1 AND halo_id = $2 AND deleted_at IS NULL
-            AND status <> 'archived'`,
+            AND status <> 'archived' AND NOT is_self`,
         [tenantId, row.client.haloId, ...valuesFor(row.client), row.status, syncedAt],
       );
       applied.updated += 1;
@@ -275,7 +302,8 @@ export async function applyImportPlan(tenantId, plan) {
     if (plan.unchanged.length > 0) {
       await client.query(
         `UPDATE clients SET last_synced_at = $2
-          WHERE tenant_id = $1 AND halo_id = ANY($3::integer[]) AND deleted_at IS NULL`,
+          WHERE tenant_id = $1 AND halo_id = ANY($3::integer[]) AND deleted_at IS NULL
+            AND NOT is_self`,
         [tenantId, syncedAt, plan.unchanged.map((r) => r.client.haloId)],
       );
     }
@@ -358,5 +386,43 @@ export async function createSelf(tenantId, { name }) {
      RETURNING ${COLUMNS}`,
     [tenantId, String(name).trim()],
   );
+  return camelKeys(rows[0]);
+}
+
+// Join our own company to the Halo client that is us, so its sites,
+// people and assets can be pulled the way a client's are.
+//
+// Typed, never matched: the id arrives from an administrator who
+// picked it on screen. Nothing here infers it from a name, which is
+// the failure migration 040 was written to prevent.
+//
+// source is left alone on purpose. The row is still ours: linking says
+// where to read from, not where the row came from.
+export async function linkSelfToHalo(tenantId, haloId) {
+  const { rows } = await query(
+    `UPDATE clients
+        SET halo_id = $2, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND is_self AND deleted_at IS NULL
+      RETURNING ${COLUMNS}`,
+    [tenantId, haloId],
+  );
+  if (rows.length === 0) throw new NotFoundError('There is no company row to link');
+  return camelKeys(rows[0]);
+}
+
+// Unlinking stops the pulling. It deliberately does not remove what
+// was pulled: those sites and people are still the truth about us, and
+// deleting a pile of records because somebody changed a mapping is not
+// a decision a mapping gets to make. They keep saying where they came
+// from and when, which is what makes them safe to leave.
+export async function unlinkSelf(tenantId) {
+  const { rows } = await query(
+    `UPDATE clients
+        SET halo_id = NULL, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND is_self AND deleted_at IS NULL
+      RETURNING ${COLUMNS}`,
+    [tenantId],
+  );
+  if (rows.length === 0) throw new NotFoundError('There is no company row to unlink');
   return camelKeys(rows[0]);
 }

@@ -12,7 +12,7 @@ import * as connectorStore from '../stores/connectorStore.js';
 import * as planStore from '../stores/planStore.js';
 import { clientUrl, siteUrl, assetUrl } from '../domain/haloLinks.js';
 import { describeClientIntegrations } from '../domain/clientIntegrations.js';
-import { CATALOGUE } from '../connectors/index.js';
+import { CATALOGUE, getHaloConnector } from '../connectors/index.js';
 import * as importService from './clientImportService.js';
 import { ensureSelf } from '../provisioning/provisionService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
@@ -150,6 +150,97 @@ router.post('/self', requireAdmin, async (req, res, next) => {
       detail: { name: client.name },
     });
     return res.status(201).json({ client, created: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- our own company, joined to Halo ----------------------------------------
+//
+// Lindentech is in Halo too, with sites, people and assets. Linking is
+// what lets every client-page feature work on us, which was the whole
+// argument for our own company being a clients row.
+//
+// The link is typed, never matched. Nothing here infers the Halo client
+// from a name: an administrator picks it, we confirm it exists, and the
+// id is written down. See migration 041 for why that distinction is the
+// whole safety story.
+
+router.get('/self/halo/candidates', requireAdmin, async (req, res, next) => {
+  try {
+    const term = String(req.query.q ?? '').trim();
+    if (term.length < 2) return res.json({ candidates: [], searched: false });
+
+    const connector = await getHaloConnector(req.user.tenantId);
+    const candidates = await connector.searchClients(term);
+    // Log what was fetched and how many, never what came back.
+    console.log(`[self] halo candidate search returned ${candidates.length}`);
+    return res.json({ candidates, searched: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/self/halo', requireAdmin, async (req, res, next) => {
+  try {
+    const haloId = Number.parseInt(req.body?.haloId, 10);
+    if (!Number.isFinite(haloId) || haloId <= 0) {
+      return res.status(400).json({ error: 'Choose a Halo client' });
+    }
+
+    const self = await clientStore.findSelf(req.user.tenantId);
+    if (!self) return res.status(404).json({ error: 'There is no company row to link' });
+
+    // Confirmed against Halo before it is written down. An id typed into
+    // a box is a guess until somebody has asked whether it is there, and
+    // this one decides whose people arrive wearing our name.
+    const connector = await getHaloConnector(req.user.tenantId);
+    let found = null;
+    try {
+      found = await connector.getClient(haloId);
+    } catch (err) {
+      // Halo saying "no such client" is an answer. Halo not answering is
+      // not, and the difference decides whether this is the person's
+      // mistake or ours. Either way nothing is written: an id we could
+      // not confirm is a guess, and this one says who we are.
+      if (err.name !== 'HaloError' || err.status !== 404) {
+        return res.status(502).json({
+          error: `Halo could not be asked about client ${haloId}, so nothing was changed`,
+        });
+      }
+    }
+    if (!found) {
+      return res.status(400).json({ error: `Halo has no client ${haloId}` });
+    }
+
+    const client = await clientStore.linkSelfToHalo(req.user.tenantId, haloId);
+    await req.audit({
+      action: Actions.SELF_HALO_LINKED,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client.id,
+      detail: { haloId, haloName: found.name, previousHaloId: self.haloId ?? null },
+    });
+    return res.json({ client, halo: found });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/self/halo', requireAdmin, async (req, res, next) => {
+  try {
+    const self = await clientStore.findSelf(req.user.tenantId);
+    if (!self) return res.status(404).json({ error: 'There is no company row to unlink' });
+
+    const client = await clientStore.unlinkSelf(req.user.tenantId);
+    await req.audit({
+      action: Actions.SELF_HALO_UNLINKED,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client.id,
+      detail: { previousHaloId: self.haloId ?? null },
+    });
+    return res.json({ client });
   } catch (err) {
     return handle(err, res, next);
   }

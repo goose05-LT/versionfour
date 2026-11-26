@@ -52,7 +52,9 @@ async function build(tenantId) {
 
   const [{ filter }, clients, existing] = await Promise.all([
     getFilter(tenantId),
-    clientStore.listForImport(tenantId),
+    // listForPull, not listForImport: our own company is linked to a
+    // Halo client on purpose and its people are ours to document too.
+    clientStore.listForPull(tenantId),
     contactStore.listImported(tenantId),
   ]);
 

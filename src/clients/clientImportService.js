@@ -135,14 +135,27 @@ export async function buildPlan(tenantId, { filter = null, withSiteDetail = true
     fetchedSites = { sites: [], total: 0, error: err.message };
   }
 
+  // Two lists, because they answer two questions. `existing` is what the
+  // client plan may create, rename or report missing, and our own company
+  // is not in it. `pullable` is what records may be attached to, and our
+  // own company is in that one once it is linked.
   const existing = await clientStore.listForImport(tenantId);
-  const plan = planImport(fetched.clients, existing, settings.filter, { customerTypes, relationships });
+  const pullable = await clientStore.listForPull(tenantId);
+  const self = pullable.find((row) => row.isSelf) ?? null;
+
+  const plan = planImport(fetched.clients, existing, settings.filter, {
+    customerTypes,
+    relationships,
+    // So the record that is us is excluded saying so, rather than
+    // offered as a client we have not imported yet.
+    selfHaloId: self?.haloId ?? null,
+  });
 
   // Which clients the site plan may attach to: the ones that already exist
   // plus the ones this run would create. Keyed by Halo id, because that is
   // what a site record carries.
   const clientsByHaloId = new Map();
-  for (const row of existing) {
+  for (const row of pullable) {
     if (row.haloId !== null && row.haloId !== undefined) {
       clientsByHaloId.set(row.haloId, { id: row.id, name: row.name, existing: true });
     }
@@ -326,7 +339,7 @@ async function applyInner(req, tenantId, { filter = null } = {}) {
   // inserts actually produced. A site planned against a client that was
   // only going to be created has no id until this moment.
   const nowByHaloId = new Map(
-    (await clientStore.listForImport(tenantId))
+    (await clientStore.listForPull(tenantId))
       .filter((c) => c.haloId !== null && c.haloId !== undefined)
       .map((c) => [c.haloId, c]),
   );

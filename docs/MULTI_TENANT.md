@@ -497,3 +497,100 @@ production database.
    ourselves".
 6. The signup path, which is the first caller of `provision` that is
    not a person pressing a button.
+
+---
+
+# Our own company, linked to Halo, 26/11/2026
+
+Glyn: "can I link our company to Halo mapping?"
+
+Not then, and three things said no. One of them was right.
+
+## Why 040 refused it
+
+Migration 040 gave the self row a check constraint: `is_self` required
+a null `halo_id`. The reason was real. The client import works on
+`halo_id`, so a self row the matcher could reach would eventually be
+renamed, restated or archived by a sync at 3am, and nobody would
+notice until they opened our own page and found somebody else's name
+on it.
+
+But that is an argument about matching, not about linking. Lindentech
+is in Halo, as client 12, with sites, people and assets, and the whole
+argument for our own company being a `clients` row was that every
+client feature works on it the day it exists. The import is a client
+feature.
+
+## Two lists, which is the whole design
+
+`clientStore.listForImport` is what the client import may **create,
+rename, archive or report as missing**. It still ends `AND NOT
+is_self`, and it always will.
+
+`clientStore.listForPull` is what records may be **pulled into**. That
+is the ordinary clients plus our own company, once it is linked.
+Contacts, assets and the site half of the client import sweep this
+one.
+
+Those are two different questions and they were being answered by one
+function. Separating them is what makes the link safe: the record is
+ours, the things hanging off it are Halo's.
+
+## Typed, never matched
+
+An administrator searches Halo on our own company's Connected systems
+card and picks the row. Nothing infers it from a name. The id is
+confirmed against Halo before it is written down, and an id we could
+not confirm is never written: Halo answering "no such client" and Halo
+not answering at all are different sentences and different statuses,
+because one of them is the person's mistake and one of them is ours.
+
+The search is its own call rather than the imported set, because the
+record is in top level 156 Internal Use Only, which the filter
+excludes on purpose: 11 clients, 8 of them junk.
+
+## Three guards, not one
+
+1. **The constraint narrowed, not dropped.** `halo_id` is allowed.
+   `source = 'halo'` is still refused: the row did not come from Halo.
+2. **`applyImportPlan` carries `AND NOT is_self`** on every write. The
+   plan is built from `listForImport` so this should never matter, and
+   "should never" is how our own company gets renamed the week somebody
+   changes the filter.
+3. **`planImport` is told our Halo id** and excludes that record saying
+   "is our own company, not a client", rather than offering to create a
+   second us. Checked before the filter, so the reason on the preview
+   is the true one and not whichever rule happened to catch it first.
+
+## What the link does not bring
+
+The name, the status and the top level. They are ours. The client
+record is never confirmed against Halo, so the Connected systems card
+does not show a last-synced date for us: that would be a sync that did
+not happen. What is pulled says when on its own screen.
+
+Unlinking stops the pulling and leaves what was pulled. Deleting it is
+a separate decision, made on the records themselves, which still say
+where they came from and when.
+
+## Proven
+
+Driven against the local copy on 26/11/2026: the picker, linking to
+Halo 12, the card, Open in Halo, and unlinking again. The local row
+was left unlinked, as it was found.
+
+The two reads that matter, both writing nothing:
+
+- The contacts preview swept **66** clients rather than 65, found 50
+  new people and failed on none. That is our own staff arriving.
+- The client import preview reported **create 0, missing 0, unchanged
+  65**, and in the excluded summary: "is our own company, not a
+  client", count 1.
+
+Driving it found the bug, as usual. The admin check read `state.user`
+inside a loop that has a local `state` of its own for the chip, so the
+button was never drawn for anybody. It is now read once, above the
+loop, with a comment saying why.
+
+Nothing is linked in production. The button writes to the production
+database and is Glyn's to press.

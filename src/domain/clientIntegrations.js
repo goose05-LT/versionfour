@@ -44,6 +44,16 @@ const SENTENCE = Object.freeze({
   notBuilt: 'Nothing reads from this yet. It is in the connector list, not in the product.',
 });
 
+// Our own company is the one client whose Halo join can be edited here,
+// and the two sentences above are wrong about it in both directions. A
+// client is joined by the import, which matches on the Halo id. We are
+// joined by somebody typing it, and what the join brings is narrower:
+// our sites, people and assets, never our name. See migration 041.
+const SELF_SENTENCE = Object.freeze({
+  mapped: 'Joined to the Halo client that is us. Sites, people and assets are pulled from it, and each of those says on its own screen when it was last pulled. Our name, status and top level are ours, and no sync changes them.',
+  connectedNotMapped: 'Halo is connected, but nobody has said which Halo client is us. Until somebody does, nothing here is pulled in and everything about us was typed by a person.',
+});
+
 // catalogue: the connector catalogue, { kind, provider, label, category, available }
 // configured: the credential rows that exist, { kind, provider, enabled }
 // client:     the client record, carrying haloId / haloUrl and lastSyncedAt
@@ -52,6 +62,7 @@ export function describeClientIntegrations({
   configured = [],
   client = {},
 } = {}) {
+  const isSelf = client.isSelf === true;
   const have = new Map(
     configured.map((row) => [`${row.kind}:${row.provider}`, row]),
   );
@@ -70,13 +81,19 @@ export function describeClientIntegrations({
       externalId,
     });
 
+    // Only our own company, only Halo, and only when the credentials are
+    // actually there: a button that cannot work is worse than no button.
+    const linkable = isSelf && entry.provider === 'halo' && configuredHere;
+
     return {
       kind: entry.kind,
       provider: entry.provider,
       name: entry.label,
       category: entry.category ?? null,
       state,
-      detail: SENTENCE[state],
+      detail: (linkable ? SELF_SENTENCE[state] : null) ?? SENTENCE[state],
+      // The server decides what can be edited, not the browser.
+      linkable,
       externalId: externalId === null || externalId === undefined ? null : String(externalId),
       idLabel: join?.label ?? null,
       url: state === 'mapped' && join ? (client[join.urlField] ?? null) : null,

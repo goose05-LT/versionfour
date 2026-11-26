@@ -10487,6 +10487,10 @@ const INTEGRATION_STATE = {
 
 function renderClientIntegrations(pane, data) {
   const result = data.integrations ?? { rows: [], active: 0, anyActive: false };
+  // Read here, not in the loop: the loop has a local `state` of its own
+  // for the chip, which shadows the application's. That cost a round of
+  // "why is the button not drawn", so it is worth the line.
+  const isAdmin = state.user?.role === 'admin';
 
   const head = cpCard(null);
   head.append(text('h2', 'Connected systems'));
@@ -10516,8 +10520,11 @@ function renderClientIntegrations(pane, data) {
     if (row.state === 'mapped') {
       card.append(cpFacts([
         [row.idLabel ?? 'Id', row.externalId ?? 'none', 'mono'],
-        ['Last brought in', when(row.lastSyncedAt) ?? 'never synced',
-          row.lastSyncedAt ? 'when' : 'when muted'],
+        // Our own company's record is never confirmed against Halo, by
+        // design, so a date here would be a sync that did not happen.
+        // What it does bring in says when on its own screen.
+        ...(row.linkable ? [] : [['Last brought in', when(row.lastSyncedAt) ?? 'never synced',
+          row.lastSyncedAt ? 'when' : 'when muted']]),
       ]));
       if (row.url) {
         const bar = document.createElement('div');
@@ -10526,8 +10533,136 @@ function renderClientIntegrations(pane, data) {
         card.append(bar);
       }
     }
+
+    // Our own company is the one client whose Halo join is typed rather
+    // than matched, so it is the one place this screen has a button.
+    if (row.linkable && isAdmin) {
+      const bar = document.createElement('div');
+      bar.className = 'toolbar';
+      bar.append(cpButton(
+        row.state === 'mapped' ? 'Change which Halo client is us' : 'Choose the Halo client',
+        () => openSelfHaloPicker(row.externalId),
+      ));
+      if (row.state === 'mapped') {
+        bar.append(cpButton('Unlink', unlinkSelfFromHalo, 'small danger'));
+      }
+      card.append(bar);
+    }
     pane.append(card);
   }
+}
+
+// Which Halo client is us.
+//
+// A search rather than a dropdown, because the record we are after sits
+// in a top level the import deliberately excludes, so the imported set
+// cannot offer it: on 26/11/2026 Lindentech is Halo client 12, in 156
+// Internal Use Only, alongside "do not use" and three test companies.
+//
+// Nothing is matched by name. The search is how a person finds the row;
+// choosing it is what writes it down.
+async function openSelfHaloPicker(currentId) {
+  const body = document.createElement('div');
+  body.append(text('p',
+    'Pick the Halo client that is us. Its sites, people and assets are then pulled in the same way a client\'s are. Our name, status and top level stay ours.',
+    'muted'));
+
+  const input = document.createElement('input');
+  input.type = 'search';
+  input.placeholder = 'Search Halo by name';
+  body.append(input);
+
+  const results = document.createElement('div');
+  results.className = 'pick-list';
+  body.append(results);
+
+  const say = (message, className = 'muted') => {
+    results.replaceChildren(text('p', message, className));
+  };
+  say('Type at least two letters.');
+
+  const choose = async (candidate) => {
+    try {
+      await api('/api/clients/self/halo', { method: 'PUT', body: { haloId: candidate.haloId } });
+      closeModal();
+      toast(`Our company is Halo client ${candidate.haloId}, ${candidate.name}`, 'good');
+      await openClient(state.client.data.client.id, 'integrations');
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  };
+
+  const draw = (candidates) => {
+    if (candidates.length === 0) {
+      say('Halo returned nothing for that. It searches the client name.');
+      return;
+    }
+    results.replaceChildren();
+    for (const candidate of candidates) {
+      const line = document.createElement('div');
+      line.className = 'pick-row';
+      const left = document.createElement('div');
+      left.append(text('b', candidate.name));
+      const facts = [`Halo id ${candidate.haloId}`];
+      if (candidate.topLevelName) facts.push(candidate.topLevelName);
+      if (candidate.inactive) facts.push('inactive in Halo');
+      left.append(text('div', facts.join(' · '), 'muted'));
+      line.append(left);
+      line.append(String(candidate.haloId) === String(currentId ?? '')
+        ? text('span', 'already linked', 'chip ok')
+        : cpButton('This is us', () => choose(candidate)));
+      results.append(line);
+    }
+  };
+
+  let timer = null;
+  let run = 0;
+  input.addEventListener('input', () => {
+    const term = input.value.trim();
+    clearTimeout(timer);
+    if (term.length < 2) {
+      say('Type at least two letters.');
+      return;
+    }
+    // Typed into, not hammered: one call when somebody stops typing.
+    timer = setTimeout(async () => {
+      const mine = (run += 1);
+      say('Asking Halo...');
+      try {
+        const payload = await api(`/api/clients/self/halo/candidates?q=${encodeURIComponent(term)}`);
+        // A slow answer to an old search must not land on a new one.
+        if (mine !== run) return;
+        draw(payload.candidates ?? []);
+      } catch (err) {
+        if (mine !== run) return;
+        say(err.message, 'bad');
+      }
+    }, 350);
+  });
+
+  openModal('Which Halo client is us', body);
+}
+
+async function unlinkSelfFromHalo() {
+  const body = document.createElement('div');
+  body.append(text('p',
+    'Unlinking stops anything further being pulled in for us. What has already been pulled stays, and keeps saying where it came from and when: deleting it is a separate decision, made on the records themselves.',
+    'muted'));
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  actions.append(cpButton('Cancel', closeModal));
+  actions.append(cpButton('Unlink', async () => {
+    try {
+      await api('/api/clients/self/halo', { method: 'DELETE' });
+      closeModal();
+      toast('Our company is no longer linked to Halo', 'good');
+      await openClient(state.client.data.client.id, 'integrations');
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'small danger'));
+  body.append(actions);
+  openModal('Unlink our company from Halo', body);
 }
 
 // Domains, Internet, VPN, Voice, Backups and the two application

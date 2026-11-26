@@ -201,7 +201,9 @@ export async function acceptSuggestions(req, tenantId, { only = null } = {}) {
 export async function buildPlan(tenantId, { onProgress = null } = {}) {
   const connector = await getHaloConnector(tenantId);
 
-  const clients = await clientStore.listForImport(tenantId);
+  // listForPull, not listForImport: our own company is linked to a Halo
+  // client on purpose, and our own laptops and firewalls are assets.
+  const clients = await clientStore.listForPull(tenantId);
   const live = clients.filter((c) => c.status !== 'archived' && c.haloId !== null);
   const clientsByHaloId = new Map(live.map((c) => [c.haloId, { id: c.id, name: c.name }]));
 

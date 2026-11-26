@@ -40,11 +40,16 @@ export const Actions = {
   // Our own company row. Created once, so it is worth a line of its
   // own: "who are we" is not a question that should change quietly.
   SELF_CREATED: 'client.self.created',
-  // What the catalogue brought, and when. A tenant being furnished is
-  // a change to what everybody sees, so it is worth a line.
+  // Which Halo client is us. Typed by an administrator, never matched,
+  // and it decides whose people and assets get pulled in under our own
+  // name, so both directions are recorded.
+  SELF_HALO_LINKED: 'client.self.halo.linked',
+  SELF_HALO_UNLINKED: 'client.self.halo.unlinked',
   // What somebody typed about a site. Not the text, just that it
   // changed and how many sections there are now.
   SITE_NOTES_CHANGED: 'site.notes.changed',
+  // What the catalogue brought, and when. A tenant being furnished is
+  // a change to what everybody sees, so it is worth a line.
   CATALOGUE_READ: 'catalogue.read',
   CATALOGUE_APPLIED: 'catalogue.applied',
   CONNECTOR_SAVED: 'connector.saved',
