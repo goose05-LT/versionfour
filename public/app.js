@@ -3,6 +3,16 @@
 // Nothing here is a permission. The nav for an administrator is hidden from
 // everybody else as a courtesy; the server refuses the request regardless.
 
+// The markup documents are written in. Its own file because it is the
+// one piece of this app with a specification, and because test/ reads
+// the same file the browser does rather than a copy of it.
+import {
+  applyMark,
+  checkProgress,
+  renderMarkdown,
+  toggleCheck,
+} from './markdown.js';
+
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -10060,8 +10070,21 @@ async function renderClientDocuments(pane) {
 
 state.knowledge = { q: '', domainId: '', kind: '', tag: '', loaded: false };
 
+// The search, the filters and the counts belong to the list. While a
+// document is open they are a toolbar for a screen nobody is looking
+// at, and the count above an open document was stale the moment it
+// was created.
+function knowledgeChrome(show) {
+  for (const id of ['knowledge-filters', 'knowledge-tags']) {
+    const el = $(id);
+    if (el) el.hidden = !show;
+  }
+  if (!show) $('knowledge-counts').textContent = '';
+}
+
 async function loadKnowledge() {
   const pane = $('knowledge-pane');
+  knowledgeChrome(true);
   pane.replaceChildren(text('p', 'Reading...', 'muted'));
   await ensureDocKinds();
 
@@ -10502,6 +10525,7 @@ async function newDocumentPage(options = {}) {
   await ensureDocKinds();
   readingWidth(true);
   pane.replaceChildren();
+  if (paneId === 'knowledge-pane') knowledgeChrome(false);
 
   let domains = [];
   try {
@@ -10684,6 +10708,7 @@ async function openDocument(id, options = {}) {
   const reopen = () => openDocument(id, options);
   pane.replaceChildren();
   readingWidth(true);
+  if (paneId === 'knowledge-pane') knowledgeChrome(false);
 
   const head = cpCard(null);
   const backBar = document.createElement('div');
@@ -10739,37 +10764,70 @@ async function openDocument(id, options = {}) {
   pane.append(layout);
 
   const body = cpCard(null);
+  body.className = 'card doc-body';
   const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
+
+  // Reading or writing, for the whole document rather than per
+  // section. Glyn, 27/11/2026: "Hard to edit as you need to select
+  // edit on each section. Should be edit and write in each section."
+  // So in writing mode every section is a box you can type in, and
+  // there is no Edit button anywhere.
+  //
+  // A document with nothing in it opens ready to write, because the
+  // first thing anybody does with one is write in it.
+  const nothingWritten = !sections.some((s) => s.text);
+  if (state.docMode === undefined) state.docMode = null;
+  const mode = state.docMode ?? (nothingWritten ? 'write' : 'read');
+
+  const modeBar = document.createElement('div');
+  modeBar.className = 'toolbar mode-bar';
+  for (const [key, label] of [['read', 'Reading'], ['write', 'Writing']]) {
+    const button = cpButton(label, () => {
+      state.docMode = key;
+      reopen();
+    }, 'small');
+    button.setAttribute('aria-pressed', String(mode === key));
+    modeBar.append(button);
+  }
+  if (mode === 'write') {
+    modeBar.append(text('span',
+      'Everything saves as you go, and every save is in the history.', 'muted'));
+  }
+  body.append(modeBar);
+
+  if (mode === 'write') {
+    // What the markup is, in one line, where somebody is about to use
+    // it. Not a help page: a help page is where this would be if
+    // nobody wanted it read.
+    body.append(text('p',
+      '**bold**, *italic*, `exact text`, [a link](https://), ## a heading, - a bullet, 1. a step, - [ ] a box to tick, > a note. Images need somewhere to store them and that is not built yet.',
+      'muted md-hint'));
+  }
+
   if (!sections.length) {
     body.append(cpEmpty(
       'This document has no sections yet',
       'A heading and a few lines beats a perfect document nobody wrote.',
     ));
   }
+
+  // The version moves with every save, and a section saved after
+  // another one has to use the number the first save produced.
+  const live = { version: doc.version };
+
   for (const section of sections) {
-    const block = document.createElement('div');
-    block.className = 'doc-section';
-    // Internal notes are the one section that must never reach a client
-    // report, and the screen says so where somebody is typing rather
-    // than in a setting nobody opens.
-    if (/internal/i.test(section.title)) block.classList.add('is-internal');
-    const line = document.createElement('div');
-    line.className = 'doc-head';
-    line.append(text('h4', section.title));
-    if (/internal/i.test(section.title)) {
-      line.append(text('span', 'not for the client', 'chip warn'));
-    }
-    line.append(cpButton('Edit', () => editSectionInPlace(block, doc, section, reopen)));
-    line.append(cpButton('Remove', () => removeDocumentSection(doc, section, reopen)));
-    block.append(line);
-    if (section.text) {
-      block.append(text('p', section.text, 'body'));
-    } else {
-      // Unwritten and empty are opposite facts.
-      block.append(text('p', 'Nothing written here yet.', 'unwritten'));
-    }
-    body.append(block);
+    body.append(mode === 'write'
+      ? writableSection(doc, section, live, reopen)
+      : readableSection(doc, section, live, reopen));
   }
+
+  if (mode === 'write') {
+    const add = document.createElement('div');
+    add.className = 'toolbar';
+    add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
+    body.append(add);
+  }
+
   layout.append(body);
   layout.append(await documentAside(doc, result, reopen));
 
@@ -10819,49 +10877,193 @@ function addDocumentSection(doc, after) {
   openModal('Add a section', body);
 }
 
-// Edited where it is read, at the width of the page.
+// Is this the section the client must never see. Asked of the
+// heading, because that is what somebody types, and it is the one
+// rule about a document's shape that has consequences.
+function isInternal(section) {
+  return /internal/i.test(section.title ?? '');
+}
+
+function sectionShell(section) {
+  const block = document.createElement('div');
+  block.className = 'doc-section';
+  if (isInternal(section)) block.classList.add('is-internal');
+  return block;
+}
+
+function sectionHeading(section, extra) {
+  const line = document.createElement('div');
+  line.className = 'doc-head';
+  line.append(text('h3', section.title, 'doc-section-title'));
+  if (isInternal(section)) line.append(text('span', 'not for the client', 'chip warn'));
+  if (extra) line.append(extra);
+  return line;
+}
+
+// One place that saves a section, so writing, ticking a box and
+// renaming a heading all go through the same version handling.
+async function saveSection(doc, section, live, patch) {
+  const payload = await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
+    method: 'PATCH',
+    body: { ...patch, version: live.version },
+  });
+  // The next save on this page uses the number this one produced,
+  // rather than the one the page was drawn with.
+  live.version = payload.document.version;
+  return payload.document;
+}
+
+// Reading: the markup drawn as a document, and the boxes tick.
 //
-// This was a dialog with a fourteen row box in it. Glyn, 26/11/2026:
-// "Documents should not be a skinny box pop up with single line." A
-// dialog is right for a decision and wrong for writing: it covers the
-// document you are writing about, and it is narrower than the thing it
-// is editing.
-function editSectionInPlace(block, doc, section, after) {
-  block.replaceChildren();
-  block.classList.add('is-editing');
+// A tick is an edit. It goes in the history with the name of whoever
+// did it, which is the only honest way to have a checkbox in a
+// documentation platform: the alternative is a box that forgets, and
+// a box that forgets is worse than a line of prose.
+function readableSection(doc, section, live, reopen) {
+  const block = sectionShell(section);
+  const progress = checkProgress(section.text ?? '');
+  const count = progress.total
+    ? text('span', `${progress.done} of ${progress.total} done`,
+      `chip ${progress.done === progress.total ? 'ok' : 'warn'}`)
+    : null;
+  block.append(sectionHeading(section, count));
+
+  if (!section.text) {
+    // Unwritten and empty are opposite facts.
+    block.append(text('p', 'Nothing written here yet.', 'unwritten'));
+    return block;
+  }
+
+  const rendered = document.createElement('div');
+  rendered.className = 'md';
+  rendered.append(renderMarkdown(section.text, {
+    onToggle: async (index) => {
+      try {
+        await saveSection(doc, section, live, { text: toggleCheck(section.text, index) });
+        await reopen();
+      } catch (err) {
+        toast(err.message, 'bad');
+        await reopen();
+      }
+    },
+  }));
+  block.append(rendered);
+  return block;
+}
+
+// Writing: a box you type in, with the buttons above it.
+//
+// No Edit button and no Save button. It saves when you leave the box
+// and two seconds after you stop typing, and it says which of those
+// has happened. Glyn, 27/11/2026: "Should be edit and write in each
+// section."
+function writableSection(doc, section, live, reopen) {
+  const block = sectionShell(section);
+  block.classList.add('is-writing');
+
+  const state_ = { saved: true, text: section.text ?? '', title: section.title };
+  const says = text('span', 'Saved', 'save-state');
 
   const heading = document.createElement('input');
   heading.type = 'text';
   heading.className = 'doc-heading-input';
   heading.value = section.title;
-  block.append(heading);
+
+  const head = document.createElement('div');
+  head.className = 'doc-head';
+  head.append(heading);
+  if (isInternal(section)) head.append(text('span', 'not for the client', 'chip warn'));
+  head.append(says);
+  head.append(cpButton('Remove', () => removeDocumentSection(doc, section, reopen), 'small danger'));
+  block.append(head);
 
   const area = document.createElement('textarea');
   area.className = 'doc-area';
-  area.rows = 18;
   area.value = section.text ?? '';
-  block.append(area);
+  area.spellcheck = true;
+  area.placeholder = 'Write it the way you would say it to somebody at 2am.';
 
-  const bar = document.createElement('div');
-  bar.className = 'toolbar';
-  bar.append(cpButton('Save', async () => {
+  // Grows with what is in it. A box that needs scrolling to read what
+  // you just wrote is the narrow frame again, in one dimension.
+  const grow = () => {
+    area.style.height = 'auto';
+    area.style.height = `${Math.max(160, area.scrollHeight + 4)}px`;
+  };
+
+  let timer = null;
+  const commit = async () => {
+    clearTimeout(timer);
+    if (state_.saved && area.value === state_.text && heading.value === state_.title) return;
+    says.textContent = 'Saving';
+    says.className = 'save-state is-saving';
     try {
-      await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
-        method: 'PATCH',
-        body: { title: heading.value, text: area.value, version: doc.version },
-      });
-      toast('Saved', 'ok');
-      await after();
+      await saveSection(doc, section, live, { title: heading.value, text: area.value });
+      state_.text = area.value;
+      state_.title = heading.value;
+      state_.saved = true;
+      says.textContent = 'Saved';
+      says.className = 'save-state';
     } catch (err) {
-      toast(err.message, 'bad');
+      says.textContent = err.message;
+      says.className = 'save-state is-bad';
     }
-  }, 'small primary'));
-  bar.append(cpButton('Cancel', () => after()));
-  bar.append(text('span',
-    'Plain text. Nothing here is stored as markup, so there is nothing that can run.',
-    'muted'));
-  block.append(bar);
-  area.focus();
+  };
+
+  const touched = () => {
+    state_.saved = false;
+    says.textContent = 'Not saved yet';
+    says.className = 'save-state is-dirty';
+    clearTimeout(timer);
+    timer = setTimeout(commit, 2000);
+  };
+
+  area.addEventListener('input', () => { grow(); touched(); });
+  area.addEventListener('blur', commit);
+  heading.addEventListener('input', touched);
+  heading.addEventListener('blur', commit);
+
+  block.append(markdownToolbar(area, touched));
+  block.append(area);
+  // Set after it is in the document, or scrollHeight is nothing.
+  requestAnimationFrame(grow);
+  return block;
+}
+
+// The buttons. Each one is a pure change to the text and where the
+// cursor lands, so the awkward cases live in markdown.js and are
+// tested rather than discovered.
+function markdownToolbar(area, touched) {
+  const bar = document.createElement('div');
+  bar.className = 'md-toolbar';
+
+  const press = (mark) => {
+    const out = applyMark(area.value, area.selectionStart, area.selectionEnd, mark);
+    area.value = out.text;
+    area.focus();
+    area.setSelectionRange(out.start, out.end);
+    area.dispatchEvent(new Event('input'));
+    touched();
+  };
+
+  for (const [mark, label, title] of [
+    ['heading', 'H', 'Heading'],
+    ['bold', 'B', 'Bold'],
+    ['italic', 'I', 'Italic'],
+    ['bullet', 'List', 'Bullet list'],
+    ['steps', 'Steps', 'Numbered steps'],
+    ['check', 'Checklist', 'A box somebody ticks'],
+    ['link', 'Link', 'Link'],
+    ['code', 'Code', 'Code, or anything that must be typed exactly'],
+    ['quote', 'Note', 'A note that stands out'],
+    ['table', 'Table', 'Table'],
+  ]) {
+    const button = text('button', label, 'md-button');
+    button.type = 'button';
+    button.title = title;
+    button.addEventListener('click', () => press(mark));
+    bar.append(button);
+  }
+  return bar;
 }
 
 async function removeDocumentSection(doc, section, after) {

@@ -211,3 +211,87 @@ What is left in a dialog is **Rename**, deliberately: the title is the
 one edit the naming convention has an opinion about, and it is worth a
 moment's thought rather than a stray keystroke in a field you are
 tabbing past.
+
+---
+
+# The editor, 27/11/2026
+
+Glyn: "Hard to edit as you need to select edit on each section. Should
+be edit and write in each section. The rich text editor is boring. Do
+I need a third party or can we build our rich editor for images, links
+fonts headings etc. html option. I would want my documents to always
+have a specific layout to make reading easier. Check lists etc."
+
+## Our own, and it does not store HTML
+
+Three reasons, in the order they matter:
+
+1. **Storing HTML means owning a sanitiser** for the highest value
+   table in the company. Documentation gets pasted in from vendor
+   portals all day, and a sanitiser is a thing you are wrong about
+   once. `public/markdown.js` renders a small markup into real DOM
+   nodes with `createElement` and `textContent`, so there is no path
+   from what somebody typed to something that runs. Nothing to
+   sanitise, because nothing is ever parsed as HTML.
+2. **The CSP is `script-src 'self'`.** An editor from a CDN is blocked
+   outright, and vendoring TipTap or Quill means a bundler, which this
+   project does not have and does not want.
+3. **Plain text survives.** The version history stays readable, a diff
+   between two versions means something, and a client report can be
+   built from it without unpicking somebody's markup.
+
+`public/app.js` is a module, so the browser and `test/markdown.test.js`
+read the same file. There is no second copy to drift.
+
+## What it supports
+
+Headings, bold, italic, inline code, links, bullets, numbered steps,
+checklists, notes, fenced code and tables. Ten buttons, each one a
+pure function in markdown.js that returns the new text and where the
+cursor lands, so the awkward cases are tested rather than discovered.
+
+**Not fonts and not colours.** Glyn in the same message: "I would want
+my documents to always have a specific layout to make reading easier."
+Those two pull against each other and the layout wins. Headings are
+the same size in every document, prose is set to a 76 character
+measure, tables and code take the full width because they are read
+across. Nobody is choosing Comic Sans at 2am.
+
+**Not images yet.** They need somewhere to store them and an access
+check on the way back out, which is Azure Blob plus a route, and that
+is its own piece of work. The writing hint says so rather than letting
+somebody find out by pasting one.
+
+**A link is checked before it is drawn.** `javascript:`, `data:`,
+`vbscript:` and protocol-relative URLs are rendered as the words
+somebody typed rather than as a link. Tested.
+
+## Reading and writing, not Edit on every section
+
+One toggle for the whole document. In writing mode every section is a
+box with a toolbar above it and no Edit button anywhere; it saves when
+you leave the box and two seconds after you stop typing, and says
+which has happened. The boxes grow with what is in them.
+
+A new document opens in writing mode, because the first thing anybody
+does with an empty document is write in it.
+
+## Checklists tick, and the tick is saved
+
+A tick is an edit: it goes in the version history with the name of
+whoever did it. The alternative was a box that forgets, and a box that
+forgets is a lie told in a documentation platform. The section heading
+carries "1 of 2 done" so a list says where it is up to without being
+read.
+
+This does not replace a process run. A document is the recipe; who did
+it for which client on which day is still a process, which has the
+people and the dates to hold that.
+
+## Still not done
+
+- Site notes use the same section shape and still render as plain
+  text. They should go through the same renderer.
+- Images, per above.
+- A client that does a universal thing differently still cannot say so
+  on the universal document.
