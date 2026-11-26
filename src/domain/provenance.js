@@ -20,6 +20,11 @@
 
 export const HAND = 'hand';
 
+// Shipped with VersionFour rather than fetched from anywhere. A third
+// kind of trust: nobody here wrote it, and no sync will refresh it, so
+// neither of the two sentences above is the truth about it.
+export const CATALOGUE = 'catalogue';
+
 const HOUR = 60 * 60 * 1000;
 
 // How old a fetched record may be before the screen should say so. A day,
@@ -74,6 +79,19 @@ export function describeSource(
     };
   }
 
+  // A catalogue record is never fetched, so "never fetched" would be
+  // true and useless. What somebody needs to know is that it came with
+  // the product and is theirs to edit.
+  if (source === CATALOGUE) {
+    return {
+      source: CATALOGUE,
+      label: 'From the catalogue',
+      detail: 'This came with VersionFour rather than being written here. Edit it and it is yours: nothing will overwrite it.',
+      stale: false,
+      state: 'catalogue',
+    };
+  }
+
   const where = systemName ?? source;
   const { state, hours, stale } = freshness(lastFetchedAt, now);
 
@@ -102,10 +120,16 @@ export function describeSource(
 // cannot. Counted rather than averaged, because an average hides the one
 // record that is six months old.
 export function countFreshness(records = [], now = new Date()) {
-  const counts = { hand: 0, fresh: 0, stale: 0, never: 0, total: records.length };
+  const counts = { hand: 0, catalogue: 0, fresh: 0, stale: 0, never: 0, total: records.length };
   for (const record of records) {
     if (isHandWritten(record?.source)) {
       counts.hand += 1;
+      continue;
+    }
+    // Counted apart rather than as never fetched, which it technically
+    // is and which would read as a sync that has not run.
+    if (record?.source === CATALOGUE) {
+      counts.catalogue += 1;
       continue;
     }
     counts[freshness(record?.lastFetchedAt, now).state] += 1;

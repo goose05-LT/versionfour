@@ -76,14 +76,24 @@ test('an hour old reads as the last hour rather than 0 hours ago', () => {
   assert.match(described.detail, /in the last hour/);
 });
 
-test('counting keeps the four states apart', () => {
+test('counting keeps the five states apart', () => {
   const counts = countFreshness([
     { source: HAND },
+    // Shipped with the product. Never fetched is true of it and would
+    // read as a sync that has not run, so it is counted apart.
+    { source: 'catalogue' },
     { source: 'unifi', lastFetchedAt: hoursAgo(1) },
     { source: 'unifi', lastFetchedAt: hoursAgo(200) },
     { source: 'unifi', lastFetchedAt: null },
     { source: 'unifi', lastFetchedAt: null },
   ], NOW);
 
-  assert.deepEqual(counts, { hand: 1, fresh: 1, stale: 1, never: 2, total: 5 });
+  assert.deepEqual(counts, { hand: 1, catalogue: 1, fresh: 1, stale: 1, never: 2, total: 6 });
+});
+
+test('a catalogue record says it came with the product', () => {
+  const described = describeSource({ source: 'catalogue' }, NOW);
+  assert.equal(described.state, 'catalogue');
+  assert.doesNotMatch(described.detail, /never fetched/i);
+  assert.match(described.detail, /nothing will overwrite it/i);
 });

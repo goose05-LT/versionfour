@@ -17,6 +17,11 @@ export const KINDS = Object.freeze([
   'system',
   'standard',
   'process',
+  // Last, because a document is filed under a technology domain and
+  // the domain has to exist first. Documents land on the tenant's own
+  // company, which is why this kind could not exist until there was
+  // one: documents.client_id is NOT NULL on purpose.
+  'document',
 ]);
 
 // Which file each kind comes from. Named here so a kind that has no
@@ -27,6 +32,7 @@ export const FILES = Object.freeze({
   system: 'systems.json',
   standard: 'standards.json',
   process: 'processes.json',
+  document: 'documents.json',
 });
 
 function key(kind, catalogueKey) {
@@ -132,6 +138,18 @@ export function validateCatalogue(catalogue = {}) {
       }
       if (kind === 'standard' && item.body?.domainKey && !domains.has(item.body.domainKey)) {
         problems.push(`standard ${item.key} wants the technology domain ${item.body.domainKey}, which the catalogue does not have`);
+      }
+      // A document with no title has nothing to show in a list, and a
+      // document with no sections is a title: it would be provisioned
+      // looking like knowledge and open empty.
+      if (kind === 'document') {
+        if (!item.body?.title) problems.push(`document ${item.key} has no title`);
+        if (!Array.isArray(item.body?.sections) || item.body.sections.length === 0) {
+          problems.push(`document ${item.key} has no sections`);
+        }
+        if (item.body?.domainKey && !domains.has(item.body.domainKey)) {
+          problems.push(`document ${item.key} wants the technology domain ${item.body.domainKey}, which the catalogue does not have`);
+        }
       }
     }
   }

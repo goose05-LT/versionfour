@@ -430,11 +430,70 @@ Driven locally before it went: the empty state, the Create button, the
 toast, the chip, and the client list still reading 65 with nothing
 named Lindentech in a search.
 
+# Documents in the catalogue, 26/11/2026
+
+Step four. Knowledge now ships with the product.
+
+## Where a catalogue document lands
+
+On the tenant's own company, which is why this kind could not exist
+until there was one. `documents.client_id` is `NOT NULL` on purpose,
+because that column is what access is checked against, and knowledge
+about how we run this place is not about a client.
+
+So a catalogue document is an ordinary row on an ordinary client
+page. The documents screen draws it, the version history records
+edits to it, and the links machinery can point a standard at it, all
+without a line of special casing.
+
+## What makes it honest
+
+`source` is `catalogue`, not `hand`. That matters more than it looks:
+the provenance module had exactly two stories, written by a person
+and fetched from a system, and a catalogue document is neither.
+Without a third it rendered as "Never fetched from catalogue. This is
+what we have not pulled, not what is not there", which is true and
+useless and reads like a broken sync.
+
+It now says: this came with VersionFour rather than being written
+here, edit it and it is yours, nothing will overwrite it. Which is
+the whole arrangement in a sentence. `countFreshness` counts them
+apart for the same reason.
+
+Nothing upgrades in place. A newer version in the catalogue is
+reported as outdated and applied to nobody, because hand written
+beats imported and a tenant may have edited their copy.
+
+## Five documents to start
+
+Two that arrive at signup: how a client is matched to an
+organisation, and how a standard is assessed. Three that wait on the
+integration they are about: Halo, Huntress and EasyDMARC.
+
+They are deliberately about the things that have already caught
+somebody out. The EasyDMARC one opens by saying the organisation is
+us and the client is a domain group, because that is the mistake this
+build actually made and spent an afternoon on.
+
+## The Catalogue screen
+
+Admin, Catalogue. It says what is already here, what is not here yet,
+what is waiting on an integration nobody has connected, and where the
+catalogue has moved on. One button brings in what is missing.
+
+Reading is separate from applying on purpose. A screen that offers to
+furnish a tenant has to say what it is about to do first, and the
+survey is read only: it works out what this tenant already has under
+a catalogue key without writing a ledger row to find out.
+
+Nothing has been brought in for Lindentech. The screen is deployed
+and the button is Glyn's to press, because that writes to the
+production database.
+
 ## Still to do, in order
 
-4. Documents as a catalogue kind, now that there is somewhere to put
-   them.
 5. Systems moving out of Admin and into the self area, which is what
    Glyn meant by "systems as its own section and how we support
    ourselves".
-6. The signup path.
+6. The signup path, which is the first caller of `provision` that is
+   not a person pressing a button.

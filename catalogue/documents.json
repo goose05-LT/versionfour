@@ -1,0 +1,149 @@
+[
+  {
+    "key": "how-clients-are-matched",
+    "version": 1,
+    "body": {
+      "title": "How a client is matched to an organisation",
+      "kind": "how-to",
+      "domainKey": "applications",
+      "summary": "Why a name match is a proposal and never a conclusion, and what the screen does when it is not sure.",
+      "sections": [
+        {
+          "title": "There is no shared id",
+          "text": "Nothing in a Huntress organisation or an EasyDMARC group points at a client here, and there is nowhere in either product to put an id of ours. The only thing the two systems have in common is a name somebody typed twice, years apart, in two different products.\n\nSo matching is a proposal. The screen says what it thinks and how sure it is. A person says yes."
+        },
+        {
+          "title": "What is ignored when comparing names",
+          "text": "Case, punctuation and whitespace, with an ampersand read as the word and. Then one trailing company suffix: Pty Ltd, Pty Limited, Pty, Proprietary Limited, Limited, Ltd, Incorporated, Inc, LLC or PLC. Once only, so Smith Pty Ltd Ltd loses one suffix rather than two.\n\nGroup, Holdings and Services are deliberately not on that list. They tell real and different companies apart, and stripping them is how two clients collapse into one match."
+        },
+        {
+          "title": "Two in either direction is not a match",
+          "text": "If two organisations propose the same client, or one organisation could be either of two clients, both are marked ambiguous and neither is proposed. Putting one client's security posture on another client's page is the one failure this must never have, so an ambiguous pair waits for a person instead of guessing."
+        },
+        {
+          "title": "Confirming is a separate act",
+          "text": "A proposal on the screen is not a link. Accepting the proposals writes them; confirming says a person has checked. The database enforces that: a link recorded as confirmed by a person must carry the time it was confirmed.\n\nOne link per client per source, and one per organisation per source. Both are unique indexes rather than a rule in the code, because this is the pair that must not be allowed to go wrong."
+        },
+        {
+          "title": "Where to find it",
+          "text": "Admin, Integrations, then the integration, then its Import tab. The mapping screen lists every organisation the vendor reports, what it proposes, and what it is not sure about."
+        }
+      ]
+    }
+  },
+  {
+    "key": "how-standards-are-assessed",
+    "version": 1,
+    "body": {
+      "title": "How a standard is assessed, and what a signal does",
+      "kind": "how-to",
+      "domainKey": "applications",
+      "summary": "Three ratings, a person confirming every one of them, and what an integration can and cannot decide.",
+      "sections": [
+        {
+          "title": "The three ratings",
+          "text": "Satisfactory, Needs attention, At risk. Each standard carries its own descriptor for each rating, so the question is what this standard means by at risk rather than what at risk means in general.\n\nNot applicable is also available, for a standard that does not apply to this client at all. It is a different answer from at risk and is not counted as a gap."
+        },
+        {
+          "title": "A signal is a measurement, not a verdict",
+          "text": "A standard can be pointed at a signal, which is something a connected system has declared it can measure: whether EDR is running, how many machines are not calling home, how many sending domains are below enforcement, and so on. A rule turns that reading into a suggested rating.\n\nThe suggestion is drawn on the assessment with the reading it came from and when it was read. Nothing is rated automatically. Glyn, 25 November 2026, asked whether a measured standard could answer itself and the answer was no, always confirm."
+        },
+        {
+          "title": "No reading is not a bad reading",
+          "text": "If nobody has read the value, there is no suggestion. A missing reading never becomes a rating, because a system that has not been asked and a system that answered badly are opposite facts and permanent silence looks exactly like a broken sync."
+        },
+        {
+          "title": "Adding a signal",
+          "text": "Signals live in code, in the standard signals module, because reading a value out of a stored reading is code and code is where it can be tested. Adding an integration adds signals to that file. It does not touch the standards machinery."
+        }
+      ]
+    }
+  },
+  {
+    "key": "what-halo-tells-us",
+    "version": 1,
+    "requires": "halo",
+    "body": {
+      "title": "What Halo is the system of record for",
+      "kind": "reference",
+      "domainKey": "applications",
+      "summary": "The client list comes from Halo. What that means for anything typed here.",
+      "sections": [
+        {
+          "title": "Halo owns the client list",
+          "text": "Clients, their sites and their contacts are imported from Halo, and each imported field says on screen that Halo is where it came from. When one of them is wrong, Halo is the place to go and fix it: changing it here would be overwritten and would leave two answers in the meantime."
+        },
+        {
+          "title": "Imported never silently overwrites hand written",
+          "text": "If somebody here typed something and a later import disagrees, that raises a conflict for a person to resolve. The import does not win by being newer. This is the rule the whole platform is built on and it is worth knowing before anybody edits an imported field."
+        },
+        {
+          "title": "Not synced is not up to date",
+          "text": "Every imported record carries when it was last fetched and the screen says so. A client that has never synced says never synced rather than showing an empty page as though there were nothing there."
+        },
+        {
+          "title": "The import filter",
+          "text": "Halo holds far more than the companies we actually support. The import filter on the Halo Import tab decides which of them become clients here. Review it before the first import rather than after, because a client list full of dead records is a client list nobody trusts."
+        }
+      ]
+    }
+  },
+  {
+    "key": "what-huntress-tells-us",
+    "version": 1,
+    "requires": "huntress",
+    "body": {
+      "title": "What Huntress can be asked",
+      "kind": "reference",
+      "domainKey": "security",
+      "summary": "An organisation is a client, which products are active, and what a quiet agent means here.",
+      "sections": [
+        {
+          "title": "An organisation is a client",
+          "text": "In Huntress an organisation is one of our clients, and it is joined to a client here on the Huntress Import tab. Until it is joined, Huntress cannot be asked anything about that client, and the page says so rather than showing nothing."
+        },
+        {
+          "title": "The five products",
+          "text": "Managed EDR, counted in agents. Managed SAT, counted in learners enrolled. Managed ITDR and Identity Posture, both counted per identity provider tenant. Managed SIEM, counted per billable log source.\n\nA product that is not active for a client is not the same as a product nobody has looked at, and the two are drawn differently."
+        },
+        {
+          "title": "Machines",
+          "text": "Every agent Huntress reports is matched against the client's assets, so a machine Huntress knows about and we do not is visible rather than invisible. Whether EDR is installed is read from the agent itself rather than assumed from the product being active."
+        },
+        {
+          "title": "Quiet is our word, not theirs",
+          "text": "An agent that has not called home for seven days or more is shown as quiet. Seven days is our threshold, not something Huntress reports, and the screen says so. An agent whose last callback is unknown is not counted as quiet, because unknown and overdue are different facts."
+        }
+      ]
+    }
+  },
+  {
+    "key": "what-easydmarc-tells-us",
+    "version": 1,
+    "requires": "easydmarc",
+    "body": {
+      "title": "What EasyDMARC can be asked",
+      "kind": "reference",
+      "domainKey": "security",
+      "summary": "The organisation is us. The domain group is the client. That distinction is the whole of it.",
+      "sections": [
+        {
+          "title": "The organisation is us, not the client",
+          "text": "This one is worth reading before anybody maps anything. In EasyDMARC an organisation is Lindentech, not a client. Clients are domain groups inside it. Pointing the join at organisations looks like it works, right up to the point where every client is called Lindentech.\n\nSo domain groups are what a client is joined to, on the EasyDMARC Import tab."
+        },
+        {
+          "title": "Enforcement is per sending domain",
+          "text": "A client usually has more than one domain, and they are rarely all at the same policy. Enforcement means quarantine or reject; monitoring only, which is p equals none, is not enforcement.\n\nThat is why a client can read as partly enforced: some sending domains are at quarantine or reject and some are not. Partly is a real answer and is shown as one, rather than being rounded up to yes or down to no."
+        },
+        {
+          "title": "Domains are joined, not duplicated",
+          "text": "A domain EasyDMARC reports that is already documented here is overlaid onto the record that exists, with its authentication detail added. A domain nobody has documented is offered as a new one. Neither quietly replaces what somebody wrote."
+        },
+        {
+          "title": "Compliance is a window, not a state",
+          "text": "The percentage of mail passing DMARC is measured over a period. It moves, and it can move because a new sender appeared rather than because anything broke. Read it next to the enforcement policy rather than on its own."
+        }
+      ]
+    }
+  }
+]

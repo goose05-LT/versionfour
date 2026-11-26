@@ -40,6 +40,10 @@ export const Actions = {
   // Our own company row. Created once, so it is worth a line of its
   // own: "who are we" is not a question that should change quietly.
   SELF_CREATED: 'client.self.created',
+  // What the catalogue brought, and when. A tenant being furnished is
+  // a change to what everybody sees, so it is worth a line.
+  CATALOGUE_READ: 'catalogue.read',
+  CATALOGUE_APPLIED: 'catalogue.applied',
   CONNECTOR_SAVED: 'connector.saved',
   CONNECTOR_TESTED: 'connector.tested',
   CONNECTOR_READ: 'connector.read',

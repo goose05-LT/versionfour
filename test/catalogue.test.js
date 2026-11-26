@@ -13,6 +13,7 @@ import {
   planProvision,
   validateCatalogue,
 } from '../src/domain/catalogue.js';
+import { CATALOGUE } from '../src/connectors/index.js';
 
 const catalogue = {
   technologyDomain: [{ key: 'identity', version: 1, body: { name: 'Identity' } }],
@@ -128,6 +129,28 @@ describe('validateCatalogue', () => {
     assert.match(validateCatalogue({ system: [{ key: 'a' }] })[0], /no body/);
   });
 
+  it('catches a document with nothing in it', () => {
+    // A document with no sections is a title. It would be provisioned
+    // looking like knowledge and open empty, which is worse than not
+    // being there: absent is not empty.
+    const noSections = { document: [{ key: 'd', version: 1, body: { title: 'D' } }] };
+    assert.match(validateCatalogue(noSections)[0], /no sections/);
+
+    const empty = { document: [{ key: 'd', version: 1, body: { title: 'D', sections: [] } }] };
+    assert.match(validateCatalogue(empty)[0], /no sections/);
+
+    const noTitle = { document: [{ key: 'd', version: 1, body: { sections: [{ title: 'a' }] } }] };
+    assert.match(validateCatalogue(noTitle)[0], /no title/);
+  });
+
+  it('catches a document filed under a domain that is not there', () => {
+    const bad = {
+      ...catalogue,
+      document: [{ key: 'd', version: 1, body: { title: 'D', domainKey: 'nope', sections: [{ title: 'a' }] } }],
+    };
+    assert.match(validateCatalogue(bad)[0], /which the catalogue does not have/);
+  });
+
   it('catches a version that is not a whole number', () => {
     assert.match(validateCatalogue({ system: [{ key: 'a', version: 1.5, body: {} }] })[0], /whole number/);
   });
@@ -170,6 +193,20 @@ describe('the catalogue in the repository', () => {
     const keys = new Set(processes.map((p) => p.key));
     for (const provider of ['halopsa', 'huntress', 'easydmarc']) {
       assert.ok(keys.has('connect-' + provider), 'no setup process for ' + provider);
+    }
+  });
+
+  it('only waits on connectors that exist', () => {
+    // A requires naming a provider nothing can configure is an item
+    // that waits forever, and waiting forever is indistinguishable on
+    // the screen from waiting for something about to be connected.
+    const providers = new Set(CATALOGUE.map((entry) => entry.provider));
+    for (const kind of KINDS) {
+      const items = JSON.parse(fs.readFileSync(path.join(dir, FILES[kind]), 'utf8'));
+      for (const item of items) {
+        if (!item.requires) continue;
+        assert.ok(providers.has(item.requires), `${kind} ${item.key} waits on ${item.requires}, which is not a connector`);
+      }
     }
   });
 

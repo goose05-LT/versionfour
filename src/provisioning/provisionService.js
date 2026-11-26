@@ -20,7 +20,9 @@ import * as processStore from '../stores/processStore.js';
 import * as tenantStore from '../stores/tenantStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
+import * as documentStore from '../stores/documentStore.js';
 import { FILES, KINDS, itemsForSource, planProvision, validateCatalogue } from '../domain/catalogue.js';
+import { bodyForStorage } from '../domain/documents.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CATALOGUE_DIR = path.join(HERE, '..', '..', 'catalogue');
@@ -127,6 +129,38 @@ const APPLY = Object.freeze({
     return template.id;
   },
 
+  // Knowledge about how we run this place, filed on our own company.
+  //
+  // Not on a client, because it is not about one. Until there was a
+  // self row there was nowhere to put it, which is why this kind came
+  // last: documents.client_id is NOT NULL, deliberately, because that
+  // column is what access is checked against.
+  //
+  // source 'catalogue' rather than 'hand', because the system of
+  // record is named on screen and nobody here wrote this. A tenant
+  // editing their copy makes it theirs, and nothing overwrites it:
+  // planProvision counts a newer version as outdated and applies
+  // nothing.
+  document: async (tenantId, item, context) => {
+    if (!context.selfId) {
+      throw new Error(`document ${item.key} has nowhere to go: this tenant has no company row`);
+    }
+    const row = await documentStore.create(tenantId, {
+      clientId: context.selfId,
+      domainId: item.body.domainKey ? context.domains.get(item.body.domainKey) ?? null : null,
+      title: item.body.title,
+      kind: item.body.kind ?? 'how-to',
+      summary: item.body.summary ?? null,
+      // Through the same normaliser the editor uses, so a catalogue
+      // section has the key everything else expects. Without it the
+      // Edit and Remove buttons on that section quietly do nothing.
+      body: bodyForStorage({ sections: item.body.sections ?? [] }),
+      source: 'catalogue',
+      status: item.body.status ?? 'current',
+    }, null);
+    return row.id;
+  },
+
   standard: async (tenantId, item, context) => {
     const domainId = context.domains.get(item.body.domainKey);
     if (!domainId) {
@@ -173,29 +207,47 @@ const EXISTING = Object.freeze({
   process: (tenantId) => processStore.listTemplates(tenantId),
 });
 
-async function adoptExisting(tenantId, catalogue, applied) {
-  const have = new Set(applied.map((row) => `${row.kind}:${row.catalogueKey}`));
-  const adopted = [];
+// Catalogue items this tenant already has under a catalogue key,
+// whatever the ledger says. Read only, so the Catalogue screen can
+// show the true picture without writing anything to find it out.
+async function existingByKey(tenantId, catalogue) {
+  const found = [];
 
   for (const kind of KINDS) {
     const items = catalogue[kind] ?? [];
     if (items.length === 0) continue;
 
+    // Documents cannot be found this way, and deliberately have no
+    // entry above. They have no key column, and matching one by its
+    // title would mean claiming a document somebody here wrote is
+    // really the catalogue's.
+    if (!EXISTING[kind]) continue;
+
     const rows = await EXISTING[kind](tenantId).catch(() => []);
     const byKey = new Map(rows.map((row) => [row.key, row.id]));
 
     for (const item of items) {
-      if (have.has(`${kind}:${item.key}`)) continue;
       const id = byKey.get(item.key);
-      if (!id) continue;
-      // Recorded at the version it matches, which is a claim worth
-      // being careful about: it says this row IS that item, not that
-      // anybody checked the wording still matches.
-      await catalogueStore.recordApplied(tenantId, {
-        kind, catalogueKey: item.key, version: item.version ?? 1, subjectId: id,
-      });
-      adopted.push({ kind, catalogueKey: item.key, version: item.version ?? 1 });
+      if (id) found.push({ kind, key: item.key, version: item.version ?? 1, id });
     }
+  }
+
+  return found;
+}
+
+async function adoptExisting(tenantId, catalogue, applied) {
+  const have = new Set(applied.map((row) => `${row.kind}:${row.catalogueKey}`));
+  const adopted = [];
+
+  for (const row of await existingByKey(tenantId, catalogue)) {
+    if (have.has(`${row.kind}:${row.key}`)) continue;
+    // Recorded at the version it matches, which is a claim worth
+    // being careful about: it says this row IS that item, not that
+    // anybody checked the wording still matches.
+    await catalogueStore.recordApplied(tenantId, {
+      kind: row.kind, catalogueKey: row.key, version: row.version, subjectId: row.id,
+    });
+    adopted.push({ kind: row.kind, catalogueKey: row.key, version: row.version });
   }
 
   return adopted;
@@ -205,8 +257,17 @@ async function adoptExisting(tenantId, catalogue, applied) {
 // applied later can find the domain applied earlier, and so a tenant
 // part way through is not given a second copy of a domain it has.
 async function contextFor(tenantId) {
-  const domains = await standardStore.listDomains(tenantId).catch(() => []);
-  return { domains: new Map(domains.map((d) => [d.key, d.id])) };
+  const [domains, self] = await Promise.all([
+    standardStore.listDomains(tenantId).catch(() => []),
+    clientStore.findSelf(tenantId).catch(() => null),
+  ]);
+  return {
+    domains: new Map(domains.map((d) => [d.key, d.id])),
+    // Where catalogue documents land. Null is possible, and the
+    // document apply fails loudly on it rather than filing knowledge
+    // about us against somebody's client.
+    selfId: self?.id ?? null,
+  };
 }
 
 // Furnish a tenant. Returns what it did rather than printing it, so
@@ -221,6 +282,67 @@ export async function ensureSelf(tenantId) {
   if (existing) return existing;
   const tenant = await tenantStore.findById(tenantId);
   return clientStore.createSelf(tenantId, { name: tenant?.name ?? 'Our company' });
+}
+
+// What the catalogue would bring, without bringing it.
+//
+// A screen that offers to furnish a tenant has to be able to say what
+// it is about to do first. The counts here are the ones in the ledger
+// plus what is already there under a catalogue key, because a tenant
+// furnished before the ledger existed would otherwise be told that
+// all of it is new.
+const LABEL = Object.freeze({
+  technologyDomain: (item) => item.body?.name,
+  planGroup: (item) => item.body?.name,
+  system: (item) => item.body?.name,
+  standard: (item) => item.body?.title,
+  process: (item) => item.body?.name,
+  document: (item) => item.body?.title,
+});
+
+const KIND_NAME = Object.freeze({
+  technologyDomain: 'Technology domain',
+  planGroup: 'Plan group',
+  system: 'System',
+  standard: 'Standard',
+  process: 'Process',
+  document: 'Document',
+});
+
+function describe(item) {
+  return {
+    kind: item.kind,
+    kindName: KIND_NAME[item.kind] ?? item.kind,
+    key: item.key,
+    name: LABEL[item.kind]?.(item) ?? item.key,
+    requires: item.requires ?? null,
+    version: item.version ?? 1,
+    appliedVersion: item.appliedVersion ?? null,
+  };
+}
+
+export async function survey(tenantId) {
+  const catalogue = loadCatalogue();
+  const [ledger, configured, existing] = await Promise.all([
+    catalogueStore.listApplied(tenantId),
+    connectorStore.listForDisplay(tenantId).catch(() => []),
+    existingByKey(tenantId, catalogue),
+  ]);
+
+  const applied = [
+    ...ledger,
+    ...existing.map((row) => ({ kind: row.kind, catalogueKey: row.key, version: row.version })),
+  ];
+  const sources = configured.filter((c) => c.enabled !== false).map((c) => c.provider);
+  const plan = planProvision({ catalogue, applied, sources });
+
+  return {
+    sources,
+    here: plan.alreadyThere.length,
+    toApply: plan.toApply.map(describe),
+    waiting: plan.waiting.map(describe),
+    outdated: plan.outdated.map(describe),
+  };
 }
 
 export async function provision(tenantId, { log = null } = {}) {
@@ -287,6 +409,11 @@ export async function provisionForSource(tenantId, source, { log = null } = {}) 
   const applied = await catalogueStore.listApplied(tenantId);
   const items = itemsForSource({ catalogue, applied, source });
   if (items.length === 0) return { applied: 0 };
+
+  // Knowledge that arrives with an integration is knowledge about us,
+  // so it needs the company row to land on. A tenant connecting its
+  // first integration before anything else still gets it.
+  await ensureSelf(tenantId).catch(() => null);
 
   const context = await contextFor(tenantId);
   let n = 0;

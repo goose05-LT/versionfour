@@ -8207,6 +8207,9 @@ const ADMIN_SECTIONS = [
   { key: 'teams', name: 'Teams' },
   { key: 'roles', name: 'Roles' },
   { key: 'systems', name: 'Systems' },
+  // What every tenant of VersionFour starts with, and what has not
+  // arrived yet. Configuration rather than client data, so Admin.
+  { key: 'catalogue', name: 'Catalogue' },
   // Asset types are configuration, not client data: what VersionFour
   // captures about a thing, and the fields it captures. It sat in the top
   // bar while it still held the type map, and the map has moved to Import.
@@ -8270,6 +8273,7 @@ function showAdminSection(key) {
   if (key === 'teams') renderTeams();
   if (key === 'roles') renderRoles();
   if (key === 'systems') renderSystems();
+  if (key === 'catalogue') renderCatalogue();
   if (key === 'assets') loadAssets();
   if (key === 'integrations') loadConnectors();
   if (key === 'audit') loadAudit({ reset: true });
@@ -8596,6 +8600,104 @@ async function renderTeams() {
     });
     actions.append(add);
     body.append(actions);
+  }
+
+  holder.replaceChildren(body);
+}
+
+// --- the catalogue ----------------------------------------------------------
+//
+// What a tenant is given, and what it has not been given yet. Reading
+// is separate from applying on purpose: a screen that offers to
+// furnish this place has to say what it is about to do first.
+
+function catalogueTable(items, { showRequires = false } = {}) {
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  const headings = showRequires ? ['Kind', 'Name', 'Waiting on'] : ['Kind', 'Name'];
+  for (const heading of headings) hr.append(text('th', heading));
+  thead.append(hr);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+  for (const item of items) {
+    const tr = document.createElement('tr');
+    tr.append(text('td', item.kindName));
+    tr.append(text('td', item.name));
+    if (showRequires) tr.append(text('td', item.requires ?? ''));
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  card.append(table);
+  return card;
+}
+
+async function renderCatalogue() {
+  const holder = $('admin-catalogue');
+  holder.replaceChildren(text('p', 'Reading...', 'muted'));
+
+  let survey;
+  try {
+    survey = await api('/api/catalogue');
+  } catch (err) {
+    holder.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const body = document.createElement('div');
+  const head = document.createElement('div');
+  head.className = 'page-head';
+  head.append(text('h2', 'Catalogue'));
+  head.append(text('span', `${survey.here} already here`, 'chip'));
+  body.append(head);
+  body.append(text('p',
+    'The standards, systems, processes and knowledge every tenant of VersionFour starts with. Knowledge about an integration arrives when that integration is connected, not before.',
+    'muted'));
+
+  if (survey.toApply.length) {
+    body.append(text('h3', 'Not here yet', 'sub'));
+    body.append(catalogueTable(survey.toApply));
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.textContent = `Bring in ${survey.toApply.length}`;
+    apply.addEventListener('click', async () => {
+      apply.disabled = true;
+      try {
+        const detail = await api('/api/catalogue/apply', { method: 'POST', body: {} });
+        toast(detail.failed
+          ? `${detail.applied} brought in, ${detail.failed} would not apply`
+          : `${detail.applied} brought in`, detail.failed ? 'warn' : 'good');
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+      renderCatalogue();
+    });
+    bar.append(apply);
+    body.append(bar);
+  } else {
+    body.append(cpEmpty('Everything in the catalogue is here',
+      'Anything added to the catalogue later shows up on this screen rather than arriving unannounced.'));
+  }
+
+  if (survey.waiting.length) {
+    body.append(text('h3', 'Waiting on an integration', 'sub'));
+    body.append(text('p',
+      'Written and ready. It arrives when the integration it is about is connected, because knowledge about a system nobody has is knowledge nobody can act on.',
+      'muted'));
+    body.append(catalogueTable(survey.waiting, { showRequires: true }));
+  }
+
+  if (survey.outdated.length) {
+    body.append(text('h3', 'The catalogue has moved on', 'sub'));
+    body.append(text('p',
+      'A newer version of these exists in the catalogue. Nothing is applied over the top, because hand written beats imported and somebody here may have edited their copy.',
+      'muted'));
+    body.append(catalogueTable(survey.outdated));
   }
 
   holder.replaceChildren(body);
