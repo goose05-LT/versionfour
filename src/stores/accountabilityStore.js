@@ -36,7 +36,7 @@ export async function listTeams(tenantId) {
   const { rows } = await query(
     `SELECT ${prefixed(TEAM_COLUMNS, 't')},
             (SELECT count(*)::integer FROM clients c
-              WHERE c.team_id = t.id AND c.deleted_at IS NULL) AS client_count,
+              WHERE c.team_id = t.id AND c.deleted_at IS NULL AND NOT c.is_self) AS client_count,
             (SELECT count(*)::integer FROM responsibilities r
               WHERE r.team_id = t.id AND r.deleted_at IS NULL) AS responsibility_count,
             (SELECT count(*)::integer FROM users u
@@ -82,7 +82,7 @@ export async function deleteTeam(tenantId, id) {
   return tx(async (client) => {
     const { rows: used } = await client.query(
       `SELECT (SELECT count(*)::integer FROM clients
-                WHERE team_id = $2 AND deleted_at IS NULL) AS clients,
+                WHERE team_id = $2 AND deleted_at IS NULL AND NOT is_self) AS clients,
               (SELECT count(*)::integer FROM responsibilities
                 WHERE team_id = $2 AND deleted_at IS NULL) AS responsibilities`,
       [tenantId, id],

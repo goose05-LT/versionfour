@@ -351,9 +351,63 @@ for Huntress then applied the review process, and applied nothing the
 second time. Test tenant removed, Lindentech untouched at zero process
 templates.
 
+
+# The self client, 26/11/2026
+
+Step three. There is now somewhere to document ourselves.
+
+## What it is
+
+A `clients` row with `is_self`, created when a tenant is provisioned
+and named after the tenant. Every client-page feature works on it the
+day it exists: documents, processes, assets, networks, contacts,
+standards. That is the entire reason it is a clients row rather than a
+parallel set of tables, which would be the same screens written twice.
+
+## What stops it leaking
+
+Three things, and none of them is a convention.
+
+**The list excludes it in the WHERE**, not behind an option. An option
+is something somebody has to remember, and this failure is silent: a
+list of 66 where there are 65 clients is us in a list we are meant to
+be outside. The same goes for the counts, the team counts, the search
+and, most importantly, `listForImport`.
+
+**A unique index allows one per tenant.** Two self rows would be two
+answers to "who are we", and the screens would take whichever the
+planner returned first.
+
+**A check constraint refuses an imported one.** `is_self` requires a
+null `halo_id` and a source that is not `halo`. Without it a Halo
+client of the same name could be matched to it, and a sync would take
+it over, rename it or archive it at 3am.
+
+## The test, not the convention
+
+`test/selfClient.test.js`, gated on `DATABASE_URL` like the other
+database tests, because the thing under test is the SQL. It makes a
+throwaway tenant, puts a self row and an ordinary client in it, and
+checks the self row is in none of the list, the archived list, the
+search, the counts or the import, that it can still be opened on
+purpose, and that both the second-self and the imported-self
+constraints actually refuse.
+
+Eight tests. 872 pass without a database, 902 with.
+
+## Lindentech has not got one
+
+Provisioning creates it, and nothing has provisioned Lindentech,
+because that writes to the production database and is Glyn's call
+rather than a deploy's. The column, the constraints and the
+exclusions are live and `is_self` is false on all 65 rows, so nothing
+has changed for anybody.
+
 ## Still to do, in order
 
-3. A self client, flagged and excluded everywhere, with the test that
-   proves it. Documents are blocked on this.
-4. Documents as a catalogue kind, once there is somewhere to put them.
-5. The signup path.
+4. Documents as a catalogue kind, now that there is somewhere to put
+   them.
+5. Systems moving out of Admin and into the self area, which is what
+   Glyn meant by "systems as its own section and how we support
+   ourselves".
+6. The signup path.

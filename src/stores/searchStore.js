@@ -29,7 +29,7 @@ export async function search(tenantId, term, { perType = PER_TYPE } = {}) {
     query(
       `SELECT id, name, top_level_name, status
          FROM clients
-        WHERE tenant_id = $1 AND deleted_at IS NULL
+        WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self
           AND (name ILIKE $2 OR accounts_id ILIKE $2 OR itglue_id ILIKE $2)
         ORDER BY lower(name) LIMIT $3`,
       params,

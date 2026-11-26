@@ -4,7 +4,7 @@
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
 
 const COLUMNS = `
-  id, tenant_id, halo_id, name, top_level_id, top_level_name,
+  id, tenant_id, halo_id, is_self, name, top_level_id, top_level_name,
   status, archived_at, archived_by, halo_inactive, stopped, is_vip, is_account,
   itglue_id, xero_id, xero_tenant_id, accounts_id,
   customer_type, customer_type_name,
@@ -24,7 +24,8 @@ const IMPORT_COLUMNS = `
 
 export async function listForImport(tenantId) {
   const { rows } = await query(
-    `SELECT ${IMPORT_COLUMNS} FROM clients WHERE tenant_id = $1 AND deleted_at IS NULL`,
+    `SELECT ${IMPORT_COLUMNS} FROM clients
+      WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self`,
     [tenantId],
   );
   return rows.map(camelKeys);
@@ -47,7 +48,16 @@ export async function list(tenantId, filters = {}) {
   // and both of those have a `status` and a `name` of their own, so an
   // unqualified column is an ambiguous-column error waiting for whoever adds
   // the next join.
-  const where = ['c.tenant_id = $1', 'c.deleted_at IS NULL'];
+  // The tenant's own company is not in the client list, in any
+  // filter, in any count, or in any picker built on this. It is a
+  // clients row so that documents and assets work on it, and that is
+  // the whole of why it is one.
+  //
+  // In the WHERE rather than behind an option, because an option is
+  // something somebody has to remember and this failure is silent: a
+  // list of 66 where there are 65 clients is us in a list we are
+  // meant to be outside.
+  const where = ['c.tenant_id = $1', 'c.deleted_at IS NULL', 'NOT c.is_self'];
   const params = [tenantId];
   // replaceAll, not replace: a clause that uses the same parameter twice,
   // such as the search below, would otherwise leave a literal $N behind.
@@ -126,7 +136,8 @@ export async function ownershipOptions(tenantId) {
     `SELECT count(*) FILTER (WHERE team_id IS NULL)::integer AS no_team,
             count(*) FILTER (WHERE account_manager_user_id IS NULL)::integer AS no_manager
        FROM clients
-      WHERE tenant_id = $1 AND deleted_at IS NULL AND status <> 'archived'`,
+      WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self
+        AND status <> 'archived'`,
     [tenantId],
   );
 
@@ -163,7 +174,7 @@ export async function setOwnership(tenantId, id, data, version) {
 export async function counts(tenantId) {
   const { rows } = await query(
     `SELECT status, count(*)::integer AS n
-       FROM clients WHERE tenant_id = $1 AND deleted_at IS NULL
+       FROM clients WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self
       GROUP BY status`,
     [tenantId],
   );
@@ -322,3 +333,30 @@ async function explainWriteFailure(tenantId, id) {
 }
 
 export { WRITE_FIELDS };
+
+// The tenant's own company. Found by the flag rather than by name,
+// because a tenant may rename itself and the flag is the fact.
+export async function findSelf(tenantId) {
+  const { rows } = await query(
+    `SELECT ${COLUMNS} FROM clients
+      WHERE tenant_id = $1 AND is_self AND deleted_at IS NULL`,
+    [tenantId],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
+// Created once, when a tenant is provisioned.
+//
+// Deliberately not an upsert and deliberately no halo_id: the unique
+// index allows one per tenant and the check constraint refuses an
+// imported one, so a second call fails loudly rather than quietly
+// giving a tenant two answers to who it is.
+export async function createSelf(tenantId, { name }) {
+  const { rows } = await query(
+    `INSERT INTO clients (tenant_id, name, is_self, status, source)
+     VALUES ($1, $2, true, 'active', 'self')
+     RETURNING ${COLUMNS}`,
+    [tenantId, String(name).trim()],
+  );
+  return camelKeys(rows[0]);
+}

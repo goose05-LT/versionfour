@@ -18,6 +18,7 @@ import * as accountabilityStore from '../stores/accountabilityStore.js';
 import * as planStore from '../stores/planStore.js';
 import * as processStore from '../stores/processStore.js';
 import * as tenantStore from '../stores/tenantStore.js';
+import * as clientStore from '../stores/clientStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { FILES, KINDS, itemsForSource, planProvision, validateCatalogue } from '../domain/catalogue.js';
 
@@ -210,8 +211,21 @@ async function contextFor(tenantId) {
 
 // Furnish a tenant. Returns what it did rather than printing it, so
 // the caller decides whether anybody is watching.
+// Somewhere to document ourselves. Created before the catalogue,
+// because documents and processes about us will hang off it.
+//
+// Named after the tenant, and renameable afterwards: it is the flag
+// that says which row is us, not the name.
+async function ensureSelf(tenantId) {
+  const existing = await clientStore.findSelf(tenantId);
+  if (existing) return existing;
+  const tenant = await tenantStore.findById(tenantId);
+  return clientStore.createSelf(tenantId, { name: tenant?.name ?? 'Our company' });
+}
+
 export async function provision(tenantId, { log = null } = {}) {
   const catalogue = loadCatalogue();
+  const self = await ensureSelf(tenantId);
 
   const [ledger, configured] = await Promise.all([
     catalogueStore.listApplied(tenantId),
@@ -229,6 +243,7 @@ export async function provision(tenantId, { log = null } = {}) {
 
   const context = await contextFor(tenantId);
   const detail = {
+    self: self.name,
     applied: 0,
     adopted: adopted.length,
     skipped: plan.alreadyThere.length,
