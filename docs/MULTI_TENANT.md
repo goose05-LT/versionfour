@@ -680,3 +680,30 @@ somebody goes to ask about every system at once.
 
 Linking from either card leaves you where you were rather than jumping
 to Integrations.
+
+### The screen he was actually looking at, 26/11/2026
+
+"I dont see mappings" was not about the client page at all. Admin,
+Integrations, HaloPSA had **no Mapping tab**, while Huntress and
+EasyDMARC both have one, so on the page where somebody goes to ask
+which of our clients are joined to the PSA there was nothing to see.
+The tab is in `src/sync/imports.js`, one `joins: true` away, and Halo
+was the only integration that joins clients without it.
+
+Three rounds of this were spent adding the control to pages he was not
+on. The lesson is the cheap one: when somebody says they cannot see a
+thing, find out which screen they are on before improving another.
+
+**Clients and HaloPSA** now lists every client with its Halo id, where
+the row came from, when it last synced, and a Join or Change beside
+it. The not-joined ones are listed first with a count, the joined ones
+sit behind a toggle, and our own company is at the top of the list
+because it is in no client list by design and is the row most likely
+to need joining.
+
+Halo's Mapping tab is not the security vendors' one. Theirs matches a
+vendor organisation to a client by name for a person to confirm. Halo
+writes its own join on the Halo id for everything the import brings
+in, so this screen is only ever about what the import cannot do: a
+client typed in here before the PSA record existed, and our own
+company, which the import is never allowed to touch.

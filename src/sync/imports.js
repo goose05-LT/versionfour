@@ -23,6 +23,14 @@ export const INTEGRATIONS = [
     key: 'halo',
     name: 'HaloPSA',
     category: 'PSA',
+    // Halo joins clients too, and it was the only integration here
+    // without the tab that says so. Glyn, 26/11/2026: "I dont see
+    // mappings." He was on this page, where Huntress and EasyDMARC
+    // have a Mapping tab and this one did not, so there was nothing
+    // to see. The join is different from theirs, because the import
+    // writes most of it and a person only has to deal with what it
+    // could not: a client typed in here, and our own company.
+    joins: true,
     connector: { kind: 'psa', provider: 'halo' },
     purpose: 'The system of record for who the clients are, what they are on, and who works here.',
   },

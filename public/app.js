@@ -2261,6 +2261,20 @@ async function showImportSetup(key) {
     head.append(warn);
   }
 
+  // Halo's join is not the security vendors' join. Theirs is a vendor
+  // organisation matched to a client by name and confirmed by a person.
+  // Halo's is written by the import, on the Halo id, for every client
+  // that came from Halo. What is left for a person is what the import
+  // cannot do: a client somebody typed in here before the PSA record
+  // existed, and our own company, which the import is never allowed to
+  // touch.
+  if (integration.key === 'halo') {
+    const mapping = cpCard(null);
+    head.append(mapping);
+    await drawHaloMapping(mapping);
+    return;
+  }
+
   const matching = cpCard(null);
   const mapping = cpCard(null);
   head.append(matching, mapping);
@@ -2270,6 +2284,128 @@ async function showImportSetup(key) {
     drawMatching({ key: integration.key, label: integration.name, noun: 'records' }, matching),
     drawFeatureMapping(mapping, integration.key),
   ]);
+}
+
+// Clients and HaloPSA: who is joined, who is not, and the way to join
+// the ones that are not.
+//
+// Built from the client list rather than a sweep of Halo. The question
+// this screen answers is about our records, not theirs: which of the
+// clients we document is attached to a PSA record. Halo holds 1,501
+// and that number is no help here.
+state.haloMap = { showAll: false };
+
+async function drawHaloMapping(card) {
+  card.replaceChildren(text('h2', 'Clients and HaloPSA'));
+  card.append(text('p', 'Reading the clients...', 'muted'));
+
+  let clients;
+  let self;
+  try {
+    const [list, selfPayload] = await Promise.all([
+      api('/api/clients?limit=2000&includeArchived=true'),
+      // Our own company is in no client list by design, and it is the
+      // one row most likely to need joining, so it is asked for.
+      api('/api/clients/self').catch(() => ({ client: null })),
+    ]);
+    clients = list.clients ?? [];
+    self = selfPayload.client ?? null;
+  } catch (err) {
+    card.replaceChildren(text('h2', 'Clients and HaloPSA'));
+    card.append(cpEmpty('The clients could not be read', err.message));
+    return;
+  }
+
+  const rows = self ? [self, ...clients] : clients;
+  const joined = rows.filter((c) => c.haloId !== null && c.haloId !== undefined);
+  const loose = rows.filter((c) => c.haloId === null || c.haloId === undefined);
+
+  card.replaceChildren(text('h2', 'Clients and HaloPSA'));
+  card.append(text('p',
+    'Which of the clients documented here are joined to a HaloPSA client. The import does this for everything it brings in. What is left is a client somebody typed in before the PSA record existed, and our own company, which the import is never allowed to touch.',
+    'muted'));
+
+  const counts = document.createElement('div');
+  counts.className = 'stat-row';
+  counts.append(
+    stat(joined.length, 'joined', joined.length ? 'good' : ''),
+    stat(loose.length, 'not joined', loose.length ? 'warn' : ''),
+  );
+  card.append(counts);
+
+  const redraw = () => drawHaloMapping(card);
+
+  const table = (list, caption) => {
+    if (list.length === 0) return;
+    card.append(text('p', caption, 'muted'));
+    const t = document.createElement('table');
+    const head = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    for (const label of ['Client', 'Halo', 'Where the row came from', 'Last synced', '']) {
+      headRow.append(text('th', label));
+    }
+    head.append(headRow);
+    t.append(head);
+    const body = document.createElement('tbody');
+    for (const row of list) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      name.append(text('span', row.name));
+      if (row.isSelf) name.append(text('span', 'Our company', 'chip'));
+      if (row.status === 'archived') name.append(text('span', 'archived', 'chip'));
+      tr.append(name);
+
+      const halo = document.createElement('td');
+      halo.className = 'mono';
+      if (row.haloId) halo.append(text('span', `Halo ${row.haloId}`));
+      else halo.append(text('span', 'not joined', 'muted'));
+      tr.append(halo);
+
+      // Where the row came from, not where its fields came from: a
+      // client somebody typed in is the case this screen exists for.
+      tr.append(text('td', row.source === 'halo' ? 'imported from Halo'
+        : row.isSelf ? 'made when this tenant was set up'
+          : 'typed in here'));
+
+      const synced = text('td', when(row.lastSyncedAt) ?? 'never synced');
+      if (!row.lastSyncedAt) synced.className = 'muted';
+      tr.append(synced);
+
+      const action = document.createElement('td');
+      if (state.user?.role === 'admin') {
+        action.append(cpButton(row.haloId ? 'Change' : 'Join',
+          () => openHaloLinkPicker(row, row.haloId, redraw)));
+        if (row.haloId) {
+          action.append(cpButton('Unlink', () => unlinkFromHalo(row, redraw), 'small danger'));
+        }
+      }
+      tr.append(action);
+      body.append(tr);
+    }
+    t.append(body);
+    card.append(t);
+  };
+
+  if (loose.length === 0) {
+    card.append(cpEmpty(
+      'Every client here is joined to Halo',
+      'Including our own company. Nothing on this screen needs doing.',
+    ));
+  } else {
+    table(loose, loose.length === 1
+      ? 'One client is not joined to anything in Halo.'
+      : `${loose.length} clients are not joined to anything in Halo.`);
+  }
+
+  const toggle = document.createElement('div');
+  toggle.className = 'toolbar';
+  toggle.append(cpButton(
+    state.haloMap.showAll ? 'Hide the joined ones' : `Show the ${joined.length} already joined`,
+    () => { state.haloMap.showAll = !state.haloMap.showAll; redraw(); },
+  ));
+  card.append(toggle);
+
+  if (state.haloMap.showAll) table(joined, 'Joined to Halo, and kept up to date by the import.');
 }
 
 async function showImport(key) {
@@ -10656,7 +10792,10 @@ function renderClientIntegrations(pane, data) {
 // Nothing is matched by name. The search is how a person finds the
 // row; choosing it is what writes it down, and what writing it down
 // means is said out loud before it happens.
-async function openHaloLinkPicker(client, currentId) {
+// onDone: what to redraw afterwards. The client page redraws itself,
+// and the Mapping screen redraws itself, and neither should throw the
+// other's user somewhere they did not ask to go.
+async function openHaloLinkPicker(client, currentId, onDone = null) {
   const self = client.isSelf === true;
   const body = document.createElement('div');
   body.append(text('p',
@@ -10701,7 +10840,7 @@ async function openHaloLinkPicker(client, currentId) {
       line.append(left);
       line.append(String(candidate.haloId) === String(currentId ?? '')
         ? text('span', 'already linked', 'chip ok')
-        : cpButton(self ? 'This is us' : 'This is them', () => confirmHaloLink(client, candidate)));
+        : cpButton(self ? 'This is us' : 'This is them', () => confirmHaloLink(client, candidate, onDone)));
       results.append(line);
     }
   };
@@ -10740,7 +10879,7 @@ async function openHaloLinkPicker(client, currentId) {
 // the one place somebody deliberately hands a record over, so it is
 // the one place that has to say so in the words of this client: the
 // name Halo has, the name we have, and which one wins from now on.
-function confirmHaloLink(client, candidate) {
+function confirmHaloLink(client, candidate, onDone = null) {
   const self = client.isSelf === true;
   const body = document.createElement('div');
   const lines = [];
@@ -10777,7 +10916,8 @@ function confirmHaloLink(client, candidate) {
         : `${client.name} is Halo client ${candidate.haloId}`, 'good');
       // Back to the section somebody was reading, which is now either
       // Overview or Connected systems.
-      await openClient(client.id, state.client.section ?? 'integrations');
+      if (onDone) await onDone();
+      else await openClient(client.id, state.client.section ?? 'integrations');
     } catch (err) {
       toast(err.message, 'bad');
     }
@@ -10786,7 +10926,7 @@ function confirmHaloLink(client, candidate) {
   openModal(self ? 'Link our company to Halo' : `Link ${client.name} to Halo`, body);
 }
 
-function unlinkFromHalo(client) {
+function unlinkFromHalo(client, onDone = null) {
   const self = client.isSelf === true;
   const body = document.createElement('div');
   body.append(text('p',
@@ -10806,7 +10946,8 @@ function unlinkFromHalo(client) {
         : `${client.name} is no longer linked to Halo`, 'good');
       // Back to the section somebody was reading, which is now either
       // Overview or Connected systems.
-      await openClient(client.id, state.client.section ?? 'integrations');
+      if (onDone) await onDone();
+      else await openClient(client.id, state.client.section ?? 'integrations');
     } catch (err) {
       toast(err.message, 'bad');
     }
