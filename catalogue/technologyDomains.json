@@ -1,0 +1,142 @@
+[
+  {
+    "key": "identity",
+    "version": 1,
+    "body": {
+      "key": "identity",
+      "name": "Identity and Access Management",
+      "description": "Where identity comes from and who can use it. Source of truth, joiners movers and leavers, privileged access, SSO and access reviews. MFA and Conditional Access are enforcement and live in Security.",
+      "position": 10
+    }
+  },
+  {
+    "key": "endpoints",
+    "version": 1,
+    "body": {
+      "key": "endpoints",
+      "name": "Endpoints",
+      "description": "User devices: supported OS, join model, management, provisioning, patching, encryption and baseline posture. A device's age and health belong here too, because the domain that manages a device owns its lifecycle.",
+      "position": 20
+    }
+  },
+  {
+    "key": "network",
+    "version": 1,
+    "body": {
+      "key": "network",
+      "name": "Network and Internet",
+      "description": "Connectivity, perimeter, segmentation, wireless and the operational manageability of the network, including the lifecycle of the network gear itself.",
+      "position": 30
+    }
+  },
+  {
+    "key": "servers",
+    "version": 1,
+    "body": {
+      "key": "servers",
+      "name": "Servers and Core Infrastructure",
+      "description": "On-prem and core compute: supported platforms, virtualisation, patching, monitoring, secure administration, power protection and server hardware lifecycle.",
+      "position": 40
+    }
+  },
+  {
+    "key": "cloud",
+    "version": 1,
+    "body": {
+      "key": "cloud",
+      "name": "Cloud Platforms",
+      "description": "Azure, AWS and other hosted infrastructure. Tenancy, governance, cost, resilience and who can change what.",
+      "position": 50
+    }
+  },
+  {
+    "key": "collaboration",
+    "version": 1,
+    "body": {
+      "key": "collaboration",
+      "name": "Business Collaboration Platform",
+      "description": "The platform itself: Microsoft 365 or Google Workspace. Mail, files, Teams, sharing, retention and tenant configuration. Whether it is the identity source of truth is an Identity question, not this one.",
+      "position": 60
+    }
+  },
+  {
+    "key": "applications",
+    "version": 1,
+    "body": {
+      "key": "applications",
+      "name": "Business Applications",
+      "description": "Line of business software. Supportability, vendor arrangements, integration, data ownership and who to call.",
+      "position": 70
+    }
+  },
+  {
+    "key": "security",
+    "version": 1,
+    "body": {
+      "key": "security",
+      "name": "Security",
+      "description": "Enforcement and defence. MFA for all users, Conditional Access, security defaults, threat protection, email security, awareness training and incident response.",
+      "position": 80
+    }
+  },
+  {
+    "key": "backup",
+    "version": 1,
+    "body": {
+      "key": "backup",
+      "name": "Backup and Disaster Recovery",
+      "description": "Backup coverage, retention, immutability, RPO and RTO targets, and whether a restore has actually been tested rather than assumed.",
+      "position": 90
+    }
+  },
+  {
+    "key": "monitoring",
+    "version": 1,
+    "body": {
+      "key": "monitoring",
+      "name": "Monitoring and Operations",
+      "description": "What is watched, what alerts, and what happens when it does. If it is not monitored, it is not supported.",
+      "position": 100
+    }
+  },
+  {
+    "key": "voice",
+    "version": 1,
+    "body": {
+      "key": "voice",
+      "name": "Voice and Unified Communications",
+      "description": "Telephony, call flows, numbers, handsets and the resilience of the voice path.",
+      "position": 110
+    }
+  },
+  {
+    "key": "hardware",
+    "version": 1,
+    "body": {
+      "key": "hardware",
+      "name": "Devices and Hardware Lifecycle",
+      "description": "What happens before a device arrives and after it leaves: procurement standards, warranty and lease arrangements, spares and stock, asset register accuracy, and secure disposal with data destruction. The condition of a device in service belongs to the domain that manages it.",
+      "position": 120
+    }
+  },
+  {
+    "key": "print",
+    "version": 1,
+    "body": {
+      "key": "print",
+      "name": "Print Management",
+      "description": "Printers, queues, drivers, scanning destinations and consumables. Often not applicable, which is a rating of its own and not the same as unassessed.",
+      "position": 130
+    }
+  },
+  {
+    "key": "ai",
+    "version": 1,
+    "body": {
+      "key": "ai",
+      "name": "AI and Automation",
+      "description": "Copilot and other AI tooling, what it is allowed to reach, and the automation that removes repeat work.",
+      "position": 140
+    }
+  }
+]

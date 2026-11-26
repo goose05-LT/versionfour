@@ -1,0 +1,22 @@
+[
+  {
+    "key": "current",
+    "version": 1,
+    "body": {
+      "key": "current",
+      "name": "Current plans",
+      "description": "What Lindentech sells today.",
+      "position": 10
+    }
+  },
+  {
+    "key": "legacy",
+    "version": 1,
+    "body": {
+      "key": "legacy",
+      "name": "Legacy plans",
+      "description": "Still in use, with clients being moved off them. Not retired: a legacy plan needs its own matrix so what a move would change is visible.",
+      "position": 20
+    }
+  }
+]

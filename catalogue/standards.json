@@ -1,0 +1,548 @@
+[
+  {
+    "key": "idm-source-of-truth",
+    "version": 1,
+    "body": {
+      "domainKey": "identity",
+      "title": "Identity source of truth",
+      "why": "Every person should have one individual identity in the business collaboration platform. Shared accounts break attribution, survive departures and cannot be governed.",
+      "howToAssess": "Review the user list. Look for shared accounts, licensed accounts with no sign-in activity, and accounts that outlived the person.",
+      "evidenceSystem": "Entra, or the collaboration platform",
+      "weight": 4,
+      "satisfactoryDescriptor": "Users have an individual identity in the appropriate platform, and shared accounts exist only with a documented business case.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "entra",
+      "position": 10,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-os-supported",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Supported OS edition and version",
+      "why": "Consumer editions such as Windows Home create manageability gaps, and an out-of-support version stops getting fixed.",
+      "howToAssess": "List the OS edition and version across the fleet. Look for Home editions and for anything past its end of support.",
+      "evidenceSystem": "NinjaRMM or Intune",
+      "weight": 4,
+      "satisfactoryDescriptor": "All endpoints run a supported business edition and version, with upgrades planned before end of support.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 10,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-join-model",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Standard join model",
+      "why": "Join model consistency is what makes policy, access and compliance possible at all.",
+      "howToAssess": "Check how devices are joined and whether the model is consistent. Hybrid should be deliberate, not residual.",
+      "evidenceSystem": "Entra, and Intune",
+      "weight": 3,
+      "satisfactoryDescriptor": "Devices are joined to the standard identity model, Entra join by default and hybrid only where required, and are inventoried.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "entra",
+      "position": 20,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-managed",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Managed via MDM or RMM",
+      "why": "Unmanaged devices are difficult to secure and support, and they are invisible until they are a problem.",
+      "howToAssess": "Compare the device list in the management platform against the people who work there. The gap is the answer.",
+      "evidenceSystem": "Intune and NinjaRMM",
+      "weight": 4,
+      "satisfactoryDescriptor": "Devices are centrally managed for configuration, inventory, remote support and compliance.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 30,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-provisioning",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Automated provisioning",
+      "why": "Repeatable builds reduce drift and support costs, and they make a replacement machine a morning rather than a day.",
+      "howToAssess": "Check whether a deployment profile exists, whether it is current, and whether the last few builds actually used it.",
+      "evidenceSystem": "Intune Autopilot",
+      "weight": 2,
+      "satisfactoryDescriptor": "New devices are provisioned automatically from a maintained standard build.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 40,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-patching",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Patch management and update rings",
+      "why": "Phased rollout reduces risk while maintaining update compliance.",
+      "howToAssess": "Check the update rings, the deferral periods, and the compliance reporting.",
+      "evidenceSystem": "Intune or NinjaRMM",
+      "weight": 4,
+      "satisfactoryDescriptor": "OS and key application updates are deployed on a defined cadence with visibility and reporting.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 50,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-protection",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Endpoint protection and hardening",
+      "why": "Security baselines should be mandatory, not optional. An endpoint is where almost every incident starts.",
+      "howToAssess": "Confirm EDR is deployed and managed everywhere, and that a hardening baseline is applied rather than merely created.",
+      "evidenceSystem": "Defender, Huntress or the EDR console",
+      "weight": 5,
+      "satisfactoryDescriptor": "EDR is deployed and managed, and baseline hardening is enforced across endpoints.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 60,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-encryption",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Disk encryption and key escrow",
+      "why": "Protects data at rest on lost or stolen devices. Encryption without escrowed keys locks us out as well as the thief.",
+      "howToAssess": "Check encryption status across the fleet and confirm recovery keys are escrowed. A policy that exists but is not applied is not encryption.",
+      "evidenceSystem": "Intune",
+      "weight": 4,
+      "satisfactoryDescriptor": "Disk encryption is enforced across endpoints and recovery keys are escrowed and retrievable.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "entra",
+      "position": 70,
+      "published": true
+    }
+  },
+  {
+    "key": "ep-health-lifecycle",
+    "version": 1,
+    "body": {
+      "domainKey": "endpoints",
+      "title": "Device health and lifecycle",
+      "why": "Ageing devices increase incidents and downtime, and the cost shows up as labour rather than as hardware.",
+      "howToAssess": "Check device age and health against the agreed refresh cycle. Anything past it and still in service is the list.",
+      "evidenceSystem": "NinjaRMM, and the asset register",
+      "weight": 3,
+      "satisfactoryDescriptor": "Endpoints are within the agreed lifecycle and refresh is planned and budgeted.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 80,
+      "published": true
+    }
+  },
+  {
+    "key": "net-business-internet",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Business-grade internet with SLA",
+      "why": "A consumer service with no SLA and no committed restore time is not a foundation for a business that cannot trade without it.",
+      "howToAssess": "Assess connection type, SLA and MTTR, and whether the service is fit for critical business operations.",
+      "evidenceSystem": "Carrier contract, and the site record in VersionFour",
+      "weight": 4,
+      "satisfactoryDescriptor": "Primary internet service is business-grade with appropriate SLA and support path.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 10,
+      "published": true
+    }
+  },
+  {
+    "key": "net-redundant-internet",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Redundant internet for critical sites",
+      "why": "A secondary link should use a diverse carrier or technology to reduce common-mode failures. One cable, one carrier and one failure is a whole day lost.",
+      "howToAssess": "Confirm a second service exists, that it is on a different carrier or technology, and that failover has been tested rather than assumed.",
+      "evidenceSystem": "Firewall configuration, and the carrier contract",
+      "weight": 3,
+      "satisfactoryDescriptor": "A redundant service is in place on a diverse path and failover has been tested.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 20,
+      "published": true
+    }
+  },
+  {
+    "key": "net-ngfw",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Enterprise NGFW in place",
+      "why": "The perimeter is the one device every other control depends on. It also covers secure remote access patterns and avoiding unnecessary inbound exposure.",
+      "howToAssess": "Identify the firewall model, confirm it is vendor-supported and centrally managed, and check the security services are licensed and switched on.",
+      "evidenceSystem": "Meraki or Unifi, and the asset register",
+      "weight": 5,
+      "satisfactoryDescriptor": "Site perimeter is protected by an enterprise next-gen firewall with modern security capabilities and managed configuration.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "meraki",
+      "position": 30,
+      "published": true
+    }
+  },
+  {
+    "key": "net-segmentation",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Network segmentation VLANs",
+      "why": "Flat networks increase blast radius. Segmentation improves security and makes troubleshooting possible. A smart TV and a domain controller should not share a broadcast domain.",
+      "howToAssess": "List the VLANs in use. Look for separate data, voice, guest, IOT and management networks, and check whether the default VLAN is still carrying production traffic.",
+      "evidenceSystem": "Unifi or Meraki network configuration",
+      "weight": 4,
+      "satisfactoryDescriptor": "Networks are segmented by purpose, the default VLAN is unused, and inter-VLAN routing is controlled.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "unifi",
+      "position": 40,
+      "published": true
+    }
+  },
+  {
+    "key": "net-wifi-secure",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Secure Wi-Fi configuration",
+      "why": "Guest access should be isolated from corporate resources, and corporate Wi-Fi should not depend on a shared password that leaves with every departing staff member.",
+      "howToAssess": "Check the SSIDs, the authentication method on each, and whether guest traffic can reach anything internal.",
+      "evidenceSystem": "Unifi or Meraki wireless configuration",
+      "weight": 4,
+      "satisfactoryDescriptor": "Corporate Wi-Fi uses enterprise authentication and guest access is isolated from corporate resources.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "unifi",
+      "position": 50,
+      "published": true
+    }
+  },
+  {
+    "key": "net-switches-managed",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "All switches managed",
+      "why": "An unmanaged switch cannot carry a VLAN, cannot be monitored and cannot be looked at from anywhere but the comms cupboard. It is a blind spot in the middle of the network.",
+      "howToAssess": "Compare the switches in the asset register against the switches visible in the management platform. Anything in the first list and not the second is unmanaged.",
+      "evidenceSystem": "Unifi or Meraki device list, against the asset register",
+      "weight": 3,
+      "satisfactoryDescriptor": "Every switch on site is a managed model, adopted into the management platform and visible.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "unifi",
+      "position": 60,
+      "published": true
+    }
+  },
+  {
+    "key": "net-static-devices",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Network devices outside the DHCP range",
+      "why": "Switches, access points, printers and other infrastructure should be statically addressed outside the DHCP pool. A lease that moves breaks a port forward, a print queue or a monitoring check, and the cause is never obvious.",
+      "howToAssess": "Compare the DHCP scope against the addresses the infrastructure devices are actually using. Anything inside the pool is a future outage.",
+      "evidenceSystem": "Unifi or Meraki client list, against the DHCP scope",
+      "weight": 2,
+      "satisfactoryDescriptor": "Infrastructure devices are statically addressed outside the DHCP range and the addressing is documented.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "unifi",
+      "position": 70,
+      "published": true
+    }
+  },
+  {
+    "key": "net-config-backup",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Configuration backup and standard naming",
+      "why": "Enables repeatable support and faster recovery. A device nobody can name is a device nobody can hand over.",
+      "howToAssess": "Check that configuration is backed up, and that device names, SSIDs, VLANs and subnets follow the Lindentech convention.",
+      "evidenceSystem": "Unifi or Meraki, and the network documentation",
+      "weight": 3,
+      "satisfactoryDescriptor": "Network configs are backed up and device naming, SSID, VLAN and subnet standards are consistently applied.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 80,
+      "published": true
+    }
+  },
+  {
+    "key": "net-monitoring",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Network monitoring and alerting",
+      "why": "If it is not monitored, it is not supported. An outage a client reports before we do is an outage we were not managing.",
+      "howToAssess": "Confirm the network probe is in place and reachable, and that alerting goes somewhere a person reads.",
+      "evidenceSystem": "The monitoring platform",
+      "weight": 4,
+      "satisfactoryDescriptor": "Network devices and links are monitored with alerting that reaches somebody who acts on it.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 90,
+      "published": true
+    }
+  },
+  {
+    "key": "net-port-forwards",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Port forwards controlled and documented",
+      "why": "Every port forward is a hole somebody opened for a reason that may no longer exist. Reduces attack surface and improves auditability.",
+      "howToAssess": "List every forward on the firewall. Each one needs a description, a source restriction and somebody who still wants it.",
+      "evidenceSystem": "Firewall configuration",
+      "weight": 5,
+      "satisfactoryDescriptor": "Inbound forwards are minimal, source-restricted, described, and reviewed.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 100,
+      "published": true
+    }
+  },
+  {
+    "key": "net-lifecycle",
+    "version": 1,
+    "body": {
+      "domainKey": "network",
+      "title": "Lifecycle: network gear supported",
+      "why": "Out-of-support network gear increases security and outage risk, and the replacement always happens at the worst possible time.",
+      "howToAssess": "Check each network device against its vendor end-of-support date and its age.",
+      "evidenceSystem": "The asset register, which already carries age",
+      "weight": 3,
+      "satisfactoryDescriptor": "Network equipment is vendor-supported and within agreed lifecycle, typically five years, with refresh planning.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "assets",
+      "position": 110,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-os-supported",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Supported server OS and platforms",
+      "why": "An unsupported OS stops receiving security updates, and supportability falls away with it.",
+      "howToAssess": "List the server operating systems and compare each against its vendor support date.",
+      "evidenceSystem": "NinjaRMM, and the asset register",
+      "weight": 5,
+      "satisfactoryDescriptor": "All servers run vendor-supported operating systems and platforms; end-of-life upgrades are planned and executed.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 10,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-virtualisation",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Virtualisation and workload separation",
+      "why": "Separation improves security, stability and recoverability. Everything on the host means everything fails together.",
+      "howToAssess": "Check whether workloads are virtualised and separated into fit-for-purpose VMs.",
+      "evidenceSystem": "The hypervisor, and the asset register",
+      "weight": 3,
+      "satisfactoryDescriptor": "Server workloads are virtualised where appropriate and separated into fit-for-purpose VMs.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 20,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-secure-remote",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Secure remote access, no open RDP",
+      "why": "Direct RDP exposure is one of the most common compromise vectors there is.",
+      "howToAssess": "Check the firewall for any inbound RDP. Confirm remote access goes through a gateway or VPN, and that any legacy forward has actually been removed rather than just restricted.",
+      "evidenceSystem": "Firewall configuration, and the server configuration",
+      "weight": 5,
+      "satisfactoryDescriptor": "Remote administration is through a gateway or VPN with MFA, and no RDP is exposed directly.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 30,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-patching",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Patching and reboot schedules",
+      "why": "Patching has to happen on a cadence somebody agreed, including exceptions for 24/7 workloads with tailored windows.",
+      "howToAssess": "Check the patch policy, the maintenance window and the last successful run.",
+      "evidenceSystem": "NinjaRMM",
+      "weight": 4,
+      "satisfactoryDescriptor": "Servers are patched on a defined cadence with agreed maintenance windows and controlled reboot handling.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 40,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-monitoring",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Monitoring and capacity health",
+      "why": "Monitoring thresholds should reduce noise and drive response. An alert nobody acts on trains people to ignore alerts.",
+      "howToAssess": "Check availability, performance, storage and key service monitoring, and whether the alerts are actionable.",
+      "evidenceSystem": "NinjaRMM",
+      "weight": 4,
+      "satisfactoryDescriptor": "Servers are monitored for availability, performance, storage and key services with actionable alerting.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "ninja",
+      "position": 50,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-hardware-lifecycle",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Hardware warranty and lifecycle",
+      "why": "Out-of-warranty infrastructure creates extended outage risk. A failed host with no next-business-day parts cover is measured in days, not hours.",
+      "howToAssess": "Check the age and warranty status of each physical host, and whether a single failure takes out something there is no second of.",
+      "evidenceSystem": "The asset register, and the vendor warranty lookup",
+      "weight": 4,
+      "satisfactoryDescriptor": "Physical infrastructure is in warranty, within agreed lifecycle, and refresh is planned before it expires.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "assets",
+      "position": 60,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-ups",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "UPS and graceful shutdown",
+      "why": "Power events are a frequent cause of outages and corruption, and a dirty shutdown of a domain controller is a bad day.",
+      "howToAssess": "Confirm a UPS exists, that it is networked, that it is monitored, and that graceful shutdown is configured and has been tested.",
+      "evidenceSystem": "On site, and the monitoring platform",
+      "weight": 3,
+      "satisfactoryDescriptor": "A monitored UPS protects core infrastructure and graceful shutdown is configured and tested.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 70,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-backup",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Backup and restore integrated for servers",
+      "why": "Backups should support defined RPO and RTO targets. A backup nobody has restored from is a hypothesis.",
+      "howToAssess": "Check backup coverage, the schedule, the retention, and the date of the last tested restore.",
+      "evidenceSystem": "The backup platform",
+      "weight": 5,
+      "satisfactoryDescriptor": "Server backup and restore processes are in place, monitored, and periodically tested.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 80,
+      "published": true
+    }
+  },
+  {
+    "key": "srv-admin-breakglass",
+    "version": 1,
+    "body": {
+      "domainKey": "servers",
+      "title": "Admin access and break-glass controls",
+      "why": "Prevents uncontrolled admin access and supports incident response. Shared admin credentials make every incident unattributable.",
+      "howToAssess": "Check who holds privileged access, whether it is MFA protected and logged, and whether an emergency access path is defined and stored safely.",
+      "evidenceSystem": "The server configuration, and the credential store",
+      "weight": 4,
+      "satisfactoryDescriptor": "Privileged access to server infrastructure is controlled, MFA-protected and logged; emergency access is defined.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "position": 90,
+      "published": true
+    }
+  },
+  {
+    "key": "sec-mfa-all-users",
+    "version": 1,
+    "body": {
+      "domainKey": "security",
+      "title": "MFA enforced for all users",
+      "why": "MFA is the foundational control for identity protection, and the account that does not have it is the one that gets used.",
+      "howToAssess": "Check MFA registration and enforcement across every account, including service and synced accounts. An account excluded from enforcement is the finding.",
+      "evidenceSystem": "Entra sign-in and authentication methods reports",
+      "weight": 5,
+      "satisfactoryDescriptor": "MFA is enforced for every account, with documented exceptions that are themselves controlled.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "entra",
+      "position": 10,
+      "published": true
+    }
+  },
+  {
+    "key": "sec-conditional-access",
+    "version": 1,
+    "body": {
+      "domainKey": "security",
+      "title": "Security defaults off, Conditional Access on",
+      "why": "Security defaults are a floor, not a policy. Conditional Access is how access is actually shaped by device, location and risk, and the two cannot both be on.",
+      "howToAssess": "Confirm security defaults are disabled and that Conditional Access policies exist, are enabled rather than report-only, and cover every account.",
+      "evidenceSystem": "Entra Conditional Access",
+      "weight": 5,
+      "satisfactoryDescriptor": "Security defaults are disabled and Conditional Access policies are enabled and cover all users.",
+      "needsAttentionDescriptor": "Partially implemented, inconsistently applied, or missing key elements or coverage.",
+      "atRiskDescriptor": "Control not in place, unmanaged, unsupported, or creates an unacceptable risk or exposure.",
+      "autoSource": "entra",
+      "position": 20,
+      "published": true
+    }
+  }
+]

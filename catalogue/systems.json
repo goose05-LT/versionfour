@@ -1,0 +1,133 @@
+[
+  {
+    "key": "halo",
+    "version": 1,
+    "body": {
+      "key": "halo",
+      "name": "HaloPSA",
+      "vendor": "Halo",
+      "purpose": "Tickets, clients, assets and agreements",
+      "position": 10
+    }
+  },
+  {
+    "key": "ninja",
+    "version": 1,
+    "body": {
+      "key": "ninja",
+      "name": "NinjaRMM",
+      "vendor": "NinjaOne",
+      "purpose": "RMM: monitoring, patching and remote support",
+      "position": 20
+    }
+  },
+  {
+    "key": "intune",
+    "version": 1,
+    "body": {
+      "key": "intune",
+      "name": "Microsoft Intune",
+      "vendor": "Microsoft",
+      "purpose": "Device management, compliance and deployment",
+      "position": 30
+    }
+  },
+  {
+    "key": "entra",
+    "version": 1,
+    "body": {
+      "key": "entra",
+      "name": "Microsoft Entra",
+      "vendor": "Microsoft",
+      "purpose": "Identity, MFA and Conditional Access",
+      "position": 40
+    }
+  },
+  {
+    "key": "defender-p1",
+    "version": 1,
+    "body": {
+      "key": "defender-p1",
+      "name": "Microsoft Defender for Endpoint P1",
+      "vendor": "Microsoft",
+      "purpose": "Endpoint protection",
+      "position": 50
+    }
+  },
+  {
+    "key": "defender-o365",
+    "version": 1,
+    "body": {
+      "key": "defender-o365",
+      "name": "Microsoft Defender for Office 365 P1",
+      "vendor": "Microsoft",
+      "purpose": "Anti-phishing, Safe Links and Attachments",
+      "position": 60
+    }
+  },
+  {
+    "key": "huntress",
+    "version": 1,
+    "body": {
+      "key": "huntress",
+      "name": "Huntress",
+      "vendor": "Huntress",
+      "purpose": "Managed EDR and 24x7 SOC",
+      "position": 70
+    }
+  },
+  {
+    "key": "ecppro",
+    "version": 1,
+    "body": {
+      "key": "ecppro",
+      "name": "ECPPro",
+      "purpose": "Reporting",
+      "position": 80
+    }
+  },
+  {
+    "key": "unifi",
+    "version": 1,
+    "body": {
+      "key": "unifi",
+      "name": "Unifi",
+      "vendor": "Ubiquiti",
+      "purpose": "Network, wireless and site security",
+      "position": 90
+    }
+  },
+  {
+    "key": "meraki",
+    "version": 1,
+    "body": {
+      "key": "meraki",
+      "name": "Meraki",
+      "vendor": "Cisco",
+      "purpose": "Firewalls and network",
+      "position": 100
+    }
+  },
+  {
+    "key": "sharepoint",
+    "version": 1,
+    "body": {
+      "key": "sharepoint",
+      "name": "SharePoint",
+      "vendor": "Microsoft",
+      "purpose": "Documents and site photos",
+      "position": 110
+    }
+  },
+  {
+    "key": "xero",
+    "version": 1,
+    "body": {
+      "key": "xero",
+      "name": "Xero",
+      "vendor": "Xero",
+      "purpose": "Invoicing and accounts",
+      "position": 120
+    }
+  }
+]

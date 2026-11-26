@@ -222,3 +222,76 @@ From here on, three questions get asked of every piece of work:
 - **Would this leak across tenants if the deployment were shared?**
   Even on the per instance road, the answer should be no, because the
   road can change and the queries should not have to.
+
+---
+
+# Groundwork laid, 26/11/2026
+
+Glyn chose one deployment per tenant. Step one of four is done: the
+seeds are out of the migrations.
+
+## What went in
+
+**`catalogue/`**, four JSON files, generated from what Lindentech
+actually has rather than retyped: 14 technology domains, 31
+standards, 12 systems, 2 plan groups. The global catalogue *is*
+Lindentech's content, so it starts life identical to what has been in
+use.
+
+Edited in git from here on. Changing it is a commit, not a migration,
+and on a deployment per tenant it ships with the build exactly as the
+seeds it replaces do.
+
+**`domain/catalogue.js`**, pure: what to apply, what is already
+there, what the catalogue has moved on from, and what is waiting on a
+connector. Plus a validator, so a catalogue that is wrong fails where
+somebody can see it rather than halfway through furnishing a tenant.
+
+**`catalogue_applied`**, the ledger. One row per item per tenant,
+with the version and the row it became. A ledger rather than
+provenance columns on six tables: less churn, and provenance is a
+join when a screen wants one.
+
+**`scripts/new-tenant.mjs`**. It creates no user: administrators
+pre-create users, and that rule does not bend because a tenant is new.
+
+## Proven, not assumed
+
+A second tenant was created locally and came up with **14 domains, 31
+standards all published, 12 systems, 2 plan groups, 0 clients and 0
+users**. Run again, it applied nothing and skipped 59. Lindentech was
+untouched throughout.
+
+## The bug that found
+
+Lindentech's ledger was empty, because migrations 010 to 034
+furnished it and knew nothing about a ledger. So provisioning
+Lindentech would have given it **a second copy of all 59 items**.
+
+Hence `adoptExisting`: before deciding what is missing, find what is
+already there under a catalogue key and record it as applied.
+Provisioning Lindentech now adopts 59 and applies nothing, and its
+counts stay at 31, 14 and 12.
+
+That is the kind of thing that only shows up by pointing the new path
+at the real data, which is the lesson of the whole week.
+
+## What is deliberately not done
+
+**Nothing provisions on boot.** The code is deployed and no
+production tenant has been provisioned, because that writes to the
+production database and that is Glyn's call rather than a deploy's.
+
+**`requires` is built and unused.** The column and the logic for
+"this knowledge arrives when NinjaRMM is connected" are there and
+tested, and no catalogue item uses it yet, because there are no
+knowledge articles in the catalogue to attach. Documents and
+processes are the next kinds to add, and that is the knowledge brief.
+
+## Still to do, in order
+
+2. Documents and processes as catalogue kinds, which is where the
+   NinjaRMM setup knowledge lives.
+3. A self client, flagged and excluded everywhere, with the test that
+   proves it.
+4. The signup path.
