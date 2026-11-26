@@ -5,6 +5,7 @@ import express from 'express';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as importService from '../clients/clientImportService.js';
 import { CATALOGUE, catalogueFor } from './index.js';
+import { provisionForSource } from '../provisioning/provisionService.js';
 import { requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -65,13 +66,27 @@ router.put('/:provider', async (req, res, next) => {
       version: req.body?.version ?? null,
     });
 
+    // What this integration brings with it. Glyn's ask: connect
+    // NinjaRMM and the knowledge for running it is already here.
+    //
+    // Deliberately not fatal. A catalogue item that will not apply is
+    // not a reason to refuse somebody their credentials, and the next
+    // run picks it up.
+    let broughtIn = 0;
+    try {
+      const { applied } = await provisionForSource(req.user.tenantId, entry.provider, { log: console });
+      broughtIn = applied;
+    } catch (err) {
+      console.warn(`[provision] nothing brought in for ${entry.provider}: ${err.message}`);
+    }
+
     await req.audit({
       action: Actions.CONNECTOR_SAVED,
       outcome: 'ok',
       objectType: 'connector',
       objectId: entry.provider,
       // Which keys were set, never their values.
-      detail: { fieldsSet: Object.keys(config), enabled: saved.enabled },
+      detail: { fieldsSet: Object.keys(config), enabled: saved.enabled, broughtIn },
     });
 
     return res.json({

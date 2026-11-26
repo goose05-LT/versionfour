@@ -1,0 +1,139 @@
+[
+  {
+    "key": "connect-halopsa",
+    "version": 1,
+    "body": {
+      "name": "Connect HaloPSA",
+      "summary": "Credentials, what to import, and the filter that makes the client list usable.",
+      "category": "integrations",
+      "steps": [
+        {
+          "title": "Create the API application in Halo",
+          "detail": "In Halo, Configuration, Integrations, HaloPSA API. Create a Client Credentials application with the read scopes. Copy the client id and secret: the secret is shown once."
+        },
+        {
+          "title": "Connect it",
+          "detail": "Admin, Integrations, HaloPSA, Setup. The URL is the base URL with no trailing path. Tenant is for hosted Halo only and stays blank on a self hosted instance. Press Connect, then Test connection."
+        },
+        {
+          "title": "Choose what to import",
+          "detail": "On the Setup tab, What to read from it. Clients and sites first: everything else hangs off the client list."
+        },
+        {
+          "title": "Set the client filter before the first run",
+          "detail": "HaloPSA, Clients and sites. Halo holds every client ever billed, so the filter is what makes the list usable. At least one top level is required."
+        },
+        {
+          "title": "Run it, and read the run row",
+          "detail": "Every run records what it fetched and how many. A run that failed says so; a screen that looks up to date and is not is worse than no screen."
+        },
+        {
+          "title": "Map the asset types",
+          "detail": "HaloPSA, Assets. An asset whose Halo type nobody has mapped still comes in and is named with Halo's word, so it is visible work outstanding rather than missing data."
+        }
+      ]
+    }
+  },
+  {
+    "key": "connect-huntress",
+    "version": 1,
+    "body": {
+      "name": "Connect Huntress",
+      "summary": "Read only credentials, joining organisations to clients, and what its products answer.",
+      "category": "integrations",
+      "steps": [
+        {
+          "title": "Generate an API key under a read only role",
+          "detail": "At your Huntress subdomain, generate an API key and secret. The Huntress API can isolate a machine and delete an account, so create the key under a role with read access only. VersionFour cannot send those calls, but the key should not be able to either."
+        },
+        {
+          "title": "Connect it",
+          "detail": "Admin, Integrations, Huntress, Setup. Paste the key and secret, Connect, then Test connection. It names the account it reached."
+        },
+        {
+          "title": "Join organisations to clients",
+          "detail": "The Mapping tab lists every Huntress organisation against your clients. Join the ones that match by name in one go, then pick a client for the rest. Anything joined by name says so until somebody confirms it."
+        },
+        {
+          "title": "Confirm the name matches",
+          "detail": "Tick the rows you have checked and confirm them, or confirm the lot. A match nobody has looked at keeps saying so, and that is deliberate."
+        },
+        {
+          "title": "Say what its products answer",
+          "detail": "On the Mapping tab, point Managed EDR, SAT and ITDR at the plan features they answer. Without this the client Security section says nobody has checked, however much data is pulled."
+        },
+        {
+          "title": "Turn on the imports and run them",
+          "detail": "Security coverage says which products a client runs. Machines says which of their machines has no EDR on it, which is the one somebody needs at 2am."
+        }
+      ]
+    }
+  },
+  {
+    "key": "connect-easydmarc",
+    "version": 1,
+    "body": {
+      "name": "Connect EasyDMARC",
+      "summary": "Client credentials, joining domain groups to clients, and reading what the domains publish.",
+      "category": "integrations",
+      "steps": [
+        {
+          "title": "Check API access is enabled",
+          "detail": "EasyDMARC enable the Public API per account. If the Admin Console has no Public API page, that is a conversation with their sales team before anything else."
+        },
+        {
+          "title": "Generate client credentials",
+          "detail": "Admin Console, Public API, Generate Key. Copy the client id and secret: the secret is hashed and cannot be shown again."
+        },
+        {
+          "title": "Connect it",
+          "detail": "Admin, Integrations, EasyDMARC, Setup. Connect, then Test connection, which names the partner and whether it is a reseller."
+        },
+        {
+          "title": "Join domain groups, not organisations",
+          "detail": "An EasyDMARC organisation is your own company, not a client. Clients are domain groups underneath it, named after the client. The Mapping tab lists the groups."
+        },
+        {
+          "title": "Point domain authentication at its plan feature",
+          "detail": "Domain Authentication (DMARC) is the feature it answers. Email Security is a different service and must not be mapped to this."
+        },
+        {
+          "title": "Run it and check the Domains section",
+          "detail": "One read per organisation covers every client. A client's Domains section then shows which domains are at enforcement, and which domains EasyDMARC watches that nobody has written down here."
+        }
+      ]
+    }
+  },
+  {
+    "key": "huntress-coverage-review",
+    "version": 1,
+    "requires": "huntress",
+    "body": {
+      "name": "Monthly Huntress coverage review",
+      "summary": "The gaps worth acting on, rather than the dashboard.",
+      "category": "security",
+      "steps": [
+        {
+          "title": "Find the clients entitled to EDR that are not running it",
+          "detail": "The client Security section counts entitled, not running. That number is the one that matters at a QBR: they pay for it and the system that would run it says they are not."
+        },
+        {
+          "title": "Check the machines with an agent and no EDR",
+          "detail": "On a client's Assets section, no EDR installed. An agent can be present on a machine EDR does not protect, and nothing on the coverage row says so."
+        },
+        {
+          "title": "Chase anything that has stopped calling home",
+          "detail": "Quiet for seven days or more. Deployed and working are different, and this is the only place the difference shows."
+        },
+        {
+          "title": "Reconcile the machines nobody has documented",
+          "detail": "Huntress protecting a machine with no asset here is either a machine nobody wrote down or one that is no longer this client's. Add it or find out."
+        },
+        {
+          "title": "Check the organisations joined to nobody",
+          "detail": "On the Huntress Mapping tab, organisations with no client here. Some will be internal, and some will be a client named differently in one of the two systems."
+        }
+      ]
+    }
+  }
+]

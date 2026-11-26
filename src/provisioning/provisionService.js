@@ -16,6 +16,7 @@ import * as catalogueStore from '../stores/catalogueStore.js';
 import * as standardStore from '../stores/standardStore.js';
 import * as accountabilityStore from '../stores/accountabilityStore.js';
 import * as planStore from '../stores/planStore.js';
+import * as processStore from '../stores/processStore.js';
 import * as tenantStore from '../stores/tenantStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { FILES, KINDS, itemsForSource, planProvision, validateCatalogue } from '../domain/catalogue.js';
@@ -89,6 +90,42 @@ const APPLY = Object.freeze({
     return row.id;
   },
 
+  // A process template and its steps. Tenant level, so it needs no
+  // client to hang on, which is why processes are a catalogue kind
+  // before documents are: documents.client_id is NOT NULL by design,
+  // and a catalogue document is about us rather than about a client.
+  process: async (tenantId, item) => {
+    const template = await processStore.createTemplate(tenantId, {
+      key: item.key,
+      name: item.body.name,
+      summary: item.body.summary ?? null,
+      category: item.body.category ?? 'general',
+    });
+
+    // Spaced by ten, the way the schema intends, so a tenant can put
+    // a step of their own between two of Lindentech's without
+    // renumbering anything.
+    let position = 10;
+    for (const step of item.body.steps ?? []) {
+      await processStore.addTemplateStep(tenantId, template.id, {
+        position,
+        title: step.title,
+        detail: step.detail ?? null,
+        required: step.required !== false,
+      });
+      position += 10;
+    }
+
+    // A template nobody has published is not inherited by anybody,
+    // and the catalogue says which of them Lindentech publishes.
+    if (item.body.published !== false) {
+      await processStore.updateTemplate(tenantId, template.id, template.version, { published: true })
+        .catch(() => {});
+    }
+
+    return template.id;
+  },
+
   standard: async (tenantId, item, context) => {
     const domainId = context.domains.get(item.body.domainKey);
     if (!domainId) {
@@ -132,6 +169,7 @@ const EXISTING = Object.freeze({
   planGroup: (tenantId) => planStore.listPlanGroups(tenantId),
   system: (tenantId) => accountabilityStore.listSystems(tenantId),
   standard: (tenantId) => standardStore.listStandards(tenantId),
+  process: (tenantId) => processStore.listTemplates(tenantId),
 });
 
 async function adoptExisting(tenantId, catalogue, applied) {

@@ -288,10 +288,72 @@ tested, and no catalogue item uses it yet, because there are no
 knowledge articles in the catalogue to attach. Documents and
 processes are the next kinds to add, and that is the knowledge brief.
 
+
+# Processes in the catalogue, 26/11/2026
+
+Step two, half of it. A new tenant now arrives knowing how to connect
+the things it can connect.
+
+## Processes yes, documents not yet
+
+`process_templates` are tenant level and keyed, so they are a
+catalogue kind with nothing else needed.
+
+**Documents are not, and the reason is a good one.**
+`documents.client_id` is NOT NULL, with the comment *"Documentation
+belongs to exactly one client, and that is what access is checked
+against."* A catalogue document, how to set up NinjaRMM, is about us
+rather than about a client, and it has nowhere to hang.
+
+Three ways out and only one of them is honest:
+
+- Make `client_id` nullable, which breaks the thing the comment says
+  is the point of the column
+- A separate knowledge table, which is the same screens written twice
+- **The self client**, which is exactly what it is for
+
+So documents wait for step three rather than bending the access
+model. That reordering is the finding, not a delay.
+
+## Four processes, and what `requires` is actually for
+
+```
+connect-halopsa     unconditional
+connect-huntress    unconditional
+connect-easydmarc   unconditional
+huntress-coverage-review   requires: huntress
+```
+
+The first version of this had the setup guides waiting on their own
+connectors, which is a guide to connecting Huntress that arrives once
+Huntress is connected. Useless.
+
+**So: a setup guide is unconditional, because you need it before you
+have the thing. `requires` is for what only makes sense once you have
+it**, such as a monthly review of coverage. A tenant who does not use
+Huntress should never see a Huntress review process, and a tenant
+about to connect it should already have the guide.
+
+There is a test holding that line: no `connect-` process may carry a
+`requires`.
+
+## It happens when you connect
+
+Saving a connector now brings in whatever waits on it. Deliberately
+not fatal: a catalogue item that will not apply is not a reason to
+refuse somebody their credentials, and the next run picks it up.
+
+## Proven
+
+A fresh tenant: 62 items applied, **1 waiting on a connector**, three
+setup guides published with six steps each. Calling the source path
+for Huntress then applied the review process, and applied nothing the
+second time. Test tenant removed, Lindentech untouched at zero process
+templates.
+
 ## Still to do, in order
 
-2. Documents and processes as catalogue kinds, which is where the
-   NinjaRMM setup knowledge lives.
 3. A self client, flagged and excluded everywhere, with the test that
-   proves it.
-4. The signup path.
+   proves it. Documents are blocked on this.
+4. Documents as a catalogue kind, once there is somewhere to put them.
+5. The signup path.

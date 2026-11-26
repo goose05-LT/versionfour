@@ -161,6 +161,29 @@ describe('the catalogue in the repository', () => {
     assert.equal(domains.length, 14);
     assert.equal(standards.length, 31);
   });
+
+  it('has the setup knowledge for every connector somebody can configure', () => {
+    // Glyn's ask: add NinjaRMM and the knowledge for setting it up is
+    // already here. A connector with no setup process is one somebody
+    // has to work out from the screen.
+    const processes = JSON.parse(fs.readFileSync(path.join(dir, 'processes.json'), 'utf8'));
+    const keys = new Set(processes.map((p) => p.key));
+    for (const provider of ['halopsa', 'huntress', 'easydmarc']) {
+      assert.ok(keys.has('connect-' + provider), 'no setup process for ' + provider);
+    }
+  });
+
+  it('does not make a setup guide wait for the thing it sets up', () => {
+    // A guide to connecting Huntress that only arrives once Huntress
+    // is connected is a guide nobody can use. requires is for what
+    // only makes sense once you have the system, such as a review
+    // process, not for how to get it.
+    const processes = JSON.parse(fs.readFileSync(path.join(dir, 'processes.json'), 'utf8'));
+    for (const item of processes) {
+      if (!item.key.startsWith('connect-')) continue;
+      assert.equal(item.requires, undefined, item.key + ' waits for a connector it explains how to connect');
+    }
+  });
 });
 
 test('every kind has a file and every file has a kind', () => {

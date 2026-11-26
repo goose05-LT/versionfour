@@ -16,6 +16,7 @@ export const KINDS = Object.freeze([
   'planGroup',
   'system',
   'standard',
+  'process',
 ]);
 
 // Which file each kind comes from. Named here so a kind that has no
@@ -25,6 +26,7 @@ export const FILES = Object.freeze({
   planGroup: 'planGroups.json',
   system: 'systems.json',
   standard: 'standards.json',
+  process: 'processes.json',
 });
 
 function key(kind, catalogueKey) {
@@ -123,6 +125,11 @@ export function validateCatalogue(catalogue = {}) {
       }
       // A standard naming a domain that is not in the catalogue would
       // fail at the insert, by which point half a tenant is furnished.
+      // A process with no steps is a heading, not a process, and it
+      // would be provisioned looking complete.
+      if (kind === 'process' && !Array.isArray(item.body?.steps)) {
+        problems.push('process ' + item.key + ' has no list of steps');
+      }
       if (kind === 'standard' && item.body?.domainKey && !domains.has(item.body.domainKey)) {
         problems.push(`standard ${item.key} wants the technology domain ${item.body.domainKey}, which the catalogue does not have`);
       }
