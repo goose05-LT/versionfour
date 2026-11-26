@@ -6,9 +6,30 @@
 // that is one too high: it needs a test rather than a convention.
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { after, before, describe, it } from 'node:test';
 
 const live = Boolean(process.env.DATABASE_URL);
+
+// Two things about the routes that no amount of care remembers a year
+// from now, and both fail quietly rather than loudly.
+describe('the self routes', () => {
+  const source = fs.readFileSync(new URL('../src/clients/routes.js', import.meta.url), 'utf8');
+
+  it('matches /self before /:id', () => {
+    // Otherwise "self" is taken for a client id and the page 404s, or
+    // worse, the database is asked for a client whose id is a word.
+    const self = source.indexOf(`router.get('/self'`);
+    const byId = source.indexOf(`router.get('/:id'`);
+    assert.ok(self > -1, 'there is a /self route');
+    assert.ok(byId > -1, 'there is a /:id route');
+    assert.ok(self < byId, '/self is declared first');
+  });
+
+  it('only lets an administrator create it', () => {
+    assert.match(source, /router\.post\('\/self', requireAdmin/);
+  });
+});
 
 describe('the self client', { skip: live ? false : 'no DATABASE_URL' }, () => {
   let db;

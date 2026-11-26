@@ -36,6 +36,8 @@ import securityRoutes from './security/routes.js';
 import * as assetService from './assets/assetService.js';
 import * as scheduler from './sync/scheduler.js';
 import * as tenantStore from './stores/tenantStore.js';
+import * as clientStore from './stores/clientStore.js';
+import { ensureSelf } from './provisioning/provisionService.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 
@@ -219,6 +221,18 @@ export async function boot({ log = console } = {}) {
   // edited is left exactly as they left it.
   const seeded = await assetService.ensureTypes(currentTenant.id);
   if (seeded.seeded > 0) log.info(`[boot] seeded ${seeded.seeded} asset types`);
+
+  // Somewhere to document ourselves, created once and named after the
+  // tenant. Here rather than only behind a button, because the signup
+  // path will do exactly this, and a tenant that predates the idea
+  // should end up with what a new one gets rather than with a button
+  // somebody has to find. Renameable afterwards: the flag is what says
+  // which row is us, not the name.
+  const existingSelf = await clientStore.findSelf(currentTenant.id);
+  if (!existingSelf) {
+    const self = await ensureSelf(currentTenant.id);
+    log.info(`[boot] created our own company: ${self.name}`);
+  }
 
   scheduler.start(currentTenant.id, { log });
 

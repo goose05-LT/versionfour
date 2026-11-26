@@ -278,9 +278,11 @@ at the real data, which is the lesson of the whole week.
 
 ## What is deliberately not done
 
-**Nothing provisions on boot.** The code is deployed and no
-production tenant has been provisioned, because that writes to the
-production database and that is Glyn's call rather than a deploy's.
+**The catalogue does not provision on boot.** The code is deployed
+and no production tenant has been furnished from the catalogue,
+because that writes to the production database and that is Glyn's
+call rather than a deploy's. (The self row is the one exception, and
+only because he asked for it: see below.)
 
 **`requires` is built and unused.** The column and the logic for
 "this knowledge arrives when NinjaRMM is connected" are there and
@@ -395,13 +397,38 @@ constraints actually refuse.
 
 Eight tests. 872 pass without a database, 902 with.
 
-## Lindentech has not got one
+## Lindentech has one, 26/11/2026
 
-Provisioning creates it, and nothing has provisioned Lindentech,
-because that writes to the production database and is Glyn's call
-rather than a deploy's. The column, the constraints and the
-exclusions are live and `is_self` is false on all 65 rows, so nothing
-has changed for anybody.
+Glyn: "Create it."
+
+Which turned out to need building first, because the row had nowhere
+to come from and nowhere to be seen:
+
+- **`GET` and `POST /api/clients/self`**, declared above `/:id` so the
+  word is not taken for an id. There is a test for that ordering,
+  because it fails quietly.
+- **An "Our company" button in the header**, which is the only way in:
+  the row is in no list by design, so nothing else would ever reach
+  it. It opens the ordinary client page, which draws it with no
+  special casing at all. That is what the row being a `clients` row
+  buys.
+- **An honest empty state** for a tenant that has not got one, since
+  absent is not empty, with a Create button for administrators and a
+  sentence for everybody else.
+- **A chip saying "Our company"** on the page, and "Back to overview"
+  rather than "Back to clients", because a page that looks like a
+  client we somehow have is the confusion worth spending two lines on.
+
+And then **`ensureSelf` on boot**, next to the asset types, which is
+the same slot and the same reasoning. The alternative was a button
+Glyn has to find once and never again, and the signup path is going
+to call this anyway: a tenant that predates the idea should end up
+with what a new one gets. So the deploy is what created it, and it is
+named after the tenant and renameable.
+
+Driven locally before it went: the empty state, the Create button, the
+toast, the chip, and the client list still reading 65 with nothing
+named Lindentech in a search.
 
 ## Still to do, in order
 

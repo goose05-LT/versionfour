@@ -37,6 +37,9 @@ export const Actions = {
   CLIENT_ARCHIVED: 'client.archived',
   CLIENT_UNARCHIVED: 'client.unarchived',
   CLIENT_DELETED: 'client.deleted',
+  // Our own company row. Created once, so it is worth a line of its
+  // own: "who are we" is not a question that should change quietly.
+  SELF_CREATED: 'client.self.created',
   CONNECTOR_SAVED: 'connector.saved',
   CONNECTOR_TESTED: 'connector.tested',
   CONNECTOR_READ: 'connector.read',

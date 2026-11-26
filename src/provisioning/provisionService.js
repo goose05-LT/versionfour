@@ -216,7 +216,7 @@ async function contextFor(tenantId) {
 //
 // Named after the tenant, and renameable afterwards: it is the flag
 // that says which row is us, not the name.
-async function ensureSelf(tenantId) {
+export async function ensureSelf(tenantId) {
   const existing = await clientStore.findSelf(tenantId);
   if (existing) return existing;
   const tenant = await tenantStore.findById(tenantId);

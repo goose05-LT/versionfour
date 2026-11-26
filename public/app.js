@@ -190,7 +190,7 @@ $('signout').addEventListener('click', async () => {
 // 'client' and 'search' have no nav button. They are reached by opening a
 // client or by searching, which is why they are in this list and not in the
 // header.
-const VIEWS = ['overview', 'clients', 'client', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'client', 'self', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
 
 // --- where you are, in the address bar --------------------------------------
 //
@@ -296,6 +296,7 @@ function showView(name, { load = true } = {}) {
   if (name === 'audit') loadAudit({ reset: true });
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
+  if (name === 'self') loadSelf();
   if (name === 'assets') loadAssets();
   if (name === 'processes') loadProcesses();
   if (name === 'standards') loadStandards();
@@ -307,6 +308,51 @@ function showView(name, { load = true } = {}) {
 for (const button of document.querySelectorAll('nav button')) {
   button.addEventListener('click', () => showView(button.dataset.view));
 }
+
+// --- our own company --------------------------------------------------------
+//
+// It is a clients row flagged as self, so the client page draws it with
+// no special casing at all. What this screen does is find it, since it
+// is in no list by design, and say so honestly when there is not one.
+
+async function loadSelf() {
+  const missing = $('self-missing');
+  missing.hidden = true;
+
+  let payload;
+  try {
+    payload = await api('/api/clients/self');
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  if (payload.client) {
+    await openClient(payload.client.id);
+    return;
+  }
+
+  // Absent is not empty. Nobody has created it, which is a different
+  // fact from us having nothing documented, and the screen says which.
+  $('self-missing-detail').textContent = state.user?.role === 'admin'
+    ? 'Nobody has created our own company yet. It is named after this tenant and can be renamed afterwards.'
+    : 'Nobody has created our own company yet. An administrator can set it up.';
+  missing.hidden = false;
+}
+
+$('self-create').addEventListener('click', async () => {
+  const button = $('self-create');
+  button.disabled = true;
+  try {
+    const { client, created } = await api('/api/clients/self', { method: 'POST', body: {} });
+    toast(created ? `${client.name} created` : `${client.name} was already there`, 'good');
+    await openClient(client.id);
+  } catch (err) {
+    toast(err.message, 'bad');
+  } finally {
+    button.disabled = false;
+  }
+});
 
 // --- light and dark ---------------------------------------------------------
 //
@@ -9288,8 +9334,14 @@ function drawClientHead() {
   fact('Team', client.teamName, 'nobody');
   fact('Account manager', client.accountManagerName, 'nobody');
 
+  // Our own company is not in the client list, so "back to clients" is a
+  // link to a screen it is not on, and the page otherwise looks like a
+  // client we somehow have. The chip and the link both say what it is.
+  $('cp-back').textContent = client.isSelf ? 'Back to overview' : 'Back to clients';
+
   const chips = $('cp-chips');
   chips.replaceChildren(statusChip(client.status));
+  if (client.isSelf) chips.prepend(text('span', 'Our company', 'chip'));
   // One button per system this client is actually joined to. Not per
   // system that exists, and not per system with credentials: a way out
   // that goes nowhere is worse than no way out. The Integrations section
@@ -9452,7 +9504,9 @@ function refreshClientSection() {
   return showClientSection(state.client.section);
 }
 
-$('cp-back').addEventListener('click', () => showView('clients'));
+$('cp-back').addEventListener('click', () => {
+  showView(state.client.data?.client?.isSelf ? 'overview' : 'clients');
+});
 
 // --- overview ---------------------------------------------------------------
 
@@ -10688,7 +10742,7 @@ function linkAssetDialog(asset, relations) {
       return;
     }
     for (const candidate of found) {
-      const pick = text('button', `${candidate.name} — ${candidate.typeName ?? 'unmapped'}`, 'row-open');
+      const pick = text('button', `${candidate.name}, ${candidate.typeName ?? 'unmapped'}`, 'row-open');
       pick.type = 'button';
       pick.addEventListener('click', () => {
         chosen = candidate;

@@ -75,6 +75,7 @@
       <button class="link" type="button" data-view="standards">Standards</button>
       <button class="link" type="button" data-view="plans">Plans</button>
       <button class="link" type="button" data-view="onboarding">Onboarding</button>
+      <button class="link" type="button" data-view="self">Our company</button>
       <button class="link" type="button" data-view="admin" data-admin hidden>Admin</button>
     </nav>
     <div class="spacer"></div>
@@ -107,6 +108,21 @@
         <table>
           <tbody id="account-rows"></tbody>
         </table>
+      </div>
+    </section>
+
+    <!-- Our own company.
+         Not a client, and deliberately not in the client list, so this
+         nav button is the only way in. -->
+    <section id="view-self" hidden>
+      <div class="page-head"><h1>Our company</h1></div>
+      <p class="lede">
+        Where we document ourselves: the same pages a client gets, about us.
+      </p>
+      <div class="card" id="self-missing" hidden>
+        <h2 id="self-missing-head">Not set up yet</h2>
+        <p id="self-missing-detail"></p>
+        <button type="button" id="self-create" data-admin hidden>Create it</button>
       </div>
     </section>
 

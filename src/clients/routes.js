@@ -14,6 +14,7 @@ import { clientUrl, siteUrl, assetUrl } from '../domain/haloLinks.js';
 import { describeClientIntegrations } from '../domain/clientIntegrations.js';
 import { CATALOGUE } from '../connectors/index.js';
 import * as importService from './clientImportService.js';
+import { ensureSelf } from '../provisioning/provisionService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 import { formatAddress } from '../domain/siteImport.js';
@@ -99,6 +100,56 @@ router.patch('/:id/ownership', async (req, res, next) => {
       },
     });
     return res.json({ client });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- our own company --------------------------------------------------------
+//
+// It is a clients row, so every client-page feature works on it, and
+// it is excluded from every list, count, picker and import (migration
+// 040). That leaves it unreachable by browsing, which is the point:
+// it is reached by asking for it, here.
+//
+// Above /:id deliberately. These two must be matched before a single
+// segment is taken for an id.
+
+router.get('/self', async (req, res, next) => {
+  try {
+    const client = await clientStore.findSelf(req.user.tenantId);
+    await req.audit({
+      action: Actions.CLIENT_READ,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client?.id ?? null,
+      detail: { self: true, exists: Boolean(client) },
+    });
+    // Absent is not empty. A tenant with no self row yet gets null and
+    // a screen that says so, not a blank company.
+    return res.json({ client });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/self', requireAdmin, async (req, res, next) => {
+  try {
+    const existing = await clientStore.findSelf(req.user.tenantId);
+    if (existing) return res.json({ client: existing, created: false });
+
+    // Named after the tenant, by the same function provisioning uses,
+    // so a tenant created by hand and a tenant created by signup end
+    // up with the same thing.
+    const client = await ensureSelf(req.user.tenantId);
+    await req.audit({
+      action: Actions.SELF_CREATED,
+      outcome: 'ok',
+      objectType: 'client',
+      objectId: client.id,
+      detail: { name: client.name },
+    });
+    return res.status(201).json({ client, created: true });
   } catch (err) {
     return handle(err, res, next);
   }
