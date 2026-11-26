@@ -13,23 +13,148 @@
 
 import { describeSource, freshness } from './provenance.js';
 
-// Suggestions, not a constraint. The database column is free text on
-// purpose: the right list of document kinds is a business decision that will
-// change, and a CHECK constraint would mean a migration every time somebody
-// invents a kind on a Tuesday. The screen offers what this tenant already
-// uses, with these underneath it for a tenant that has none yet.
-export const SUGGESTED_KINDS = [
-  'note',
-  'runbook',
-  'how-to',
-  'configuration',
-  'access',
-  'licensing',
-  'backup',
-  'contact',
-  'supplier',
-  'exception',
-];
+// What shape of document this is. Three, and three on purpose.
+//
+// The ten kinds this started with were note, runbook, how-to,
+// configuration, access, licensing, backup, contact, supplier and
+// exception, which is two lists wearing one name. Half of them say what
+// shape the document is and half say what it is about, so nothing filed
+// properly: "backup" was a kind, a technology domain and a tag at the
+// same time, and a person choosing between "runbook" and "how-to" was
+// being asked a question with no answer.
+//
+// Shape is the kind. Subject is the technology domain and the tags.
+//
+// Glyn, 26/11/2026: "I like the idea of enforcing a naming convention.
+// So if it is a how to the How to blah. If it is something else I dont
+// actually know whould we append that naming convention."
+//
+// Two prefixes, enforced. The third is named for the thing rather than
+// the task, because "Reference: Backup design" reads like a filing code
+// and people fight filing codes.
+export const KINDS = Object.freeze([
+  Object.freeze({
+    key: 'how-to',
+    name: 'How to',
+    prefix: 'How to ',
+    hint: 'A task somebody performs. "How to restore a file from the backup".',
+    sections: Object.freeze(['Overview', 'Prerequisites', 'Steps', 'Internal notes']),
+  }),
+  Object.freeze({
+    key: 'troubleshooting',
+    name: 'Troubleshooting',
+    prefix: 'Troubleshooting ',
+    hint: 'What to do when something is broken. "Troubleshooting Outlook disconnections".',
+    sections: Object.freeze(['Overview', 'Symptoms', 'Checks', 'Fixes', 'Internal notes']),
+  }),
+  Object.freeze({
+    key: 'reference',
+    name: 'Reference',
+    prefix: null,
+    hint: 'What a thing is and how it is set up. Name the thing, not the task: "Backup design".',
+    sections: Object.freeze(['Overview', 'Details', 'Internal notes']),
+  }),
+]);
+
+export const KIND_KEYS = Object.freeze(KINDS.map((k) => k.key));
+
+export function kindFor(key) {
+  return KINDS.find((k) => k.key === key) ?? null;
+}
+
+
+// A new document starts with headings rather than a blank page, because
+// a blank page is where documentation goes to not get written.
+//
+// There is no "Why" here. Glyn, 26/11/2026: "The why in documentation
+// doesnt make sense, only in standards and process." He is right: a
+// standard exists because of a reason and a process is a decision about
+// how the business runs, but a runbook is a sequence, and a Why heading
+// on one is a box people put the overview in twice.
+export function startingBody(kind) {
+  const entry = kindFor(kind) ?? KINDS[0];
+  return bodyForStorage({
+    sections: entry.sections.map((title) => ({ title, text: null })),
+  });
+}
+
+// Whether a title obeys its kind, and what to do about it if not.
+//
+// Returns the corrected title rather than only a verdict, so the screen
+// can type the prefix for somebody instead of telling them off for not
+// having typed it.
+export function titleForKind(kind, title) {
+  const entry = kindFor(kind);
+  const clean = cleanLine(title);
+  if (!clean) return { ok: false, title: null, error: 'a document needs a title' };
+  if (!entry) return { ok: true, title: clean, error: null };
+
+  const starts = (value, prefix) => value.toLowerCase().startsWith(prefix.toLowerCase());
+
+  if (entry.prefix) {
+    if (starts(clean, entry.prefix)) {
+      // "how to restore a file" becomes "How to restore a file". The
+      // convention is the point; the shift key is not.
+      return { ok: true, title: entry.prefix + clean.slice(entry.prefix.length), error: null };
+    }
+    return {
+      ok: false,
+      title: entry.prefix + clean,
+      error: `a ${entry.name} document is called "${entry.prefix}something"`,
+    };
+  }
+
+  // Reference: it must not be wearing another kind's prefix, because
+  // then it is that kind and somebody has picked the wrong one.
+  const worn = KINDS.find((k) => k.prefix && starts(clean, k.prefix));
+  if (worn) {
+    return {
+      ok: false,
+      title: clean,
+      error: `"${worn.prefix.trim()}" is how a ${worn.name} document starts. A reference document is named for the thing: "Backup design", not "How to back up".`,
+    };
+  }
+  return { ok: true, title: clean, error: null };
+}
+
+// Documents written before the convention existed. Not renamed: a title
+// somebody chose is theirs, and a rename nobody asked for is how a
+// search that used to work stops working. Listed instead.
+export function inConvention(document) {
+  if (!document) return false;
+  const entry = kindFor(document.kind);
+  if (!entry) return false;
+  return titleForKind(document.kind, document.title).ok;
+}
+
+// Free text, lowercased, deduplicated, capped. What the document is
+// about, alongside the technology domain.
+const MAX_TAGS = 12;
+const MAX_TAG = 32;
+
+export function normaliseTags(tags) {
+  const given = Array.isArray(tags)
+    ? tags
+    : String(tags ?? '').split(',');
+  const out = [];
+  for (const raw of given) {
+    if (typeof raw !== 'string') continue;
+    const tag = raw.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, MAX_TAG);
+    if (!tag) continue;
+    if (out.includes(tag)) continue;
+    out.push(tag);
+    if (out.length >= MAX_TAGS) break;
+  }
+  return out;
+}
+
+// Where a document applies. 'client' is about this client. 'universal'
+// is how we do a thing everywhere.
+export const SCOPES = Object.freeze(['client', 'universal']);
+
+export function normaliseScope(scope) {
+  return SCOPES.includes(scope) ? scope : 'client';
+}
 
 export const STATUSES = ['draft', 'current', 'superseded'];
 

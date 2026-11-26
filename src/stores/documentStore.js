@@ -9,13 +9,14 @@ import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
+  tags, scope,
   source, source_system_id, external_ref, last_fetched_at, status, review_due,
   created_by, updated_by, version, created_at, updated_at, deleted_at
 `;
 
 const VERSION_COLUMNS = `
   id, tenant_id, document_id, version, title, kind, summary, body,
-  domain_id, site_id, status, changed_by, change_note, created_at
+  tags, scope, domain_id, site_id, status, changed_by, change_note, created_at
 `;
 
 function prefixed(columns, alias) {
@@ -28,7 +29,11 @@ const JOINED = `
   d.domain_id, td.name AS domain_name, td.position AS domain_position,
   s.name AS site_name,
   sys.name AS system_name,
-  u.name AS updated_by_name
+  u.name AS updated_by_name,
+  -- Who wrote it, not only who touched it last. Glyn asked for the
+  -- author, and a document whose only name is the last person to fix a
+  -- typo credits the wrong person.
+  a.name AS created_by_name
 `;
 
 const JOINS = `
@@ -36,10 +41,17 @@ const JOINS = `
   LEFT JOIN sites s ON s.id = d.site_id AND s.deleted_at IS NULL
   LEFT JOIN systems sys ON sys.id = d.source_system_id AND sys.deleted_at IS NULL
   LEFT JOIN users u ON u.id = d.updated_by
+  LEFT JOIN users a ON a.id = d.created_by
 `;
 
 export async function listForClient(tenantId, clientId, filters = {}) {
-  const where = ['d.tenant_id = $1', 'd.client_id = $2', 'd.deleted_at IS NULL'];
+  // Written about this client. A universal document is owned by our own
+  // company's row so that access has something to check, and listing it
+  // here would be a claim that somebody wrote it for this client.
+  const where = [
+    'd.tenant_id = $1', 'd.client_id = $2', 'd.deleted_at IS NULL',
+    "d.scope = 'client'",
+  ];
   const params = [tenantId, clientId];
 
   if (filters.domainId) {
@@ -75,6 +87,59 @@ export async function listForClient(tenantId, clientId, filters = {}) {
   return rows.map(camelKeys);
 }
 
+// How we do a thing everywhere, rather than how it is done at one
+// client. Not scoped to a client on purpose: that is the whole point of
+// them, and the row they hang off is an implementation detail of the
+// access rule rather than something anybody should filter on.
+export async function listUniversal(tenantId, filters = {}) {
+  const where = ['d.tenant_id = $1', 'd.deleted_at IS NULL', "d.scope = 'universal'"];
+  const params = [tenantId];
+
+  if (filters.domainId) {
+    params.push(filters.domainId);
+    where.push(`d.domain_id = $${params.length}`);
+  }
+  if (filters.kind) {
+    params.push(filters.kind);
+    where.push(`d.kind = $${params.length}`);
+  }
+  if (filters.tag) {
+    params.push(filters.tag);
+    where.push(`$${params.length} = ANY(d.tags)`);
+  }
+  if (filters.status) {
+    params.push(filters.status);
+    where.push(`d.status = $${params.length}`);
+  } else if (!filters.includeSuperseded) {
+    where.push("d.status <> 'superseded'");
+  }
+
+  const { rows } = await query(
+    `SELECT ${prefixed(COLUMNS, 'd')}, ${JOINED}
+       FROM documents d
+       ${JOINS}
+      WHERE ${where.join(' AND ')}
+      ORDER BY td.position NULLS LAST, lower(d.title)`,
+    params,
+  );
+  return rows.map(camelKeys);
+}
+
+// Every tag in use and how many documents carry it, so the screen can
+// offer what exists rather than inviting a forty-first spelling of
+// "backup".
+export async function tagsInUse(tenantId) {
+  const { rows } = await query(
+    `SELECT tag, count(*)::integer AS n
+       FROM documents, unnest(tags) AS tag
+      WHERE tenant_id = $1 AND deleted_at IS NULL AND status <> 'superseded'
+      GROUP BY tag
+      ORDER BY n DESC, tag`,
+    [tenantId],
+  );
+  return rows.map((row) => ({ tag: row.tag, count: row.n }));
+}
+
 // What this tenant actually calls things, so the screen offers the kinds in
 // use rather than a list somebody made up.
 export async function kindsInUse(tenantId) {
@@ -94,6 +159,11 @@ export async function countsByClient(tenantId) {
     `SELECT client_id, count(*)::integer AS n
        FROM documents
       WHERE tenant_id = $1 AND deleted_at IS NULL AND status <> 'superseded'
+        -- Universal documents are counted in nobody's total. A client
+        -- with 38 universal guides and nothing written about them has
+        -- nothing written about them, and this number is read as the
+        -- answer to exactly that question.
+        AND scope = 'client'
       GROUP BY client_id`,
     [tenantId],
   );
@@ -116,16 +186,19 @@ export async function create(tenantId, data, userId) {
   const { rows } = await query(
     `INSERT INTO documents
        (tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
+        tags, scope,
         source, source_system_id, external_ref, last_fetched_at, status,
         review_due, created_by, updated_by)
-     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'note'), $7, COALESCE($8, '{}'::jsonb),
-             COALESCE($9, 'hand'), $10, $11, $12, COALESCE($13, 'draft'),
-             $14, $15, $15)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'how-to'), $7, COALESCE($8, '{}'::jsonb),
+             COALESCE($9::text[], '{}'::text[]), COALESCE($10::text, 'client'),
+             COALESCE($11, 'hand'), $12, $13, $14, COALESCE($15, 'draft'),
+             $16, $17, $17)
      RETURNING ${COLUMNS}`,
     [
       tenantId, data.clientId, data.domainId ?? null, data.siteId ?? null,
       data.title, data.kind ?? null, data.summary ?? null,
       data.body ? JSON.stringify(data.body) : null,
+      data.tags ?? null, data.scope ?? null,
       data.source ?? null, data.sourceSystemId ?? null, data.externalRef ?? null,
       data.lastFetchedAt ?? null, data.status ?? null, data.reviewDue ?? null,
       userId ?? null,
@@ -154,11 +227,12 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
     await client.query(
       `INSERT INTO document_versions
          (tenant_id, document_id, version, title, kind, summary, body,
-          domain_id, site_id, status, changed_by, change_note)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+          tags, scope, domain_id, site_id, status, changed_by, change_note)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [
         tenantId, id, current.version, current.title, current.kind,
-        current.summary, current.body, current.domain_id, current.site_id,
+        current.summary, current.body, current.tags, current.scope,
+        current.domain_id, current.site_id,
         current.status, userId ?? null, changeNote,
       ],
     );
@@ -173,6 +247,7 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
               site_id = CASE WHEN $11::boolean THEN $12 ELSE site_id END,
               status = COALESCE($13, status),
               review_due = CASE WHEN $14::boolean THEN $15 ELSE review_due END,
+              tags = COALESCE($17::text[], tags),
               updated_by = $16,
               version = version + 1,
               updated_at = now()
@@ -190,6 +265,9 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
         data.status ?? null,
         data.reviewDue !== undefined, data.reviewDue ?? null,
         userId ?? null,
+        // Tags come as a whole list or not at all: there is no editing
+        // one tag, only saying what the tags now are.
+        data.tags ?? null,
       ],
     );
     if (!rows[0]) throw new ConflictError('that document changed since you opened it');

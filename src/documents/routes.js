@@ -8,9 +8,11 @@ import * as clientStore from '../stores/clientStore.js';
 import * as standardStore from '../stores/standardStore.js';
 import { requireAuth } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
+import { ensureSelf } from '../provisioning/provisionService.js';
 import {
-  SUGGESTED_KINDS, STATUSES, summarise, describedness, coverage, fileByDomain,
+  KINDS, STATUSES, summarise, describedness, coverage, fileByDomain,
   bodyForStorage, addSection, removeSection, setSection, describeChange,
+  titleForKind, normaliseTags, startingBody, inConvention,
 } from '../domain/documents.js';
 
 const router = express.Router();
@@ -46,8 +48,95 @@ async function loadDocument(req, res) {
 
 router.get('/kinds', async (req, res, next) => {
   try {
-    const inUse = await documentStore.kindsInUse(req.user.tenantId);
-    return res.json({ inUse, suggested: SUGGESTED_KINDS, statuses: STATUSES });
+    const [inUse, tags] = await Promise.all([
+      documentStore.kindsInUse(req.user.tenantId),
+      documentStore.tagsInUse(req.user.tenantId),
+    ]);
+    // KINDS is what a new document may be. inUse is what this tenant
+    // already has, which includes the kinds that existed before the
+    // convention and are deliberately not renamed.
+    return res.json({ kinds: KINDS, inUse, tags, statuses: STATUSES });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- documents that apply everywhere ----------------------------------------
+//
+// Glyn, 26/11/2026: "How do people find universal how to guides versus
+// specific to that customer? That is the key piece there on how to best
+// seperate."
+//
+// They are their own list here, they appear in a group of their own on
+// every client's documentation, and they are counted in nobody's
+// coverage. The clients row they hang off is our own company, so the
+// access rule still has exactly one client to check.
+//
+// Before /:id, or "universal" is read as an id.
+
+router.get('/universal', async (req, res, next) => {
+  try {
+    const [documents, domains] = await Promise.all([
+      documentStore.listUniversal(req.user.tenantId, {
+        domainId: req.query.domainId ?? null,
+        kind: req.query.kind ?? null,
+        tag: req.query.tag ?? null,
+        status: req.query.status ?? null,
+        includeSuperseded: req.query.includeSuperseded === 'true',
+      }),
+      standardStore.listDomains(req.user.tenantId),
+    ]);
+
+    await req.audit({
+      action: Actions.DOCUMENT_READ, outcome: 'ok', objectType: 'documents',
+      detail: { scope: 'universal', returned: documents.length },
+    });
+
+    const shaped = documents.map((d) => ({
+      ...d,
+      state: summarise(d, { systemName: d.systemName }),
+      content: describedness(d.body),
+      inConvention: inConvention(d),
+    }));
+    return res.json({
+      documents: shaped,
+      domains,
+      byDomain: fileByDomain(shaped, domains),
+      coverage: coverage(shaped),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/universal', async (req, res, next) => {
+  try {
+    const kind = req.body?.kind ?? KINDS[0].key;
+    const named = titleForKind(kind, req.body?.title);
+    if (!named.ok) return bad(res, named.error);
+
+    // Owned by our own company, because every document belongs to
+    // exactly one client and that is what access is checked against.
+    // Which row that is does not appear on any screen.
+    const self = await ensureSelf(req.user.tenantId);
+
+    const document = await documentStore.create(req.user.tenantId, {
+      ...req.body,
+      clientId: self.id,
+      scope: 'universal',
+      kind,
+      title: named.title,
+      tags: normaliseTags(req.body?.tags),
+      body: req.body?.body ? bodyForStorage(req.body.body) : startingBody(kind),
+      source: 'hand',
+    }, req.user.id);
+
+    await req.audit({
+      action: Actions.DOCUMENT_CHANGED, outcome: 'ok',
+      objectType: 'document', objectId: document.id, clientId: self.id,
+      detail: { change: 'created', kind: document.kind, scope: 'universal' },
+    });
+    return res.status(201).json({ document });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -60,12 +149,19 @@ router.get('/clients/:clientId', async (req, res, next) => {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
 
-    const [documents, domains] = await Promise.all([
+    const [documents, universal, domains] = await Promise.all([
       documentStore.listForClient(req.user.tenantId, req.params.clientId, {
         domainId: req.query.domainId ?? null,
         kind: req.query.kind ?? null,
         status: req.query.status ?? null,
         includeSuperseded: req.query.includeSuperseded === 'true',
+      }),
+      // Sent with them rather than fetched separately, because the
+      // screen has to draw the two groups together and a second call
+      // means a moment where one is there and the other is not.
+      documentStore.listUniversal(req.user.tenantId, {
+        domainId: req.query.domainId ?? null,
+        kind: req.query.kind ?? null,
       }),
       standardStore.listDomains(req.user.tenantId),
     ]);
@@ -82,11 +178,21 @@ router.get('/clients/:clientId', async (req, res, next) => {
       detail: { count: documents.length },
     });
 
+    const universalWithState = universal.map((document) => ({
+      ...document,
+      state: summarise(document, { systemName: document.systemName }, now),
+    }));
+
     return res.json({
       client: { id: client.id, name: client.name },
       documents: withState,
       byDomain: fileByDomain(withState, domains),
+      // Counted from this client's own documents only. A client with
+      // 38 universal guides and nothing written about them has nothing
+      // written about them.
       coverage: coverage(documents, now),
+      universal: universalWithState,
+      universalByDomain: fileByDomain(universalWithState, domains),
       domains,
     });
   } catch (err) {
@@ -98,12 +204,23 @@ router.post('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
-    if (!String(req.body?.title ?? '').trim()) return bad(res, 'a document needs a title');
+    const kind = req.body?.kind ?? KINDS[0].key;
+    const named = titleForKind(kind, req.body?.title);
+    if (!named.ok) return bad(res, named.error);
 
     const document = await documentStore.create(req.user.tenantId, {
       ...req.body,
       clientId: client.id,
-      body: req.body.body ? bodyForStorage(req.body.body) : { sections: [] },
+      // Written about this client. Universal ones have their own route,
+      // because which it is must be a decision somebody made rather
+      // than a field they could leave on the wrong value.
+      scope: 'client',
+      kind,
+      title: named.title,
+      tags: normaliseTags(req.body?.tags),
+      // Headings, not a blank page. A blank page is where documentation
+      // goes to not get written.
+      body: req.body.body ? bodyForStorage(req.body.body) : startingBody(kind),
       // Anything created through this screen was written by a person. An
       // import sets its own source, and must never claim to be this one.
       source: 'hand',
@@ -156,6 +273,20 @@ router.patch('/:id', async (req, res, next) => {
 
     const data = { ...req.body };
     if (data.body) data.body = bodyForStorage(data.body);
+    if (data.tags !== undefined) data.tags = normaliseTags(data.tags);
+
+    // The convention holds on a rename and on a change of kind, which
+    // is the moment a "How to" becomes a reference and keeps the wrong
+    // name. Checked against what the document will be, not what it was.
+    if (data.title !== undefined || data.kind !== undefined) {
+      const named = titleForKind(data.kind ?? before.kind, data.title ?? before.title);
+      if (!named.ok) return bad(res, named.error);
+      data.title = named.title;
+    }
+    // Scope is not editable here. A client document that became
+    // universal would silently start appearing on every client, and a
+    // universal one that became a client's would vanish from 64 others.
+    delete data.scope;
 
     const document = await documentStore.update(
       req.user.tenantId, req.params.id, data, version, req.user.id,
@@ -311,6 +442,9 @@ router.post('/:id/versions/:version/restore', async (req, res, next) => {
       {
         title: old.title, kind: old.kind, summary: old.summary,
         body: bodyForStorage(old.body), domainId: old.domainId, siteId: old.siteId,
+        // The tags are part of what it said. Restoring without them
+        // would put the words back and quietly lose the filing.
+        tags: old.tags ?? [],
       },
       version, req.user.id,
       `Put back version ${old.version}`,

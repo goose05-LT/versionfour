@@ -35,7 +35,10 @@ describe('provisioning a tenant', { skip: live ? false : 'no DATABASE_URL' }, ()
     await provisionService.provision(tenantId);
 
     self = await clientStore.findSelf(tenantId);
-    documents = await documentStore.listForClient(tenantId, self.id);
+    // Universal: the catalogue is how we do things everywhere, so
+    // these are read the way Knowledge reads them rather than as any
+    // one client's documentation.
+    documents = await documentStore.listUniversal(tenantId);
   });
 
   after(async () => {
@@ -73,6 +76,7 @@ describe('provisioning a tenant', { skip: live ? false : 'no DATABASE_URL' }, ()
       // wrote these.
       assert.equal(doc.source, 'catalogue');
       assert.equal(doc.clientId, self.id);
+      assert.equal(doc.scope, 'universal');
     }
   });
 
@@ -102,7 +106,7 @@ describe('provisioning a tenant', { skip: live ? false : 'no DATABASE_URL' }, ()
     const { applied } = await provisionService.provisionForSource(tenantId, 'huntress');
     assert.ok(applied > 0, 'something arrived with Huntress');
 
-    const after = await documentStore.listForClient(tenantId, self.id);
+    const after = await documentStore.listUniversal(tenantId);
     assert.ok(after.some((d) => /Huntress/i.test(d.title)), 'the Huntress document is here now');
 
     // And not twice.

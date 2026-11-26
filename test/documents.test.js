@@ -211,3 +211,93 @@ test('coverage counts what is empty, overdue and still a draft', () => {
   ], NOW);
   assert.deepEqual(counts, { total: 3, empty: 1, overdue: 1, drafts: 1 });
 });
+
+// --- the naming convention ---------------------------------------------------
+//
+// Glyn, 26/11/2026: "I like the idea of enforcing a naming convention.
+// So if it is a how to the How to blah."
+
+test('a how-to is called How to something, and the shift key is not the point', async () => {
+  const { titleForKind } = await import('../src/domain/documents.js');
+
+  const typed = titleForKind('how-to', 'how to restore a file from the backup');
+  assert.equal(typed.ok, true);
+  // Somebody typing lower case has followed the convention. Refusing
+  // them over a capital letter is how a convention gets hated.
+  assert.equal(typed.title, 'How to restore a file from the backup');
+
+  const not = titleForKind('how-to', 'Restoring a file');
+  assert.equal(not.ok, false);
+  assert.match(not.error, /called "How to something"/);
+  // It still offers the fixed title, so the screen can type it for them
+  // rather than only telling them off.
+  assert.equal(not.title, 'How to Restoring a file');
+});
+
+test('a reference document is named for the thing, not the task', async () => {
+  const { titleForKind } = await import('../src/domain/documents.js');
+
+  assert.equal(titleForKind('reference', 'Backup design').ok, true);
+
+  const wrong = titleForKind('reference', 'How to back up');
+  assert.equal(wrong.ok, false);
+  assert.match(wrong.error, /named for the thing/);
+  // Not silently renamed. Picking the wrong kind is the actual mistake
+  // and renaming would hide it.
+  assert.equal(wrong.title, 'How to back up');
+});
+
+test('troubleshooting carries its own prefix', async () => {
+  const { titleForKind } = await import('../src/domain/documents.js');
+  assert.equal(titleForKind('troubleshooting', 'Troubleshooting Outlook disconnections').ok, true);
+  assert.equal(titleForKind('troubleshooting', 'Outlook keeps dropping').ok, false);
+});
+
+test('a document with no title is refused whatever its kind', async () => {
+  const { titleForKind } = await import('../src/domain/documents.js');
+  for (const kind of ['how-to', 'reference', 'troubleshooting', null]) {
+    assert.equal(titleForKind(kind, '   ').ok, false);
+  }
+});
+
+test('documents written before the convention are listed, not renamed', async () => {
+  const { inConvention } = await import('../src/domain/documents.js');
+  // A kind that no longer exists cannot obey a convention it predates,
+  // and that is a thing to show somebody rather than to fix behind them.
+  assert.equal(inConvention({ kind: 'note', title: 'Firewall' }), false);
+  assert.equal(inConvention({ kind: 'how-to', title: 'Restoring a file' }), false);
+  assert.equal(inConvention({ kind: 'how-to', title: 'How to restore a file' }), true);
+});
+
+test('a new document starts with headings and no Why', async () => {
+  const { startingBody } = await import('../src/domain/documents.js');
+  const how = startingBody('how-to').sections.map((s) => s.title);
+  assert.deepEqual(how, ['Overview', 'Prerequisites', 'Steps', 'Internal notes']);
+  // Glyn: "The why in documentation doesnt make sense, only in
+  // standards and process."
+  assert.ok(!how.some((t) => /why/i.test(t)));
+  // Every heading starts empty, and an empty heading is a visible
+  // question rather than a silent absence.
+  assert.ok(startingBody('how-to').sections.every((s) => s.text === null));
+  assert.deepEqual(startingBody('reference').sections.map((s) => s.title),
+    ['Overview', 'Details', 'Internal notes']);
+  // An unknown kind still gets a page worth typing into.
+  assert.ok(startingBody('nonsense').sections.length > 0);
+});
+
+test('tags are lowercased, deduplicated and capped', async () => {
+  const { normaliseTags } = await import('../src/domain/documents.js');
+  assert.deepEqual(normaliseTags(['Backup', 'backup', '  VEEAM  ', '']), ['backup', 'veeam']);
+  // Typed as one string, which is how a person types tags.
+  assert.deepEqual(normaliseTags('m365, Intune'), ['m365', 'intune']);
+  assert.deepEqual(normaliseTags(null), []);
+  assert.equal(normaliseTags(Array.from({ length: 40 }, (_, i) => `t${i}`)).length, 12);
+});
+
+test('the kinds say what shape a document is, never what it is about', async () => {
+  const { KINDS } = await import('../src/domain/documents.js');
+  // The ten this started with mixed the two, which is why nothing filed:
+  // "backup" was a kind, a technology domain and a tag at once.
+  assert.deepEqual(KINDS.map((k) => k.key), ['how-to', 'troubleshooting', 'reference']);
+  assert.ok(!KINDS.some((k) => ['backup', 'access', 'licensing'].includes(k.key)));
+});

@@ -190,7 +190,7 @@ $('signout').addEventListener('click', async () => {
 // 'client' and 'search' have no nav button. They are reached by opening a
 // client or by searching, which is why they are in this list and not in the
 // header.
-const VIEWS = ['overview', 'clients', 'client', 'self', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'client', 'self', 'knowledge', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
 
 // --- where you are, in the address bar --------------------------------------
 //
@@ -301,6 +301,7 @@ function showView(name, { load = true } = {}) {
   if (name === 'users') loadUsers();
   if (name === 'clients') loadClients();
   if (name === 'self') loadSelf();
+  if (name === 'knowledge') loadKnowledge();
   if (name === 'assets') loadAssets();
   if (name === 'processes') loadProcesses();
   if (name === 'standards') loadStandards();
@@ -9766,6 +9767,8 @@ function renderSoon(pane, section) {
 
 async function showClientSection(key) {
   state.client.section = key;
+  // Any section but an open document means the rail is wanted again.
+  readingWidth(false);
   // Leaving Sites closes whichever site was open. Coming back to Sites
   // from the rail means the list, which is what the word on the rail
   // says: a site is reopened by its route, not by remembering.
@@ -9950,7 +9953,8 @@ async function renderClientOverview(pane, data) {
 
 function documentChips(document_) {
   const chips = [];
-  chips.push(text('span', document_.kind, 'chip'));
+  // The kind as a person reads it. "how-to" is the key, not the word.
+  chips.push(text('span', kindName(document_.kind), 'chip'));
   if (document_.status !== 'current') {
     chips.push(text('span', document_.status, 'chip warn'));
   }
@@ -9987,7 +9991,9 @@ async function renderClientDocuments(pane) {
     'muted'));
   const actions = document.createElement('div');
   actions.className = 'toolbar';
-  actions.append(cpButton('New document', () => editDocumentDetails(null), 'small primary'));
+  actions.append(cpButton('New document', () => editDocumentDetails(null, {
+    scope: 'client', clientId, after: () => refreshClientSection(),
+  }), 'small'));
   head.append(actions);
 
   if (result.coverage.total) {
@@ -10006,6 +10012,7 @@ async function renderClientDocuments(pane) {
       'Nothing documented here yet',
       'That is what has not been written, not what this client does not have. Start with the thing you would need at 2am.',
     ));
+    drawUniversalGroup(pane, result, result.client);
     return;
   }
 
@@ -10040,10 +10047,263 @@ async function renderClientDocuments(pane) {
     card_.append(list);
     pane.append(card_);
   }
+
+  drawUniversalGroup(pane, result, result.client);
 }
 
-async function openDocument(id) {
-  const pane = $('cp-pane');
+// --- knowledge: the documents that apply everywhere -------------------------
+//
+// One list, filed by technology domain the same way a client's
+// documentation is, so there is one way of finding a document rather
+// than two. The search is over the title, the summary and the tags,
+// because those are the three things somebody half remembers.
+
+state.knowledge = { q: '', domainId: '', kind: '', tag: '', loaded: false };
+
+async function loadKnowledge() {
+  const pane = $('knowledge-pane');
+  pane.replaceChildren(text('p', 'Reading...', 'muted'));
+  await ensureDocKinds();
+
+  let result;
+  try {
+    result = await api('/api/documents/universal');
+  } catch (err) {
+    pane.replaceChildren(cpEmpty('Knowledge could not be read', err.message));
+    return;
+  }
+
+  if (!state.knowledge.loaded) {
+    state.knowledge.loaded = true;
+    const domainSelect = $('knowledge-domain');
+    for (const d of result.domains ?? []) {
+      const option = document.createElement('option');
+      option.value = d.id;
+      option.textContent = d.name;
+      domainSelect.append(option);
+    }
+    const kindSelect = $('knowledge-kind');
+    for (const k of state.docKinds) {
+      const option = document.createElement('option');
+      option.value = k.key;
+      option.textContent = k.name;
+      kindSelect.append(option);
+    }
+  }
+
+  const all = result.documents ?? [];
+  const q = state.knowledge.q.trim().toLowerCase();
+  const rows = all.filter((doc) => {
+    if (state.knowledge.domainId && doc.domainId !== state.knowledge.domainId) return false;
+    if (state.knowledge.kind && doc.kind !== state.knowledge.kind) return false;
+    if (state.knowledge.tag && !(doc.tags ?? []).includes(state.knowledge.tag)) return false;
+    if (!q) return true;
+    return [doc.title, doc.summary, ...(doc.tags ?? [])]
+      .filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
+  });
+
+  $('knowledge-counts').textContent = rows.length === all.length
+    ? `${all.length} document${all.length === 1 ? '' : 's'}`
+    : `${rows.length} of ${all.length}`;
+
+  // Every tag in use, as a way in. A tag nobody can see is a tag
+  // nobody uses twice.
+  const tagBar = $('knowledge-tags');
+  tagBar.replaceChildren();
+  const counted = new Map();
+  for (const doc of all) {
+    for (const tag of doc.tags ?? []) counted.set(tag, (counted.get(tag) ?? 0) + 1);
+  }
+  for (const [tag, n] of [...counted.entries()].sort((a, b) => b[1] - a[1])) {
+    const chip = text('button', `${tag} ${n}`, `tag clickable${state.knowledge.tag === tag ? ' on' : ''}`);
+    chip.type = 'button';
+    chip.addEventListener('click', () => {
+      state.knowledge.tag = state.knowledge.tag === tag ? '' : tag;
+      loadKnowledge();
+    });
+    tagBar.append(chip);
+  }
+
+  pane.replaceChildren();
+
+  if (!all.length) {
+    pane.append(cpEmpty(
+      'Nothing applies everywhere yet',
+      'This is where a how-to that is true at every client lives, so the other sixty-four can find it. Nothing has been written, which is not the same as nothing being worth writing.',
+    ));
+    return;
+  }
+  if (!rows.length) {
+    pane.append(cpEmpty('Nothing matches that', 'There are documents here, just none answering this.'));
+    return;
+  }
+
+  const byDomain = new Map();
+  for (const doc of rows) {
+    const key = doc.domainId ?? 'none';
+    if (!byDomain.has(key)) {
+      byDomain.set(key, { name: doc.domainName ?? 'Not filed under a domain', docs: [] });
+    }
+    byDomain.get(key).docs.push(doc);
+  }
+
+  for (const group of byDomain.values()) {
+    const card = cpCard(null);
+    card.append(text('h2', group.name));
+    const list = document.createElement('div');
+    list.className = 'doc-list';
+    for (const doc of group.docs) {
+      const el = document.createElement('div');
+      el.className = 'doc clickable is-universal';
+      if (!doc.content?.explained) el.classList.add('is-empty');
+      if (doc.status === 'draft') el.classList.add('is-draft');
+      const line = document.createElement('div');
+      line.className = 'doc-head';
+      line.append(text('span', doc.title, 'doc-title'));
+      line.append(text('span', kindName(doc.kind), 'chip'));
+      if (doc.status === 'draft') line.append(text('span', 'draft', 'chip warn'));
+      if (!doc.content?.explained) line.append(text('span', 'nothing written', 'chip warn'));
+      for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
+      el.append(line);
+      if (doc.summary) el.append(text('div', doc.summary, 'muted'));
+      el.append(text('div', [
+        `written by ${doc.createdByName ?? 'somebody who has left'}`,
+        doc.reviewDue ? `read again by ${String(doc.reviewDue).slice(0, 10)}` : null,
+        when(doc.updatedAt),
+      ].filter(Boolean).join(' · '), 'doc-meta'));
+      el.addEventListener('click', () => openDocument(doc.id, {
+        paneId: 'knowledge-pane', back: () => loadKnowledge(),
+      }));
+      list.append(el);
+    }
+    card.append(list);
+    pane.append(card);
+  }
+}
+
+$('knowledge-search').addEventListener('input', (event) => {
+  state.knowledge.q = event.target.value;
+  loadKnowledge();
+});
+$('knowledge-domain').addEventListener('change', (event) => {
+  state.knowledge.domainId = event.target.value;
+  loadKnowledge();
+});
+$('knowledge-kind').addEventListener('change', (event) => {
+  state.knowledge.kind = event.target.value;
+  loadKnowledge();
+});
+$('knowledge-new').addEventListener('click', () => editDocumentDetails(null, {
+  scope: 'universal', after: () => loadKnowledge(),
+}));
+
+// How we do a thing everywhere, on a client's page.
+//
+// Glyn, 26/11/2026: "How do people find universal how to guides versus
+// specific to that customer? That is the key piece."
+//
+// Here, in a group of their own, so a technician at 2am does not have
+// to know which area the guide lives in. Never mixed into the client's
+// list and never counted in the client's coverage, because both would
+// be a claim that somebody wrote them for this client.
+function drawUniversalGroup(pane, result, client) {
+  const universal = result.universal ?? [];
+  const card = cpCard(null);
+  const head = document.createElement('div');
+  head.className = 'section-head';
+  head.append(text('h2', 'Applies everywhere'));
+  head.append(text('span', `${universal.length}`, 'chip'));
+  card.append(head);
+  card.append(text('p',
+    `How we do these things at every client. Not written for ${client?.name ?? 'this client'}, and not counted as their documentation.`,
+    'muted'));
+
+  if (!universal.length) {
+    card.append(text('p',
+      'Nothing has been written that applies everywhere yet. Knowledge, in the header, is where those live.',
+      'muted'));
+    pane.append(card);
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'doc-list';
+  for (const doc of universal) {
+    const el = document.createElement('div');
+    el.className = 'doc clickable is-universal';
+    const line = document.createElement('div');
+    line.className = 'doc-head';
+    line.append(text('span', doc.title, 'doc-title'));
+    for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
+    el.append(line);
+    if (doc.summary) el.append(text('div', doc.summary, 'muted'));
+    el.append(text('div', [doc.domainName, `written by ${doc.createdByName ?? 'somebody who has left'}`]
+      .filter(Boolean).join(' · '), 'doc-meta'));
+    el.addEventListener('click', () => openDocument(doc.id));
+    list.append(el);
+  }
+  card.append(list);
+  pane.append(card);
+}
+
+// What the three kinds are called, and what they demand of a title.
+// Fetched once with the kinds list and kept, because a document page
+// should not wait on a second call to say what kind it is.
+state.docKinds = [];
+
+function kindEntry(key) {
+  return (state.docKinds ?? []).find((k) => k.key === key) ?? null;
+}
+
+function kindName(key) {
+  return kindEntry(key)?.name ?? `${key}, from before the convention`;
+}
+
+function kindPrefix(key) {
+  return kindEntry(key)?.prefix ?? null;
+}
+
+function inConventionHere(doc) {
+  const entry = kindEntry(doc?.kind);
+  if (!entry) return true;
+  if (!entry.prefix) return true;
+  return String(doc.title ?? '').toLowerCase().startsWith(entry.prefix.toLowerCase());
+}
+
+async function ensureDocKinds() {
+  if (state.docKinds?.length) return;
+  try {
+    const payload = await api('/api/documents/kinds');
+    state.docKinds = payload.kinds ?? [];
+  } catch {
+    // A page that cannot say what kind a document is is still a page
+    // worth reading.
+    state.docKinds = [];
+  }
+}
+
+// A document takes the width of the screen while it is open, because a
+// knowledge document read down a 700px column is the narrow frame the
+// brief was written about. The rail comes back on the way out.
+function readingWidth(on) {
+  for (const layout of document.querySelectorAll('#view-client .client-layout')) {
+    layout.classList.toggle('reading', Boolean(on));
+  }
+}
+
+// Reading and writing one document.
+//
+// It draws into whichever pane it was given, because a universal
+// document is read from Knowledge and a client's from the client page,
+// and two copies of this screen would be two screens that drift.
+//
+// Glyn, 26/11/2026: "Documents should not be a skinny box pop up with
+// single line." So the page takes the width: the client rail is put
+// away while a document is open, and sections are edited in place
+// rather than in a dialog.
+async function openDocument(id, options = {}) {
+  const { paneId = 'cp-pane', back = () => refreshClientSection() } = options;
+  const pane = $(paneId);
   let result;
   try {
     result = await api(`/api/documents/${id}`);
@@ -10052,14 +10312,17 @@ async function openDocument(id) {
     return;
   }
 
+  await ensureDocKinds();
   const doc = result.document;
+  const reopen = () => openDocument(id, options);
   pane.replaceChildren();
+  readingWidth(true);
 
   const head = cpCard(null);
-  const back = document.createElement('div');
-  back.className = 'toolbar';
-  back.append(cpButton('Back to documents', () => refreshClientSection()));
-  head.append(back);
+  const backBar = document.createElement('div');
+  backBar.className = 'toolbar';
+  backBar.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
+  head.append(backBar);
 
   const title = document.createElement('div');
   title.className = 'page-head';
@@ -10083,13 +10346,44 @@ async function openDocument(id) {
       result.state.review.state === 'overdue' ? 'notice bad' : 'muted'));
   }
 
+  // The facts Glyn asked to see on a document: who wrote it, which
+  // version this is, when it has to be read again, and what it is
+  // about. On the document rather than in a report nobody opens.
+  head.append(cpFacts([
+    ['Kind', kindName(doc.kind)],
+    ['Technology domain', doc.domainName ?? 'not filed yet',
+      doc.domainName ? '' : 'muted'],
+    ['Written by', doc.createdByName ?? 'somebody who no longer has an account'],
+    ['Last edited by', doc.updatedByName ?? 'nobody since', 'muted'],
+    ['Version', `v${doc.version}`, 'mono'],
+    ['Read it again by', doc.reviewDue ? String(doc.reviewDue).slice(0, 10) : 'no date set',
+      doc.reviewDue ? '' : 'muted'],
+  ]));
+
+  const tags = document.createElement('div');
+  tags.className = 'tag-row';
+  if (doc.tags?.length) {
+    for (const tag of doc.tags) tags.append(text('span', tag, 'tag'));
+  } else {
+    tags.append(text('span', 'No tags. The domain says roughly what this is about; tags say what it concerns.', 'muted'));
+  }
+  head.append(tags);
+
+  if (!inConventionHere(doc)) {
+    head.append(text('p',
+      `This one was named before the convention. A ${kindName(doc.kind)} document is called "${kindPrefix(doc.kind) ?? 'the thing it is about'}". Nothing has been renamed: that is yours to do, or to leave.`,
+      'muted'));
+  }
+
   const actions = document.createElement('div');
   actions.className = 'toolbar';
-  actions.append(cpButton('Edit details', () => editDocumentDetails(doc)));
-  actions.append(cpButton('Add a section', () => addDocumentSection(doc)));
+  actions.append(cpButton('Edit details', () => editDocumentDetails(doc, {
+    scope: doc.scope, clientId: doc.clientId, after: reopen,
+  })));
+  actions.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
   actions.append(cpButton(
     result.versionCount ? `History (${result.versionCount})` : 'History',
-    () => openDocumentHistory(doc),
+    () => openDocumentHistory(doc, reopen),
   ));
   actions.append(cpButton('Delete', () => deleteDocument(doc)));
   head.append(actions);
@@ -10106,11 +10400,18 @@ async function openDocument(id) {
   for (const section of sections) {
     const block = document.createElement('div');
     block.className = 'doc-section';
+    // Internal notes are the one section that must never reach a client
+    // report, and the screen says so where somebody is typing rather
+    // than in a setting nobody opens.
+    if (/internal/i.test(section.title)) block.classList.add('is-internal');
     const line = document.createElement('div');
     line.className = 'doc-head';
     line.append(text('h4', section.title));
-    line.append(cpButton('Edit', () => editDocumentSection(doc, section)));
-    line.append(cpButton('Remove', () => removeDocumentSection(doc, section)));
+    if (/internal/i.test(section.title)) {
+      line.append(text('span', 'not for the client', 'chip warn'));
+    }
+    line.append(cpButton('Edit', () => editSectionInPlace(block, doc, section, reopen)));
+    line.append(cpButton('Remove', () => removeDocumentSection(doc, section, reopen)));
     block.append(line);
     if (section.text) {
       block.append(text('p', section.text, 'body'));
@@ -10136,10 +10437,12 @@ async function openDocument(id) {
   });
 }
 
-async function editDocumentDetails(doc) {
-  const clientId = state.client.id;
+async function editDocumentDetails(doc, options = {}) {
+  const scope = options.scope ?? doc?.scope ?? 'client';
+  const clientId = options.clientId ?? state.client?.id ?? null;
+  const after = options.after ?? (() => refreshClientSection());
   let domains = [];
-  let kinds = { inUse: [], suggested: [] };
+  let kinds = { kinds: [], inUse: [], tags: [] };
   try {
     [domains, kinds] = await Promise.all([
       api('/api/standards/domains').then((r) => r.domains ?? []),
@@ -10169,22 +10472,68 @@ async function editDocumentDetails(doc) {
   summaryWrap.append(summary);
   body.append(summaryWrap);
 
+  // Kind first, because it decides what the title has to look like.
+  // Three of them, and they say what shape the document is. What it is
+  // about is the technology domain and the tags.
   const kindWrap = document.createElement('label');
   kindWrap.append(text('span', 'Kind'));
-  const kind = document.createElement('input');
-  kind.type = 'text';
-  kind.setAttribute('list', 'doc-kinds');
-  kind.value = doc?.kind ?? 'note';
-  const list = document.createElement('datalist');
-  list.id = 'doc-kinds';
-  const offered = new Set([...kinds.inUse.map((k) => k.kind), ...kinds.suggested]);
-  for (const value of offered) {
+  const kind = document.createElement('select');
+  for (const entry of kinds.kinds ?? []) {
     const option = document.createElement('option');
-    option.value = value;
-    list.append(option);
+    option.value = entry.key;
+    option.textContent = entry.name;
+    if ((doc?.kind ?? 'how-to') === entry.key) option.selected = true;
+    kind.append(option);
   }
-  kindWrap.append(kind, list);
+  // A document written before the convention keeps its kind, visibly,
+  // rather than being changed to one of the three by the act of opening
+  // this dialog.
+  if (doc && !(kinds.kinds ?? []).some((k) => k.key === doc.kind)) {
+    const option = document.createElement('option');
+    option.value = doc.kind;
+    option.textContent = `${doc.kind}, from before the convention`;
+    option.selected = true;
+    kind.append(option);
+  }
+  kindWrap.append(kind);
   body.append(kindWrap);
+
+  const kindHint = text('p', '', 'muted');
+  body.append(kindHint);
+
+  // The prefix is typed for somebody rather than demanded of them.
+  const applyKind = () => {
+    const entry = (kinds.kinds ?? []).find((k) => k.key === kind.value);
+    kindHint.textContent = entry?.hint ?? 'Kept as it is, and not renamed.';
+    if (!entry?.prefix) return;
+    if (!title.value.toLowerCase().startsWith(entry.prefix.toLowerCase())) {
+      title.value = entry.prefix + title.value.replace(/^(how to|troubleshooting)\s+/i, '');
+    }
+  };
+  kind.addEventListener('change', applyKind);
+  if (doc) {
+    kindHint.textContent = (kinds.kinds ?? []).find((k) => k.key === kind.value)?.hint
+      ?? 'Kept as it is, and not renamed.';
+  } else {
+    applyKind();
+  }
+
+  const tagsWrap = document.createElement('label');
+  tagsWrap.append(text('span', 'Tags, separated by commas'));
+  const tags = document.createElement('input');
+  tags.type = 'text';
+  tags.setAttribute('list', 'doc-tags');
+  tags.value = (doc?.tags ?? []).join(', ');
+  const tagList = document.createElement('datalist');
+  tagList.id = 'doc-tags';
+  for (const row of kinds.tags ?? []) {
+    const option = document.createElement('option');
+    option.value = row.tag;
+    option.textContent = `${row.count} document${row.count === 1 ? '' : 's'}`;
+    tagList.append(option);
+  }
+  tagsWrap.append(tags, tagList);
+  body.append(tagsWrap);
 
   const domainWrap = document.createElement('label');
   domainWrap.append(text('span', 'Technology domain'));
@@ -10208,7 +10557,8 @@ async function editDocumentDetails(doc) {
   const noSite = text('option', 'The whole client');
   noSite.value = '';
   site.append(noSite);
-  for (const s of state.client.data.sites) {
+  // A universal document is about no client, so it is about no site.
+  for (const s of (scope === 'universal' ? [] : state.client?.data?.sites ?? [])) {
     const option = document.createElement('option');
     option.value = s.id;
     option.textContent = s.name;
@@ -10216,7 +10566,8 @@ async function editDocumentDetails(doc) {
     site.append(option);
   }
   siteWrap.append(site);
-  body.append(siteWrap);
+  // A universal document is about no client, so it is about no site.
+  if (scope !== 'universal') body.append(siteWrap);
 
   const statusWrap = document.createElement('label');
   statusWrap.append(text('span', 'Status'));
@@ -10255,9 +10606,10 @@ async function editDocumentDetails(doc) {
     const payload = {
       title: title.value.trim(),
       summary: summary.value.trim() || null,
-      kind: kind.value.trim() || 'note',
+      kind: kind.value,
+      tags: tags.value,
       domainId: domain.value || null,
-      siteId: site.value || null,
+      siteId: scope === 'universal' ? null : (site.value || null),
       status: status.value,
       reviewDue: review.value || null,
     };
@@ -10268,7 +10620,18 @@ async function editDocumentDetails(doc) {
         });
         closeModal();
         toast('Saved', 'ok');
-        openDocument(doc.id);
+        await after();
+      } else if (scope === 'universal') {
+        // Applies everywhere, so it is filed against nobody and found
+        // under Knowledge and on every client.
+        const created = await api('/api/documents/universal', {
+          method: 'POST', body: payload,
+        });
+        closeModal();
+        toast('Created', 'ok');
+        await openDocument(created.document.id, {
+          paneId: 'knowledge-pane', back: () => loadKnowledge(),
+        });
       } else {
         const created = await api(`/api/documents/clients/${clientId}`, {
           method: 'POST', body: payload,
@@ -10290,10 +10653,11 @@ async function editDocumentDetails(doc) {
   actions.append(save);
   body.append(actions);
 
-  openModal(doc ? `Edit ${doc.title}` : 'New document', body);
+  const newTitle = scope === 'universal' ? 'New document, applies everywhere' : 'New document';
+  openModal(doc ? `Edit ${doc.title}` : newTitle, body);
 }
 
-function addDocumentSection(doc) {
+function addDocumentSection(doc, after) {
   const body = document.createElement('div');
   body.className = 'form';
   const wrap = document.createElement('label');
@@ -10314,7 +10678,7 @@ function addDocumentSection(doc) {
         method: 'POST', body: { title: title.value, version: doc.version },
       });
       closeModal();
-      openDocument(doc.id);
+      await after();
     } catch (err) {
       toast(err.message, 'bad');
     }
@@ -10324,59 +10688,59 @@ function addDocumentSection(doc) {
   openModal('Add a section', body);
 }
 
-function editDocumentSection(doc, section) {
-  const body = document.createElement('div');
-  body.className = 'form';
+// Edited where it is read, at the width of the page.
+//
+// This was a dialog with a fourteen row box in it. Glyn, 26/11/2026:
+// "Documents should not be a skinny box pop up with single line." A
+// dialog is right for a decision and wrong for writing: it covers the
+// document you are writing about, and it is narrower than the thing it
+// is editing.
+function editSectionInPlace(block, doc, section, after) {
+  block.replaceChildren();
+  block.classList.add('is-editing');
 
-  const titleWrap = document.createElement('label');
-  titleWrap.append(text('span', 'Heading'));
-  const title = document.createElement('input');
-  title.type = 'text';
-  title.value = section.title;
-  titleWrap.append(title);
-  body.append(titleWrap);
+  const heading = document.createElement('input');
+  heading.type = 'text';
+  heading.className = 'doc-heading-input';
+  heading.value = section.title;
+  block.append(heading);
 
-  const textWrap = document.createElement('label');
-  textWrap.append(text('span', 'What it says'));
   const area = document.createElement('textarea');
-  area.rows = 14;
+  area.className = 'doc-area';
+  area.rows = 18;
   area.value = section.text ?? '';
-  textWrap.append(area);
-  body.append(textWrap);
-  body.append(text('p',
-    'Plain text. Nothing here is stored as markup, so there is nothing that can run.',
-    'muted'));
+  block.append(area);
 
-  const actions = document.createElement('div');
-  actions.className = 'modal-actions';
-  const save = text('button', 'Save', 'primary');
-  save.type = 'button';
-  save.addEventListener('click', async () => {
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton('Save', async () => {
     try {
       await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
         method: 'PATCH',
-        body: { title: title.value, text: area.value, version: doc.version },
+        body: { title: heading.value, text: area.value, version: doc.version },
       });
-      closeModal();
       toast('Saved', 'ok');
-      openDocument(doc.id);
+      await after();
     } catch (err) {
       toast(err.message, 'bad');
     }
-  });
-  actions.append(save);
-  body.append(actions);
-  openModal(section.title, body);
+  }, 'small primary'));
+  bar.append(cpButton('Cancel', () => after()));
+  bar.append(text('span',
+    'Plain text. Nothing here is stored as markup, so there is nothing that can run.',
+    'muted'));
+  block.append(bar);
+  area.focus();
 }
 
-async function removeDocumentSection(doc, section) {
+async function removeDocumentSection(doc, section, after) {
   if (!window.confirm(`Remove "${section.title}"? The history keeps what it said.`)) return;
   try {
     await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
       method: 'DELETE', body: { version: doc.version },
     });
     toast('Removed', 'ok');
-    openDocument(doc.id);
+    await after();
   } catch (err) {
     toast(err.message, 'bad');
   }
@@ -10393,7 +10757,7 @@ async function deleteDocument(doc) {
   }
 }
 
-async function openDocumentHistory(doc) {
+async function openDocumentHistory(doc, after) {
   let result;
   try {
     result = await api(`/api/documents/${doc.id}/versions`);
@@ -10427,7 +10791,7 @@ async function openDocumentHistory(doc) {
         });
         closeModal();
         toast('Put back', 'ok');
-        openDocument(doc.id);
+        await after();
       } catch (err) {
         toast(err.message, 'bad');
       }

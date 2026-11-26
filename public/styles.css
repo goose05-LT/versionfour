@@ -1779,3 +1779,52 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   border-top: 1px solid var(--border);
 }
 .pick-row:first-of-type { border-top: 0; }
+
+/* --- knowledge documents --------------------------------------------------- */
+
+/* A document takes the width while it is open. The rail is where you
+   were, and a knowledge document read down a 700px column is the narrow
+   frame the brief was written about. */
+.client-layout.reading { grid-template-columns: minmax(0, 1fr); }
+.client-layout.reading .client-nav { display: none; }
+
+/* Edited where it is read, at the width of the page, rather than in a
+   dialog narrower than the thing it is editing. */
+.doc-heading-input {
+  font-size: 16px;
+  font-weight: 600;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.doc-area {
+  width: 100%;
+  min-height: 320px;
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.doc-section.is-editing { border-left: 3px solid var(--brand-dark); padding-left: 10px; }
+
+/* The one section that must never reach a client report, marked where
+   somebody is typing rather than in a setting nobody opens. */
+.doc-section.is-internal { border-left: 3px solid var(--warn); padding-left: 10px; }
+
+/* Applies everywhere, on a client's page. Visibly not that client's. */
+.doc.is-universal { border-left-color: var(--brand-dark); }
+
+.tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+
+.tag {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--ink-faint);
+  background: var(--surface-sunk);
+}
+
+button.tag.clickable { cursor: pointer; }
+button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }

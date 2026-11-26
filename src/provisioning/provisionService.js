@@ -156,6 +156,12 @@ const APPLY = Object.freeze({
       // Edit and Remove buttons on that section quietly do nothing.
       body: bodyForStorage({ sections: item.body.sections ?? [] }),
       source: 'catalogue',
+      // Applies everywhere, which is what the catalogue is: how a
+      // client is matched to an organisation is true at all of them.
+      // It lands on the company row because every document needs one
+      // client to check access against, and it is read from Knowledge
+      // and shown on every client in a group of its own.
+      scope: 'universal',
       status: item.body.status ?? 'current',
     }, null);
     return row.id;

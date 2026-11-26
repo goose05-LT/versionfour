@@ -76,6 +76,7 @@
       <button class="link" type="button" data-view="standards">Standards</button>
       <button class="link" type="button" data-view="plans">Plans</button>
       <button class="link" type="button" data-view="onboarding">Onboarding</button>
+      <button class="link" type="button" data-view="knowledge">Knowledge</button>
       <button class="link" type="button" data-view="admin" data-admin hidden>Admin</button>
     </nav>
     <div class="spacer"></div>
@@ -121,6 +122,30 @@
     <!-- Our own company.
          Not a client, and deliberately not in the client list, so this
          nav button is the only way in. -->
+    <!-- Knowledge: the documents that apply everywhere.
+         A how-to that is true at every client is not that client's
+         documentation, and filing it under one of them is how the other
+         sixty-four never find it. They live here and are shown on every
+         client in a group of their own. -->
+    <section id="view-knowledge" hidden>
+      <div class="page-head">
+        <h1>Knowledge</h1>
+        <span id="knowledge-counts"></span>
+      </div>
+      <p class="lede">
+        How we do things, everywhere. Not written about any one client,
+        and shown on all of them.
+      </p>
+      <div class="toolbar">
+        <input id="knowledge-search" type="search" placeholder="Search the title, the summary and the tags">
+        <select id="knowledge-domain"><option value="">Every technology domain</option></select>
+        <select id="knowledge-kind"><option value="">Every kind</option></select>
+        <button class="small" type="button" id="knowledge-new">New document</button>
+      </div>
+      <div id="knowledge-tags" class="tag-row"></div>
+      <div id="knowledge-pane"></div>
+    </section>
+
     <section id="view-self" hidden>
       <div class="page-head"><h1>Our company</h1></div>
       <p class="lede">
