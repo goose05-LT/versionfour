@@ -42,6 +42,9 @@ export const Actions = {
   SELF_CREATED: 'client.self.created',
   // What the catalogue brought, and when. A tenant being furnished is
   // a change to what everybody sees, so it is worth a line.
+  // What somebody typed about a site. Not the text, just that it
+  // changed and how many sections there are now.
+  SITE_NOTES_CHANGED: 'site.notes.changed',
   CATALOGUE_READ: 'catalogue.read',
   CATALOGUE_APPLIED: 'catalogue.applied',
   CONNECTOR_SAVED: 'connector.saved',

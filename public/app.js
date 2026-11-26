@@ -201,6 +201,7 @@ const VIEWS = ['overview', 'clients', 'client', 'self', 'search', 'processes', '
 //
 //   #/clients
 //   #/clients/<id>/security
+//   #/clients/<id>/sites/<siteId>
 //   #/admin/integrations
 //   #/admin/integrations/huntress/mapping
 //
@@ -236,7 +237,10 @@ async function restoreRoute() {
 
   if (first === 'clients' && second) {
     try {
-      await openClient(second, third ?? 'overview');
+      // The fourth part is which site, on the sites section. Nothing
+      // else uses one yet, and a part nobody reads is ignored rather
+      // than guessed at.
+      await openClient(second, third ?? 'overview', fourth ?? null);
     } catch {
       // openClient reports its own failures and returns rather than
       // throwing, so this is belt and braces.
@@ -9363,7 +9367,7 @@ function assetsOfTypes(assets, types) {
   return (assets ?? []).filter((a) => a.typeKey && wanted.has(a.typeKey));
 }
 
-async function openClient(id, section = 'overview') {
+async function openClient(id, section = 'overview', detail = null) {
   let data;
   try {
     data = await api(`/api/clients/${id}`);
@@ -9393,6 +9397,10 @@ async function openClient(id, section = 'overview') {
       integrations: data.integrations?.active ?? 0,
     },
     showInactiveSites: false,
+    // Which site is open, when the address bar named one. A site of
+    // another client's is not reachable this way: the server checks
+    // every read, and an id that does not belong here 404s.
+    site: section === 'sites' ? detail : null,
   };
   // A filter belongs to the client it was set on. Carrying it to the next
   // one shows an empty table for a client that has plenty.
@@ -9549,7 +9557,13 @@ function drawClientNav() {
       const n = state.client.counts[section.key];
       if (section.soon) button.append(text('span', 'soon', 'n'));
       else if (n !== undefined) button.append(text('span', String(n), 'n'));
-      button.addEventListener('click', () => showClientSection(section.key));
+      button.addEventListener('click', () => {
+        // Sites on the rail means the list of them, even when one is
+        // open. The open site is reached by its own route or by
+        // clicking it, not by the rail quietly remembering.
+        if (section.key === 'sites') state.client.site = null;
+        showClientSection(section.key);
+      });
       nav.append(button);
     }
   }
@@ -9571,7 +9585,14 @@ function renderSoon(pane, section) {
 
 async function showClientSection(key) {
   state.client.section = key;
-  setRoute('clients', state.client.data?.client?.id, key);
+  // Leaving Sites closes whichever site was open. Coming back to Sites
+  // from the rail means the list, which is what the word on the rail
+  // says: a site is reopened by its route, not by remembering.
+  if (key !== 'sites') state.client.site = null;
+  // The open site is part of where you are, so it goes in the address
+  // bar: a refresh on a site comes back to that site.
+  setRoute('clients', state.client.data?.client?.id, key,
+    key === 'sites' ? state.client.site : null);
   drawClientNav();
   const pane = $('cp-pane');
   pane.replaceChildren();
@@ -11472,7 +11493,410 @@ async function deleteContact(contact) {
   }
 }
 
+// --- one site ---------------------------------------------------------------
+//
+// A site is where the work physically happens, so it gets a page rather
+// than a row in a table: how to get in, who to ring, what network is
+// here, what is racked here.
+//
+// The rule the whole page turns on is the split the server does. What
+// is filed to this site is this site's. What is filed to no site is the
+// client's and might be here, said in those words rather than drawn as
+// though somebody had checked.
+
+async function openSite(siteId) {
+  state.client.site = siteId;
+  // A toggle belongs to the site it was set on, the same way a filter
+  // belongs to the client it was set on.
+  state.client.siteAllContacts = false;
+  state.client.siteAllAssets = false;
+  return showClientSection('sites');
+}
+
+function closeSite() {
+  state.client.site = null;
+  return showClientSection('sites');
+}
+
+function siteUnfiled(pane, { one, many }, rows, onOpen) {
+  if (!rows.length) return;
+  const card = cpCard(null);
+  card.append(text('h3', 'Recorded for the client, with no site', 'sub'));
+  card.append(text('p', unfiledSentenceFor(one, many, rows.length), 'muted'));
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton(`Open ${many} for the whole client`, onOpen));
+  card.append(bar);
+  pane.append(card);
+}
+
+// The same sentence the server's domain module writes, kept here too
+// because this one is for a screen and crossing the wire for a string
+// would be silly. If they ever disagree, the test on the pure one wins.
+function unfiledSentenceFor(one, many, n) {
+  return `${n} ${n === 1 ? one : many} ${n === 1 ? 'is' : 'are'} recorded for the client without a site. `
+    + `${n === 1 ? 'It' : 'They'} may or may not be here.`;
+}
+
+function siteTable(headings, rows, fill) {
+  const card = cpCard(null);
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const heading of headings) hr.append(text('th', heading));
+  thead.append(hr);
+  table.append(thead);
+  const tbody = document.createElement('tbody');
+  for (const row of rows) tbody.append(fill(row));
+  table.append(tbody);
+  card.append(table);
+  return card;
+}
+
+async function renderSite(pane, siteId) {
+  let data;
+  try {
+    data = await api(`/api/sites/${siteId}`);
+  } catch (err) {
+    pane.append(text('p', err.message, 'muted'));
+    pane.append(cpButton('Back to sites', closeSite));
+    return;
+  }
+
+  const { site } = data;
+
+  const head = cpCard(null);
+  const line = document.createElement('div');
+  line.className = 'doc-head';
+  line.append(cpButton('Back to sites', closeSite, 'link'));
+  head.append(line);
+  const title = document.createElement('div');
+  title.className = 'doc-head';
+  title.append(text('h2', site.name));
+  title.append(statusChip(site.status));
+  head.append(title);
+
+  // Where it is, and who says so. The address is Halo's, and the three
+  // states it can be in are not the same fact.
+  const facts = [
+    ['Address', site.addressLine ?? (site.addressState === 'notFetched' ? 'never fetched' : 'none recorded'),
+      site.addressLine ? '' : 'none'],
+    ['Phone', site.phone ?? 'none recorded', site.phone ? 'mono' : 'none'],
+    ['Timezone', site.timezone ?? 'none recorded', site.timezone ? '' : 'none'],
+    ['Last synced', when(site.lastSyncedAt) ?? 'never synced', site.lastSyncedAt ? '' : 'none'],
+  ];
+  if (site.haloUrl) facts.push(['In Halo', haloLink(site.haloUrl, `Halo ${site.haloId}`)]);
+  head.append(cpFacts(facts));
+
+  if (site.addressState !== 'recorded') {
+    head.append(text('p', site.addressState === 'notFetched'
+      ? 'The address has never been fetched from Halo, so this is what we have not pulled rather than what is not there.'
+      : 'Halo has no address for this site.', 'notice'));
+  }
+  pane.append(head);
+
+  // --- who is here ---------------------------------------------------
+  const people = cpCard(null);
+  people.append(text('h2', 'Key contacts'));
+  people.append(text('p',
+    'From Halo. Key contact is Halo\'s own flag, kept rather than decided here, so fixing one means fixing it in Halo.',
+    'muted'));
+  pane.append(people);
+
+  // Key contacts, then everybody else behind a toggle. A site with 66
+  // people at it is a page nobody reads, and the two or three Halo has
+  // flagged are the ones somebody standing here needs. The count of
+  // what is hidden is always on the screen, the same way the inactive
+  // sites are: a list that quietly shows two of sixty-six is a lie.
+  const contactRow = (c) => {
+    const tr = document.createElement('tr');
+    tr.append(text('td', c.name));
+    tr.append(text('td', c.jobTitle ?? '', c.jobTitle ? '' : 'muted'));
+    tr.append(text('td', c.email ?? '', 'mono'));
+    tr.append(text('td', c.mobile ?? c.phone ?? '', 'mono'));
+    const flags = document.createElement('td');
+    if (c.isKeyContact) flags.append(text('span', 'key contact', 'chip ok'));
+    if (c.haloInactive) flags.append(text('span', 'left, per Halo', 'chip warn'));
+    tr.append(flags);
+    return tr;
+  };
+
+  const keyOnes = data.contacts.atSite.filter((c) => c.isKeyContact);
+  const others = data.contacts.atSite.filter((c) => !c.isKeyContact);
+  const showAllPeople = state.client.siteAllContacts === true;
+  const headings = ['Name', 'Job title', 'Email', 'Phone', ''];
+
+  if (keyOnes.length) {
+    pane.append(siteTable(headings, keyOnes, contactRow));
+  } else if (data.contacts.atSite.length) {
+    people.append(cpEmpty('Nobody here is flagged as a key contact in Halo',
+      'Which is a gap in Halo rather than here. Everybody recorded at this site is below.'));
+  } else {
+    people.append(cpEmpty('Nobody is recorded at this site',
+      'Halo has not put any of this client\'s people at this site. That is not the same as nobody working here.'));
+  }
+
+  if (others.length) {
+    const more = cpCard(null);
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(text('span',
+      showAllPeople
+        ? `Showing all ${data.contacts.atSite.length} people recorded at this site`
+        : `${others.length} more ${others.length === 1 ? 'person is' : 'people are'} recorded at this site`,
+      'muted'));
+    bar.append(cpButton(showAllPeople ? 'Just the key contacts' : 'Show everybody', () => {
+      state.client.siteAllContacts = !showAllPeople;
+      refreshClientSection();
+    }));
+    more.append(bar);
+    pane.append(more);
+    if (showAllPeople) pane.append(siteTable(headings, others, contactRow));
+  }
+  siteUnfiled(pane, { one: 'contact', many: 'contacts' }, data.contacts.unfiled, () => {
+    closeSite().then(() => showClientSection('users'));
+  });
+
+  // --- the network here ----------------------------------------------
+  const net = cpCard(null);
+  net.append(text('h2', 'Network and internet'));
+  net.append(text('p',
+    'What is filed to this site. A link filed to no site is below, because nobody has said it is here.',
+    'muted'));
+  pane.append(net);
+
+  if (data.networks.atSite.length) {
+    pane.append(siteTable(['Name', 'Kind', 'What it is', 'From'], data.networks.atSite, (n) => {
+      const tr = document.createElement('tr');
+      tr.append(text('td', n.name));
+      const kind = document.createElement('td');
+      kind.append(text('span', n.kind, 'chip'));
+      tr.append(kind);
+      tr.append(text('td', n.state.line || 'nothing recorded', n.state.line ? 'mono' : 'mono muted'));
+      const origin = document.createElement('td');
+      origin.append(text('span', n.state.origin.label, n.state.origin.stale ? 'chip bad' : 'chip'));
+      tr.append(origin);
+      return tr;
+    }));
+  } else {
+    pane.append(cpEmpty('No network information filed to this site',
+      'Nobody has written any down against it. That is not the same as this site having none.'));
+  }
+  siteUnfiled(pane, { one: 'network', many: 'networks' }, data.networks.unfiled, () => {
+    closeSite().then(() => showClientSection('networks'));
+  });
+
+  // --- what is here ---------------------------------------------------
+  const kit = cpCard(null);
+  kit.append(text('h2', 'Assets here'));
+  pane.append(kit);
+
+  if (data.assets.atSite.length) {
+    // What is here, by type, before the list of it. A hundred rows is a
+    // wall; "6 switches, 14 access points, 9 servers" is an answer, and
+    // the list is one click away for somebody who wants a name.
+    const byType = new Map();
+    for (const asset of data.assets.atSite) {
+      const key = asset.typeName ?? 'Unmapped';
+      byType.set(key, (byType.get(key) ?? 0) + 1);
+    }
+    const stats = document.createElement('div');
+    stats.className = 'stat-row';
+    for (const [typeName, n] of [...byType].sort((a, b) => b[1] - a[1])) {
+      stats.append(stat(n, typeName));
+    }
+    kit.append(stats);
+
+    const showAssets = state.client.siteAllAssets === true;
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(text('span',
+      `${data.assets.atSite.length} in total`, 'muted'));
+    bar.append(cpButton(showAssets ? 'Hide the list' : 'List them', () => {
+      state.client.siteAllAssets = !showAssets;
+      refreshClientSection();
+    }));
+    kit.append(bar);
+
+    if (showAssets) {
+      pane.append(siteTable(['Name', 'Type', 'Status'], data.assets.atSite, (a) => {
+        const tr = document.createElement('tr');
+        tr.append(text('td', a.name));
+        tr.append(text('td', a.typeName ?? '', a.typeName ? '' : 'muted'));
+        const status = document.createElement('td');
+        status.append(statusChip(a.status));
+        tr.append(status);
+        return tr;
+      }));
+    }
+  } else {
+    kit.append(cpEmpty('Nothing is recorded at this site',
+      'No asset carries this site. An import that never knew the site leaves them unplaced rather than here.'));
+  }
+
+  if (data.assets.unfiled.length) {
+    kit.append(text('p', unfiledSentenceFor('asset', 'assets', data.assets.unfiled.length), 'muted'));
+  }
+
+  // --- documentation filed here ----------------------------------------
+  const docs = cpCard(null);
+  docs.append(text('h2', 'Documents filed to this site'));
+  pane.append(docs);
+  if (data.documents.atSite.length) {
+    pane.append(siteTable(['Title', 'Kind', 'From'], data.documents.atSite, (d) => {
+      const tr = document.createElement('tr');
+      tr.append(text('td', d.title));
+      tr.append(text('td', d.kind, 'chip'));
+      tr.append(text('td', d.origin.label, 'muted'));
+      return tr;
+    }));
+  } else {
+    docs.append(cpEmpty('No document names this site',
+      'Documentation for the whole client is under Documentation. This is the half somebody standing here needs.'));
+  }
+
+  // --- what we typed ---------------------------------------------------
+  renderSiteNotes(pane, site);
+}
+
+function renderSiteNotes(pane, site) {
+  const card = cpCard(null);
+  const line = document.createElement('div');
+  line.className = 'doc-head';
+  line.append(text('h2', 'Getting in, and what to know'));
+  line.append(cpButton('Add a section', () => addSiteSection(site)));
+  card.append(line);
+  card.append(text('p',
+    'Written here, not imported: access arrangements, parking, who holds a key, where the comms cupboard is.',
+    'muted'));
+  // The same line the networks table carries about wifi keys, for the
+  // same reason. Stored client credentials are a later stage and a
+  // decision of their own, and a box called access information is
+  // exactly where somebody would type an alarm code.
+  card.append(text('p',
+    'No codes, PINs or keys. Those are credentials, they are a later stage with encryption at rest behind them, and a note is not the place.',
+    'notice'));
+  pane.append(card);
+
+  const sections = Array.isArray(site.body?.sections) ? site.body.sections : [];
+  if (!sections.length) {
+    card.append(cpEmpty('Nothing written about this site yet',
+      'A heading and a few lines beats a perfect page nobody wrote.'));
+    return;
+  }
+
+  const body = cpCard(null);
+  for (const section of sections) {
+    const block = document.createElement('div');
+    block.className = 'doc-section';
+    const head = document.createElement('div');
+    head.className = 'doc-head';
+    head.append(text('h4', section.title));
+    head.append(cpButton('Edit', () => editSiteSection(site, section)));
+    head.append(cpButton('Remove', () => removeSiteSection(site, section)));
+    block.append(head);
+    block.append(section.text
+      ? text('p', section.text, 'body')
+      : text('p', 'Nothing written here yet.', 'unwritten'));
+    body.append(block);
+  }
+  pane.append(body);
+}
+
+function addSiteSection(site) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Heading'));
+  const input = document.createElement('input');
+  input.type = 'text';
+  wrap.append(input);
+  body.append(wrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const add = text('button', 'Add', 'primary');
+  add.type = 'button';
+  add.addEventListener('click', async () => {
+    try {
+      await api(`/api/sites/${site.id}/sections`, {
+        method: 'POST',
+        body: { title: input.value, version: site.version },
+      });
+      closeModal();
+      refreshClientSection();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(add);
+  body.append(actions);
+  openModal('A new section', body);
+}
+
+function editSiteSection(site, section) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const titleWrap = document.createElement('label');
+  titleWrap.append(text('span', 'Heading'));
+  const title = document.createElement('input');
+  title.type = 'text';
+  title.value = section.title;
+  titleWrap.append(title);
+  body.append(titleWrap);
+
+  const textWrap = document.createElement('label');
+  textWrap.append(text('span', 'What it says'));
+  const area = document.createElement('textarea');
+  area.rows = 10;
+  area.value = section.text ?? '';
+  textWrap.append(area);
+  body.append(textWrap);
+  body.append(text('p',
+    'Plain text. Nothing here is stored as markup, so there is nothing that can run.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/sites/${site.id}/sections/${encodeURIComponent(section.key)}`, {
+        method: 'PATCH',
+        body: { title: title.value, text: area.value, version: site.version },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      refreshClientSection();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(section.title, body);
+}
+
+async function removeSiteSection(site, section) {
+  if (!window.confirm(`Remove "${section.title}"? A site note has no version history behind it yet.`)) return;
+  try {
+    await api(`/api/sites/${site.id}/sections/${encodeURIComponent(section.key)}`, {
+      method: 'DELETE',
+      body: { version: site.version },
+    });
+    refreshClientSection();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
 function renderClientSites(pane, data) {
+  // One site open, rather than the list.
+  if (state.client.site) return renderSite(pane, state.client.site);
+
   const head = cpCard(null);
   head.append(text('h2', 'Sites'));
   pane.append(head);
@@ -11527,7 +11951,12 @@ function renderClientSites(pane, data) {
   const tbody = document.createElement('tbody');
   for (const site of shown) {
     const tr = document.createElement('tr');
-    tr.append(text('td', site.name));
+    // The name opens the site. A button rather than the whole row,
+    // because a row that is a link means the Halo link inside it cannot
+    // be clicked without opening two things.
+    const nameCell = document.createElement('td');
+    nameCell.append(cpButton(site.name, () => openSite(site.id), 'row-open'));
+    tr.append(nameCell);
     // No address fetched and a site with no address are different facts.
     tr.append(text('td', site.addressLine ?? 'none recorded', site.addressLine ? '' : 'muted'));
     tr.append(text('td', site.phone ?? '', 'mono'));

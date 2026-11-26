@@ -138,6 +138,24 @@ export async function applyImportPlan(tenantId, plan) {
   });
 }
 
+// The hand-written half of a site: what somebody here typed about
+// getting in, who to ring, where the comms cupboard is.
+//
+// Only `body`. The name, the address and the phone come from Halo and
+// are its to change, so this cannot touch them: an import that found a
+// field edited here would have to raise a conflict, and the honest way
+// to avoid that is to not offer the edit.
+export async function updateBody(tenantId, id, body, version) {
+  const { rows } = await query(
+    `UPDATE sites SET body = $4, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${COLUMNS}`,
+    [tenantId, id, version, JSON.stringify(body ?? {})],
+  );
+  if (rows.length === 0) await explain(tenantId, id);
+  return camelKeys(rows[0]);
+}
+
 export async function archive(tenantId, id, version, userId) {
   const { rows } = await query(
     `UPDATE sites SET status = 'archived', archived_at = now(), archived_by = $4,

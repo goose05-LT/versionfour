@@ -377,3 +377,81 @@ It used to say nothing reads Huntress. It now says which organisation the
 answers came from and when it was read, that the organisation was matched
 by name if nobody has confirmed it, why the last read failed if it did,
 and how many rows still have no source at all.
+
+---
+
+# The site page, 26/11/2026
+
+Glyn: "I see sites is there. So having site overviews, with information
+on site, key contacts (syncing from PSA), access information like site
+access information etc. The network information etc should be filtered
+to that site if it is site only internet. Or if you are at the top
+level you will see both site internet connections etc."
+
+Sites were a table with no way in: thirteen rows that could be read and
+not opened. A site is where the work physically happens, so it gets a
+page.
+
+## Three piles, not two
+
+The rule the page turns on. Everything with an optional `site_id` is
+split into:
+
+- **this site's**, which carries this site's id
+- **the client's, with no site named**, which carries none
+- **somewhere else's**, which is counted and never listed
+
+The third one matters most. Listing another site's subnet on this page
+is the kind of helpful that has somebody reading the wrong network at
+2am, so it is counted and left.
+
+The second one is the honest half. A network filed to no site is not
+this site's, and it is not nothing. It is shown, below, saying "3
+networks are recorded for the client without a site. They may or may
+not be here", with a way through to the client-wide screen. Nobody has
+said those are here, so the page does not say it either.
+
+That split is a pure function with tests, including one that exists
+only to assert another site's record never reaches this page.
+
+## What is on it
+
+**Where it is.** Address, phone, timezone, last synced, and a link into
+Halo. The address has three states rather than two: an address, no
+address, and never fetched. A site Halo listed but whose detail was
+never pulled says so in those words.
+
+**Key contacts.** Halo's own `is_key_contact` flag, not a judgement
+made here, so a wrong one is fixed in Halo. Perth has 66 people at it
+and two of them flagged: the two are drawn and the other 64 are behind
+"Show everybody", with the count always on the screen.
+
+**Network and internet**, filtered as above.
+
+**Assets here.** By type first, because 395 rows is a wall and "239
+workstations, 51 IP phones, 17 access points" is an answer. The list is
+one click away.
+
+**Documents filed to this site.**
+
+**Getting in, and what to know.** The hand-written half, in the same
+sections documents use, through the same normaliser. Only the body is
+editable: the name, address and phone are Halo's, so an import never
+has to resolve a conflict that could have been avoided.
+
+## The line about codes
+
+A box called access information is exactly where somebody types an
+alarm code, so the card says, on screen: no codes, PINs or keys, those
+are credentials, they are a later stage with encryption at rest behind
+them, and a note is not the place. Same stance as the networks table,
+which has a column saying WPA3 Enterprise and no column for the
+passphrase.
+
+## Driven, not assumed
+
+The local database has no networks and every site had its detail
+fetched, so two of the states could not be seen with the data as it
+stood. Obviously fake rows went into the local copy, the states were
+driven in a browser, and the rows were taken out again. Production was
+not touched. It found a real bug: "1 networks is recorded", now a test.
