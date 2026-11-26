@@ -3737,10 +3737,14 @@ async function start() {
   $('signin').hidden = true;
   $('app').hidden = false;
   $('who').textContent = payload.user.name;
+  $('how').textContent = payload.user.email;
   // The role, said plainly, because half the controls in this product
   // are drawn for administrators only and somebody who cannot see one
-  // has no way of telling whether that is why.
-  $('how').textContent = `${payload.user.email} · ${payload.user.role === 'admin' ? 'Administrator' : 'Member'}`;
+  // has no way of telling whether that is why. In its own element: the
+  // email beside it is capped at 22 characters with an ellipsis, which
+  // ate this the first time round.
+  $('role').textContent = payload.user.role === 'admin' ? 'Administrator' : 'Member';
+  $('role').className = `role ${payload.user.role === 'admin' ? 'is-admin' : ''}`.trim();
 
   await checkBuild();
 

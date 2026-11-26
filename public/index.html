@@ -85,7 +85,14 @@
     </form>
     <div class="identity">
       <span class="who" id="who"></span>
-      <span class="how" id="how"></span>
+      <span class="how-line">
+        <span class="how" id="how"></span>
+        <!-- Its own element, not glued onto the email. The email line is
+             capped at 22ch with an ellipsis, and glyn@lindentech.com.au
+             is exactly 22, so a role appended to it was never once
+             visible. Glyn, 26/11/2026, with a screenshot of it clipped. -->
+        <span class="role" id="role"></span>
+      </span>
     </div>
     <div class="theme-picker" id="theme-picker" role="group" aria-label="Theme">
       <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>

@@ -1198,6 +1198,31 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   display: block;
   max-width: 22ch;
 }
+
+/* The email and the role on one line, with only the email allowed to be
+   cut short. Which you are decides whether half this product's controls
+   are drawn for you, so it is the part that must survive a narrow
+   window. */
+.how-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.role {
+  flex: none;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-faint);
+}
+
+/* --brand-text, not --brand-dark: this is text, and --brand-text is the
+   one that is overridden in both dark selectors. The comment above the
+   anchor rule explains what happens to anybody who forgets. */
+.role.is-admin { color: var(--brand-text); }
 .app-header .spacer { flex: 0 1 auto; }
 
 @media (max-width: 1100px) {
