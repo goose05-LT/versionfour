@@ -45,6 +45,11 @@ export const Actions = {
   // name, so both directions are recorded.
   SELF_HALO_LINKED: 'client.self.halo.linked',
   SELF_HALO_UNLINKED: 'client.self.halo.unlinked',
+  // And the same for an ordinary client. A client typed in here before
+  // the PSA record existed, joined to it afterwards, is the moment its
+  // name stops being ours and starts being Halo's.
+  CLIENT_HALO_LINKED: 'client.halo.linked',
+  CLIENT_HALO_UNLINKED: 'client.halo.unlinked',
   // What somebody typed about a site. Not the text, just that it
   // changed and how many sections there are now.
   SITE_NOTES_CHANGED: 'site.notes.changed',

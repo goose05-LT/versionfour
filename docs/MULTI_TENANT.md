@@ -594,3 +594,70 @@ loop, with a comment saying why.
 
 Nothing is linked in production. The button writes to the production
 database and is Glyn's to press.
+
+## Any client, not just us, 26/11/2026
+
+Glyn, on the first cut: "I dont see mappings. because someone might
+add a client manually and link later when they move to HaloPSA."
+
+Right, and the first cut had built a feature of our own company when
+the thing needed was a feature of a client. A client gets documented
+before the PSA record exists, and when the record appears the two have
+to become one row, or VersionFour holds two of them and a technician
+reads whichever they found first.
+
+So the button is on every client's Connected systems card, and the
+self row is the one that behaves differently rather than the one that
+has the button at all.
+
+### What it says before it does it
+
+Linking a hand written client is the one place in this product where
+somebody deliberately hands a record over to an import. Hand written
+beats imported everywhere else, so this cannot happen quietly. The
+confirmation is built from the two records in front of you:
+
+- **The names differ.** "Halo calls it X and it is Y here, and from
+  now on Halo's is the one that wins."
+- **It was typed in rather than imported.** "Joining it puts it in the
+  import, so its name, top level and status come from Halo from the
+  next run."
+- **It is outside the import filter.** Then nothing will be pulled and
+  the next preview will list it as in VersionFour but not in the
+  filtered Halo set. The link still points, and Open in Halo still
+  works. The picker marks those rows before you click, because finding
+  out a day later is the version of this that wastes a morning.
+
+Whether a candidate is in the filter is decided on the server, from
+the saved filter, because the browser must never be the thing that
+decides what counts as connected.
+
+### One Halo client is one client
+
+Checked before the write, so the message can name the other client:
+"Halo client 1792 is already ABC Hygiene Restoration here." The unique
+index would refuse it anyway, in a sentence nobody outside the store
+can read.
+
+Both the link and the unlink take a `version`. Two people deciding who
+a client is, at once, is exactly the case optimistic concurrency is
+for.
+
+### What does not change
+
+`source`. A client somebody typed in is still a client somebody typed
+in, and that is a fact about the past. What changes is the future, and
+the future is what the confirmation describes.
+
+Unlinking stops the import seeing it. What was already pulled stays,
+and keeps saying where it came from and when.
+
+### Proven
+
+Driven locally on 26/11/2026 with a throwaway hand written client,
+since the local copy had none: the button, the picker with "outside
+the import filter" on 168, all four confirmation lines, the join, the
+card afterwards, the duplicate refused by name, a stale version
+refused, and the unlink. Then our own company linked to 12 and
+unlinked again, and an imported client checked for the sync date it
+still shows and we do not. The throwaway client was removed.

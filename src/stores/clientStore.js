@@ -389,40 +389,45 @@ export async function createSelf(tenantId, { name }) {
   return camelKeys(rows[0]);
 }
 
-// Join our own company to the Halo client that is us, so its sites,
-// people and assets can be pulled the way a client's are.
+// Who a client is in Halo. One function for every client, our own
+// company included.
 //
-// Typed, never matched: the id arrives from an administrator who
-// picked it on screen. Nothing here infers it from a name, which is
-// the failure migration 040 was written to prevent.
+// Glyn, 26/11/2026: "someone might add a client manually and link later
+// when they move to HaloPSA." That is the ordinary case, not an edge
+// one: a client is documented here before the PSA record exists, and
+// when it does exist the two have to become one row rather than two.
 //
-// source is left alone on purpose. The row is still ours: linking says
-// where to read from, not where the row came from.
-export async function linkSelfToHalo(tenantId, haloId) {
-  const { rows } = await query(
-    `UPDATE clients
-        SET halo_id = $2, version = version + 1, updated_at = now()
-      WHERE tenant_id = $1 AND is_self AND deleted_at IS NULL
-      RETURNING ${COLUMNS}`,
-    [tenantId, haloId],
-  );
-  if (rows.length === 0) throw new NotFoundError('There is no company row to link');
-  return camelKeys(rows[0]);
-}
+// Typed, never matched. The id arrives from somebody who picked it on
+// screen, and `null` takes the link away again.
+//
+// source is left alone on purpose. A client somebody typed in is still
+// a client somebody typed in; linking says where to read from, not
+// where the row came from. What changes is the future: from now on the
+// import can see this row, and the screen says so before you agree.
+export async function setHaloLink(tenantId, id, haloId, version) {
+  // Checked before the update so the message can name the other
+  // client. The unique index would refuse it anyway, with a sentence
+  // nobody outside this file can read.
+  if (haloId !== null) {
+    const { rows: taken } = await query(
+      `SELECT id, name FROM clients
+        WHERE tenant_id = $1 AND halo_id = $2 AND id <> $3 AND deleted_at IS NULL`,
+      [tenantId, haloId, id],
+    );
+    if (taken.length > 0) {
+      throw new ConflictError(
+        `Halo client ${haloId} is already ${taken[0].name} here. One Halo client is one client.`,
+      );
+    }
+  }
 
-// Unlinking stops the pulling. It deliberately does not remove what
-// was pulled: those sites and people are still the truth about us, and
-// deleting a pile of records because somebody changed a mapping is not
-// a decision a mapping gets to make. They keep saying where they came
-// from and when, which is what makes them safe to leave.
-export async function unlinkSelf(tenantId) {
   const { rows } = await query(
     `UPDATE clients
-        SET halo_id = NULL, version = version + 1, updated_at = now()
-      WHERE tenant_id = $1 AND is_self AND deleted_at IS NULL
+        SET halo_id = $3, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $4 AND deleted_at IS NULL
       RETURNING ${COLUMNS}`,
-    [tenantId],
+    [tenantId, id, haloId, version],
   );
-  if (rows.length === 0) throw new NotFoundError('There is no company row to unlink');
+  if (rows.length === 0) await explainWriteFailure(tenantId, id);
   return camelKeys(rows[0]);
 }

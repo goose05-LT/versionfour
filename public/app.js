@@ -10491,6 +10491,7 @@ function renderClientIntegrations(pane, data) {
   // for the chip, which shadows the application's. That cost a round of
   // "why is the button not drawn", so it is worth the line.
   const isAdmin = state.user?.role === 'admin';
+  const self = data.client?.isSelf === true;
 
   const head = cpCard(null);
   head.append(text('h2', 'Connected systems'));
@@ -10522,8 +10523,9 @@ function renderClientIntegrations(pane, data) {
         [row.idLabel ?? 'Id', row.externalId ?? 'none', 'mono'],
         // Our own company's record is never confirmed against Halo, by
         // design, so a date here would be a sync that did not happen.
-        // What it does bring in says when on its own screen.
-        ...(row.linkable ? [] : [['Last brought in', when(row.lastSyncedAt) ?? 'never synced',
+        // What it does bring in says when on its own screen. Every
+        // other client's record is confirmed, so it keeps the date.
+        ...(self ? [] : [['Last brought in', when(row.lastSyncedAt) ?? 'never synced',
           row.lastSyncedAt ? 'when' : 'when muted']]),
       ]));
       if (row.url) {
@@ -10534,17 +10536,19 @@ function renderClientIntegrations(pane, data) {
       }
     }
 
-    // Our own company is the one client whose Halo join is typed rather
-    // than matched, so it is the one place this screen has a button.
+    // The Halo join is typed rather than matched, so this is where it
+    // is typed, for every client. A client documented here before it
+    // was in the PSA is joined to it from this button.
     if (row.linkable && isAdmin) {
       const bar = document.createElement('div');
       bar.className = 'toolbar';
-      bar.append(cpButton(
-        row.state === 'mapped' ? 'Change which Halo client is us' : 'Choose the Halo client',
-        () => openSelfHaloPicker(row.externalId),
-      ));
-      if (row.state === 'mapped') {
-        bar.append(cpButton('Unlink', unlinkSelfFromHalo, 'small danger'));
+      const change = row.state === 'mapped';
+      const label = self
+        ? (change ? 'Change which Halo client is us' : 'Choose the Halo client')
+        : (change ? 'Change the Halo client' : 'Join this client to Halo');
+      bar.append(cpButton(label, () => openHaloLinkPicker(data.client, row.externalId)));
+      if (change) {
+        bar.append(cpButton('Unlink', () => unlinkFromHalo(data.client), 'small danger'));
       }
       card.append(bar);
     }
@@ -10552,19 +10556,23 @@ function renderClientIntegrations(pane, data) {
   }
 }
 
-// Which Halo client is us.
+// Which Halo client this one is.
 //
-// A search rather than a dropdown, because the record we are after sits
-// in a top level the import deliberately excludes, so the imported set
-// cannot offer it: on 26/11/2026 Lindentech is Halo client 12, in 156
-// Internal Use Only, alongside "do not use" and three test companies.
+// A search rather than a dropdown, because the record somebody is
+// looking for is often outside the import filter: a client being
+// onboarded, or our own company, which lives in 156 Internal Use Only
+// alongside "do not use" and three test companies.
 //
-// Nothing is matched by name. The search is how a person finds the row;
-// choosing it is what writes it down.
-async function openSelfHaloPicker(currentId) {
+// Nothing is matched by name. The search is how a person finds the
+// row; choosing it is what writes it down, and what writing it down
+// means is said out loud before it happens.
+async function openHaloLinkPicker(client, currentId) {
+  const self = client.isSelf === true;
   const body = document.createElement('div');
   body.append(text('p',
-    'Pick the Halo client that is us. Its sites, people and assets are then pulled in the same way a client\'s are. Our name, status and top level stay ours.',
+    self
+      ? 'Pick the Halo client that is us. Its sites, people and assets are then pulled in the same way a client\'s are. Our name, status and top level stay ours.'
+      : `Pick the Halo client that is ${client.name}. From then on this is one record rather than two, and the import keeps it up to date.`,
     'muted'));
 
   const input = document.createElement('input');
@@ -10581,17 +10589,6 @@ async function openSelfHaloPicker(currentId) {
   };
   say('Type at least two letters.');
 
-  const choose = async (candidate) => {
-    try {
-      await api('/api/clients/self/halo', { method: 'PUT', body: { haloId: candidate.haloId } });
-      closeModal();
-      toast(`Our company is Halo client ${candidate.haloId}, ${candidate.name}`, 'good');
-      await openClient(state.client.data.client.id, 'integrations');
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  };
-
   const draw = (candidates) => {
     if (candidates.length === 0) {
       say('Halo returned nothing for that. It searches the client name.');
@@ -10607,10 +10604,14 @@ async function openSelfHaloPicker(currentId) {
       if (candidate.topLevelName) facts.push(candidate.topLevelName);
       if (candidate.inactive) facts.push('inactive in Halo');
       left.append(text('div', facts.join(' · '), 'muted'));
+      // A top level the import does not bring in is the difference
+      // between a link that pulls and a link that only points, and it
+      // is not something to find out a day later.
+      if (!candidate.inFilter) left.append(text('span', 'outside the import filter', 'chip warn'));
       line.append(left);
       line.append(String(candidate.haloId) === String(currentId ?? '')
         ? text('span', 'already linked', 'chip ok')
-        : cpButton('This is us', () => choose(candidate)));
+        : cpButton(self ? 'This is us' : 'This is them', () => confirmHaloLink(client, candidate)));
       results.append(line);
     }
   };
@@ -10629,7 +10630,7 @@ async function openSelfHaloPicker(currentId) {
       const mine = (run += 1);
       say('Asking Halo...');
       try {
-        const payload = await api(`/api/clients/self/halo/candidates?q=${encodeURIComponent(term)}`);
+        const payload = await api(`/api/clients/halo/candidates?q=${encodeURIComponent(term)}`);
         // A slow answer to an old search must not land on a new one.
         if (mine !== run) return;
         draw(payload.candidates ?? []);
@@ -10640,29 +10641,84 @@ async function openSelfHaloPicker(currentId) {
     }, 350);
   });
 
-  openModal('Which Halo client is us', body);
+  openModal(self ? 'Which Halo client is us' : `Which Halo client is ${client.name}`, body);
 }
 
-async function unlinkSelfFromHalo() {
+// What joining actually does, before it is done.
+//
+// Hand written beats imported everywhere else in this product. This is
+// the one place somebody deliberately hands a record over, so it is
+// the one place that has to say so in the words of this client: the
+// name Halo has, the name we have, and which one wins from now on.
+function confirmHaloLink(client, candidate) {
+  const self = client.isSelf === true;
+  const body = document.createElement('div');
+  const lines = [];
+
+  if (self) {
+    lines.push(`Our own company becomes Halo client ${candidate.haloId}, ${candidate.name}. Its sites, people and assets are pulled from then on. Our name, status and top level stay ours, and no sync changes them.`);
+  } else {
+    lines.push(`${client.name} becomes Halo client ${candidate.haloId}, ${candidate.name}.`);
+    if (candidate.name !== client.name) {
+      lines.push(`The names differ. Halo calls it "${candidate.name}" and it is "${client.name}" here, and from now on Halo's is the one that wins.`);
+    }
+    if (client.source !== 'halo') {
+      lines.push('This client was typed in here rather than imported. Joining it puts it in the import, so its name, top level and status come from Halo from the next run.');
+    }
+    if (!candidate.inFilter) {
+      lines.push(`The import filter does not include ${candidate.topLevelName ?? 'that top level'}, so nothing will be pulled for it and the next preview will list it as in VersionFour but not in the filtered Halo set. The link still points somewhere, and Open in Halo still works.`);
+    }
+  }
+
+  for (const line of lines) body.append(text('p', line, 'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  actions.append(cpButton('Cancel', closeModal));
+  actions.append(cpButton('Join them', async () => {
+    try {
+      await api(`/api/clients/${client.id}/halo`, {
+        method: 'PUT',
+        body: { haloId: candidate.haloId, version: client.version },
+      });
+      closeModal();
+      toast(self
+        ? `Our company is Halo client ${candidate.haloId}, ${candidate.name}`
+        : `${client.name} is Halo client ${candidate.haloId}`, 'good');
+      await openClient(client.id, 'integrations');
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'small primary'));
+  body.append(actions);
+  openModal(self ? 'Link our company to Halo' : `Link ${client.name} to Halo`, body);
+}
+
+function unlinkFromHalo(client) {
+  const self = client.isSelf === true;
   const body = document.createElement('div');
   body.append(text('p',
-    'Unlinking stops anything further being pulled in for us. What has already been pulled stays, and keeps saying where it came from and when: deleting it is a separate decision, made on the records themselves.',
+    self
+      ? 'Unlinking stops anything further being pulled in for us. What has already been pulled stays, and keeps saying where it came from and when: deleting it is a separate decision, made on the records themselves.'
+      : `Unlinking stops the import seeing ${client.name}, so nothing further is pulled in or kept up to date for it. What has already been pulled stays, and keeps saying where it came from and when.`,
     'muted'));
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
   actions.append(cpButton('Cancel', closeModal));
   actions.append(cpButton('Unlink', async () => {
     try {
-      await api('/api/clients/self/halo', { method: 'DELETE' });
+      await api(`/api/clients/${client.id}/halo?version=${client.version}`, { method: 'DELETE' });
       closeModal();
-      toast('Our company is no longer linked to Halo', 'good');
-      await openClient(state.client.data.client.id, 'integrations');
+      toast(self
+        ? 'Our company is no longer linked to Halo'
+        : `${client.name} is no longer linked to Halo`, 'good');
+      await openClient(client.id, 'integrations');
     } catch (err) {
       toast(err.message, 'bad');
     }
   }, 'small danger'));
   body.append(actions);
-  openModal('Unlink our company from Halo', body);
+  openModal(self ? 'Unlink our company from Halo' : `Unlink ${client.name} from Halo`, body);
 }
 
 // Domains, Internet, VPN, Voice, Backups and the two application

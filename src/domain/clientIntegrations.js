@@ -44,11 +44,11 @@ const SENTENCE = Object.freeze({
   notBuilt: 'Nothing reads from this yet. It is in the connector list, not in the product.',
 });
 
-// Our own company is the one client whose Halo join can be edited here,
-// and the two sentences above are wrong about it in both directions. A
-// client is joined by the import, which matches on the Halo id. We are
-// joined by somebody typing it, and what the join brings is narrower:
-// our sites, people and assets, never our name. See migration 041.
+// Any client's Halo join can be set here. Our own company's is the one
+// that means something different, and the two sentences above are wrong
+// about it in both directions: a client that is joined is in the import
+// and is kept up to date by it, while we are joined for what hangs off
+// the record and never for the record itself. See migration 041.
 const SELF_SENTENCE = Object.freeze({
   mapped: 'Joined to the Halo client that is us. Sites, people and assets are pulled from it, and each of those says on its own screen when it was last pulled. Our name, status and top level are ours, and no sync changes them.',
   connectedNotMapped: 'Halo is connected, but nobody has said which Halo client is us. Until somebody does, nothing here is pulled in and everything about us was typed by a person.',
@@ -81,9 +81,12 @@ export function describeClientIntegrations({
       externalId,
     });
 
-    // Only our own company, only Halo, and only when the credentials are
-    // actually there: a button that cannot work is worse than no button.
-    const linkable = isSelf && entry.provider === 'halo' && configuredHere;
+    // Any client, not only our own company: one may be documented here
+    // before it exists in the PSA, and the two have to become one row
+    // when it does. Halo alone, because Halo is the only join that
+    // exists on `clients`, and only when the credentials are actually
+    // there: a button that cannot work is worse than no button.
+    const linkable = entry.provider === 'halo' && configuredHere;
 
     return {
       kind: entry.kind,
@@ -91,7 +94,8 @@ export function describeClientIntegrations({
       name: entry.label,
       category: entry.category ?? null,
       state,
-      detail: (linkable ? SELF_SENTENCE[state] : null) ?? SENTENCE[state],
+      detail: (isSelf && entry.provider === 'halo' ? SELF_SENTENCE[state] : null)
+        ?? SENTENCE[state],
       // The server decides what can be edited, not the browser.
       linkable,
       externalId: externalId === null || externalId === undefined ? null : String(externalId),

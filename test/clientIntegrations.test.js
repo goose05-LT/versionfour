@@ -98,7 +98,10 @@ test('nothing joined says so rather than reading as empty', () => {
 // Our own company is the one client whose Halo join is typed rather than
 // matched, and the two sentences the other clients get are wrong about it
 // in both directions.
-test('our own company is the only one that can be joined from here', () => {
+test('any client can be joined to Halo, and only Halo', () => {
+  // Glyn, 26/11/2026: "someone might add a client manually and link
+  // later when they move to HaloPSA." So this is not a feature of our
+  // own company. What differs for us is the sentence, not the button.
   const us = describeClientIntegrations({
     catalogue: CATALOGUE,
     configured: [{ kind: 'psa', provider: 'halo', enabled: true }],
@@ -107,7 +110,8 @@ test('our own company is the only one that can be joined from here', () => {
   const halo = row(us, 'halo');
   assert.equal(halo.linkable, true);
   assert.match(halo.detail, /nobody has said which Halo client is us/);
-  // One client, one system. Nothing else grows a button.
+  // One system. Nothing else grows a button, because nothing else has
+  // a join on `clients` to write to.
   assert.equal(row(us, 'ninja').linkable, false);
 
   const them = describeClientIntegrations({
@@ -115,7 +119,9 @@ test('our own company is the only one that can be joined from here', () => {
     configured: [{ kind: 'psa', provider: 'halo', enabled: true }],
     client: { haloId: null },
   });
-  assert.equal(row(them, 'halo').linkable, false);
+  assert.equal(row(them, 'halo').linkable, true);
+  // And an ordinary client gets the ordinary sentence, not ours.
+  assert.match(row(them, 'halo').detail, /not joined to anything in it/);
 });
 
 test('a button that cannot work is worse than no button', () => {

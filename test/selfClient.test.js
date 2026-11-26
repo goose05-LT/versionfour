@@ -30,19 +30,27 @@ describe('the self routes', () => {
     assert.match(source, /router\.post\('\/self', requireAdmin/);
   });
 
-  it('matches the Halo link routes before /:id too', () => {
-    // /self/halo is two segments, so /:id cannot swallow it, but
+  it('matches the Halo search before /:id too', () => {
+    // /halo/candidates is two segments, so /:id cannot swallow it, but
     // declaring it below would still be the habit that eventually does.
-    const halo = source.indexOf(`router.put('/self/halo'`);
+    const halo = source.indexOf(`router.get('/halo/candidates'`);
     const byId = source.indexOf(`router.get('/:id'`);
     assert.ok(halo > -1 && halo < byId);
   });
 
-  it('only lets an administrator say which Halo client is us', () => {
-    // It decides whose people and assets arrive wearing our name.
-    assert.match(source, /router\.put\('\/self\/halo', requireAdmin/);
-    assert.match(source, /router\.delete\('\/self\/halo', requireAdmin/);
-    assert.match(source, /router\.get\('\/self\/halo\/candidates', requireAdmin/);
+  it('only lets an administrator say which Halo client a client is', () => {
+    // It decides whose people and assets arrive under this name, and
+    // for a hand written client it hands the name over to Halo.
+    assert.match(source, /router\.put\('\/:id\/halo', requireAdmin/);
+    assert.match(source, /router\.delete\('\/:id\/halo', requireAdmin/);
+    assert.match(source, /router\.get\('\/halo\/candidates', requireAdmin/);
+  });
+
+  it('takes a version on both, so two people cannot both be right', () => {
+    const link = source.slice(source.indexOf(`router.put('/:id/halo'`));
+    assert.match(link.slice(0, 900), /The version is missing/);
+    const unlink = source.slice(source.indexOf(`router.delete('/:id/halo'`));
+    assert.match(unlink.slice(0, 900), /The version is missing/);
   });
 });
 
@@ -174,7 +182,8 @@ describe('our own company, linked to Halo', { skip: live ? false : 'no DATABASE_
   });
 
   it('can be linked, and stays ours', async () => {
-    const linked = await clientStore.linkSelfToHalo(tenantId, HALO_ID);
+    const before = await clientStore.findSelf(tenantId);
+    const linked = await clientStore.setHaloLink(tenantId, selfId, HALO_ID, before.version);
     assert.equal(linked.haloId, HALO_ID);
     assert.equal(linked.isSelf, true);
     // The link says where to read from. It does not say where the row
@@ -251,7 +260,8 @@ describe('our own company, linked to Halo', { skip: live ? false : 'no DATABASE_
   });
 
   it('can be unlinked, and what was pulled is left alone', async () => {
-    const unlinked = await clientStore.unlinkSelf(tenantId);
+    const before = await clientStore.findSelf(tenantId);
+    const unlinked = await clientStore.setHaloLink(tenantId, selfId, null, before.version);
     assert.equal(unlinked.haloId, null);
     assert.equal(unlinked.isSelf, true);
     const rows = await clientStore.listForPull(tenantId);
