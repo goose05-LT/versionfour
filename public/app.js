@@ -3686,6 +3686,42 @@ $('user-form').addEventListener('submit', async (event) => {
   }
 });
 
+// --- which copy of this file is running -------------------------------------
+//
+// `git archive` substitutes the commit into this string at deploy time,
+// because public/app.js is marked export-subst. A working tree keeps
+// the placeholder and calls itself local.
+//
+// 26/11/2026, after Glyn twice could not see a control that was in the
+// deployed code: a browser holding an older app.js looks exactly like a
+// feature that was never built, and neither of us could tell which we
+// were looking at. Now the page can.
+const BUILD_RAW = '$Format:%H$';
+const BUILD = BUILD_RAW.startsWith('$Format') ? 'local' : BUILD_RAW.slice(0, 7);
+
+async function checkBuild() {
+  let served = null;
+  try {
+    const health = await (await fetch('/healthz')).json();
+    served = health?.build?.commit ?? null;
+  } catch {
+    // A health check that does not answer says nothing about which
+    // copy this is, so it says nothing at all.
+    return;
+  }
+  if (!served || served === 'unknown' || BUILD === 'local' || served === BUILD) return;
+
+  const bar = document.createElement('div');
+  bar.className = 'notice warn';
+  bar.append(text('span',
+    `This page is an older copy of VersionFour, ${BUILD}. The server is running ${served}, so things that were added since are not on your screen. Reload to catch up.`));
+  const reload = text('button', 'Reload', 'small');
+  reload.type = 'button';
+  reload.addEventListener('click', () => window.location.reload());
+  bar.append(reload);
+  $('app').prepend(bar);
+}
+
 // --- boot -------------------------------------------------------------------
 
 async function start() {
@@ -3701,7 +3737,12 @@ async function start() {
   $('signin').hidden = true;
   $('app').hidden = false;
   $('who').textContent = payload.user.name;
-  $('how').textContent = payload.user.email;
+  // The role, said plainly, because half the controls in this product
+  // are drawn for administrators only and somebody who cannot see one
+  // has no way of telling whether that is why.
+  $('how').textContent = `${payload.user.email} · ${payload.user.role === 'admin' ? 'Administrator' : 'Member'}`;
+
+  await checkBuild();
 
   const isAdmin = payload.user.role === 'admin';
   // Every admin-only control, not just the nav ones. Scoping this to the nav
@@ -9671,8 +9712,31 @@ async function renderClientOverview(pane, data) {
   // anything." He was looking in the right place; the control was in
   // the wrong one. It is in both now, because Connected systems is
   // still where somebody goes to ask about every system at once.
+  // And when there is no button, the card says why there is no button.
+  //
+  // Glyn, twice, on a deployed build: "i still dont see anything." A
+  // control that is simply absent is the one failure this product is
+  // meant not to have, because absent and not-allowed and not-possible
+  // look identical and only one of them is anybody's job. Hiding is
+  // not access control either way: the server decides, and the screen
+  // says which answer it gave.
   const halo = (data.integrations?.rows ?? []).find((row) => row.provider === 'halo');
-  if (halo?.linkable && state.user.role === 'admin') {
+  const admin = state.user?.role === 'admin';
+  if (!halo) {
+    from.append(text('p',
+      'This screen could not work out whether Halo is connected, so it is not offering to join this client to anything.',
+      'muted'));
+  } else if (!admin) {
+    from.append(text('p',
+      `Which Halo client this is can only be changed by an administrator. You are signed in as ${state.user?.name ?? 'a member'}.`,
+      'muted'));
+  } else if (!halo.linkable) {
+    from.append(text('p',
+      'Nobody has given VersionFour credentials for Halo, so there is nothing to search and nothing to join this client to. Admin, Integrations, HaloPSA is where that starts.',
+      'muted'));
+  }
+
+  if (halo?.linkable && admin) {
     const actions = document.createElement('div');
     actions.className = 'toolbar';
     const label = client.isSelf

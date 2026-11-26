@@ -4,6 +4,7 @@
 // requests is a process whose schema is known good.
 
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,6 +43,39 @@ import * as clientStore from './stores/clientStore.js';
 import { ensureSelf } from './provisioning/provisionService.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
+
+// Which commit this process is running.
+//
+// build.json is marked export-subst in .gitattributes, so `git archive`
+// writes the real values into the deployed copy and the working tree
+// keeps the placeholders. Read once at boot: it cannot change under a
+// running process, and a file read per health check is a file read per
+// health check.
+//
+// 26/11/2026: added because a deploy failed on an expired token, the
+// failure scrolled past, and the check that was supposed to catch it
+// grepped the served file for a phrase that turned out to be split
+// across two lines. "Is this running" should not be a guess.
+const buildStamp = (() => {
+  let stamp;
+  return () => {
+    if (stamp) return stamp;
+    try {
+      const raw = JSON.parse(
+        readFileSync(fileURLToPath(new URL('../build.json', import.meta.url)), 'utf8'),
+      );
+      const unresolved = typeof raw.commit !== 'string' || raw.commit.startsWith('$Format');
+      stamp = unresolved
+        ? { commit: 'local', committedAt: null, subject: 'not deployed, running from a working tree' }
+        : { commit: raw.commit.slice(0, 7), committedAt: raw.committedAt, subject: raw.subject };
+    } catch {
+      // Absent is not empty: a missing stamp is not a claim about
+      // which commit this is.
+      stamp = { commit: 'unknown', committedAt: null, subject: null };
+    }
+    return stamp;
+  };
+})();
 
 // Resolved once at boot. VersionFour serves one tenant per process.
 let currentTenant = null;
@@ -98,6 +132,11 @@ export function createApp({ tenant = currentTenant } = {}) {
     const health = {
       ok: true,
       service: 'versionfour',
+      // Which commit is actually running. `git archive` substitutes it
+      // into build.json at deploy time, so this is the deployed code
+      // saying so rather than anybody's belief about it. A working tree
+      // has the unsubstituted placeholder and says 'local'.
+      build: buildStamp(),
       tenant: tenant?.slug ?? null,
       database: 'unknown',
       entra: config.entra.configured ? 'configured' : 'not configured',
@@ -203,6 +242,7 @@ export async function boot({ log = console } = {}) {
   }
 
   log.info(`[boot] versionfour starting, env ${config.nodeEnv}, origin ${config.publicOrigin}`);
+  log.info(`[boot] build ${buildStamp().commit}${buildStamp().subject ? `, ${buildStamp().subject}` : ''}`);
 
   const result = await migrate({ log });
   if (result.applied.length > 0) {

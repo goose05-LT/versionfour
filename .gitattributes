@@ -1,0 +1,10 @@
+# git archive fills these in at deploy time, so the running app can say
+# which commit it is. Without it the only way to know whether a deploy
+# landed is to grep the served file for a string you hope is unique,
+# which on 26/11/2026 told me a deploy had worked when it had not.
+build.json export-subst
+
+# The same for the single page app, so a browser holding an old copy can
+# notice and say so rather than quietly showing a screen without the
+# control somebody was told to press.
+public/app.js export-subst
