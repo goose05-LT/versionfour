@@ -184,3 +184,30 @@ add button rather than the green slab it was.
 - A client that does a universal thing differently cannot yet say so on
   the universal document. The link table would carry it.
 - Backups of all this, which is the next thing Glyn asked for.
+
+## The dialog, again, 26/11/2026
+
+Glyn, with a screenshot of the New document dialog: "this is what i
+see when I create. Looks too narrow and not what i asked for."
+
+Right, and it was the same mistake twice in one afternoon. The section
+editor was moved onto the page and the thing that *makes* a document
+was left as a 600px column of seven stacked fields that somebody has
+to get through before typing a word.
+
+**Creating is a page now.** The title at the size it will be read at,
+the headings it will start with shown before it exists, and the filing
+beside it: kind, tags, technology domain, status, review date. One
+button, "Create and start writing", which lands on the document.
+
+**The details moved beside the document too.** No Edit details dialog:
+kind, status, domain, tags, review date and site are controls in a
+column next to what you are writing, and each saves on its own as soon
+as it changes. Changing the review date and changing the domain are
+two separate decisions, and batching them behind one Save is what made
+it a form in the first place.
+
+What is left in a dialog is **Rename**, deliberately: the title is the
+one edit the naming convention has an opinion about, and it is worth a
+moment's thought rather than a stray keystroke in a field you are
+tabbing past.

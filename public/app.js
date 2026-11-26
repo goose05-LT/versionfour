@@ -9991,8 +9991,8 @@ async function renderClientDocuments(pane) {
     'muted'));
   const actions = document.createElement('div');
   actions.className = 'toolbar';
-  actions.append(cpButton('New document', () => editDocumentDetails(null, {
-    scope: 'client', clientId, after: () => refreshClientSection(),
+  actions.append(cpButton('New document', () => newDocumentPage({
+    scope: 'client', clientId, back: () => refreshClientSection(),
   }), 'small'));
   head.append(actions);
 
@@ -10193,8 +10193,8 @@ $('knowledge-kind').addEventListener('change', (event) => {
   state.knowledge.kind = event.target.value;
   loadKnowledge();
 });
-$('knowledge-new').addEventListener('click', () => editDocumentDetails(null, {
-  scope: 'universal', after: () => loadKnowledge(),
+$('knowledge-new').addEventListener('click', () => newDocumentPage({
+  scope: 'universal', paneId: 'knowledge-pane', back: () => loadKnowledge(),
 }));
 
 // How we do a thing everywhere, on a client's page.
@@ -10291,6 +10291,373 @@ function readingWidth(on) {
   }
 }
 
+// What is known about a document, beside the document.
+//
+// Every control saves on its own, immediately, against the version it
+// was drawn with. Nothing here is a form with a Save at the bottom:
+// changing the review date and changing the domain are two separate
+// decisions and batching them into one dialog was what made this a
+// form in the first place.
+async function documentAside(doc, result, reopen) {
+  const aside = cpCard(null);
+  aside.className = 'card doc-aside';
+
+  const save = async (patch) => {
+    try {
+      await api(`/api/documents/${doc.id}`, {
+        method: 'PATCH', body: { ...patch, version: doc.version },
+      });
+      toast('Saved', 'ok');
+      await reopen();
+    } catch (err) {
+      toast(err.message, 'bad');
+      await reopen();
+    }
+  };
+
+  aside.append(text('h3', 'What this is'));
+
+  const kind = document.createElement('select');
+  for (const entry of state.docKinds) {
+    const option = document.createElement('option');
+    option.value = entry.key;
+    option.textContent = entry.name;
+    if (doc.kind === entry.key) option.selected = true;
+    kind.append(option);
+  }
+  if (!state.docKinds.some((k) => k.key === doc.kind)) {
+    const option = document.createElement('option');
+    option.value = doc.kind;
+    option.textContent = `${doc.kind}, from before the convention`;
+    option.selected = true;
+    kind.append(option);
+  }
+  // Changing the kind can make the title wrong, and the server says so
+  // rather than renaming behind somebody's back.
+  kind.addEventListener('change', () => save({ kind: kind.value }));
+  aside.append(text('label', 'Kind', 'field-label'));
+  aside.append(kind);
+
+  const status = document.createElement('select');
+  for (const [value, label] of [
+    ['draft', 'Draft, still being written'],
+    ['current', 'Current'],
+    ['superseded', 'Superseded, kept for the record'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if (doc.status === value) option.selected = true;
+    status.append(option);
+  }
+  status.addEventListener('change', () => save({ status: status.value }));
+  aside.append(text('label', 'Status', 'field-label'));
+  aside.append(status);
+
+  let domains = [];
+  try {
+    domains = await api('/api/standards/domains').then((r) => r.domains ?? []);
+  } catch {
+    domains = [];
+  }
+  const domain = document.createElement('select');
+  const noDomain = text('option', 'Not filed yet');
+  noDomain.value = '';
+  domain.append(noDomain);
+  for (const d of domains) {
+    const option = document.createElement('option');
+    option.value = d.id;
+    option.textContent = d.name;
+    if (doc.domainId === d.id) option.selected = true;
+    domain.append(option);
+  }
+  domain.addEventListener('change', () => save({ domainId: domain.value || null }));
+  aside.append(text('label', 'Technology domain', 'field-label'));
+  aside.append(domain);
+
+  const tags = document.createElement('input');
+  tags.type = 'text';
+  tags.value = (doc.tags ?? []).join(', ');
+  tags.placeholder = 'backup, veeam';
+  tags.addEventListener('change', () => save({ tags: tags.value }));
+  aside.append(text('label', 'Tags', 'field-label'));
+  aside.append(tags);
+
+  const review = document.createElement('input');
+  review.type = 'date';
+  review.value = doc.reviewDue ? String(doc.reviewDue).slice(0, 10) : '';
+  review.addEventListener('change', () => save({ reviewDue: review.value || null }));
+  aside.append(text('label', 'Read it again by', 'field-label'));
+  aside.append(review);
+  if (!doc.reviewDue) {
+    aside.append(text('p', 'Nobody has said when this should be read again.', 'muted'));
+  }
+
+  if (doc.scope !== 'universal') {
+    const sites = state.client?.data?.sites ?? [];
+    if (sites.length) {
+      const site = document.createElement('select');
+      const noSite = text('option', 'The whole client');
+      noSite.value = '';
+      site.append(noSite);
+      for (const s of sites) {
+        const option = document.createElement('option');
+        option.value = s.id;
+        option.textContent = s.name;
+        if (doc.siteId === s.id) option.selected = true;
+        site.append(option);
+      }
+      site.addEventListener('change', () => save({ siteId: site.value || null }));
+      aside.append(text('label', 'Site, if it is about one', 'field-label'));
+      aside.append(site);
+    }
+  }
+
+  aside.append(text('h3', 'Where it applies'));
+  aside.append(text('p', doc.scope === 'universal'
+    ? 'Everywhere. It is in Knowledge and on every client, in a group that says it was not written for them.'
+    : `Written about ${doc.clientName ?? 'this client'}, and shown nowhere else.`,
+    'muted'));
+
+  aside.append(text('h3', 'Who and when'));
+  aside.append(cpFacts([
+    ['Written by', doc.createdByName ?? 'somebody who no longer has an account'],
+    ['Last edited by', doc.updatedByName ?? 'nobody since'],
+    ['Version', `v${doc.version}`, 'mono'],
+    ['Last edited', when(doc.updatedAt) ?? 'never', 'when'],
+    ['Earlier versions', String(result.versionCount ?? 0), 'mono'],
+  ]));
+
+  return aside;
+}
+
+// Just the title, because a rename is the one edit that has to be
+// checked against the convention and is worth a moment's thought.
+function renameDocument(doc, after) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Title'));
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = doc.title;
+  wrap.append(input);
+  body.append(wrap);
+
+  const summaryWrap = document.createElement('label');
+  summaryWrap.append(text('span', 'One line, for the list'));
+  const summary = document.createElement('input');
+  summary.type = 'text';
+  summary.value = doc.summary ?? '';
+  summaryWrap.append(summary);
+  body.append(summaryWrap);
+
+  const entry = kindEntry(doc.kind);
+  if (entry?.prefix) {
+    body.append(text('p', `A ${entry.name} document is called "${entry.prefix}something".`, 'muted'));
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  actions.append(cpButton('Cancel', closeModal));
+  actions.append(cpButton('Save', async () => {
+    try {
+      await api(`/api/documents/${doc.id}`, {
+        method: 'PATCH',
+        body: {
+          title: input.value,
+          summary: summary.value.trim() || null,
+          version: doc.version,
+        },
+      });
+      closeModal();
+      toast('Saved', 'ok');
+      await after();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'small primary'));
+  body.append(actions);
+  openModal('Rename', body);
+}
+
+// Writing a new document is a page, not a dialog.
+//
+// Glyn, 26/11/2026, with a screenshot of the dialog: "this is what i
+// see when I create. Looks too narrow and not what i asked for."
+//
+// He is right, and it was the same mistake twice: the section editor
+// was moved onto the page and the thing that makes a document was left
+// in a 600px column of seven stacked fields that you have to get
+// through before you can type a word. A knowledge document is written
+// at the width of the screen, so this is where it starts.
+//
+// What it asks for is the title and the kind. Everything else sits
+// beside the document and can be answered later or never, because
+// making somebody file a document before they have written it is how
+// the document does not get written.
+async function newDocumentPage(options = {}) {
+  const { scope = 'client', clientId = null, paneId = 'cp-pane', back = () => refreshClientSection() } = options;
+  const pane = $(paneId);
+  await ensureDocKinds();
+  readingWidth(true);
+  pane.replaceChildren();
+
+  let domains = [];
+  try {
+    domains = await api('/api/standards/domains').then((r) => r.domains ?? []);
+  } catch {
+    domains = [];
+  }
+
+  const head = cpCard(null);
+  const backBar = document.createElement('div');
+  backBar.className = 'toolbar';
+  backBar.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
+  head.append(backBar);
+  head.append(text('h2', scope === 'universal' ? 'A new document that applies everywhere' : 'A new document'));
+  head.append(text('p', scope === 'universal'
+    ? 'How we do a thing at every client. It will be found under Knowledge and on every client, in a group that says it was not written for them.'
+    : 'Written about this client. If it is true everywhere, write it under Knowledge instead so the other clients can find it.',
+    'muted'));
+  pane.append(head);
+
+  const layout = document.createElement('div');
+  layout.className = 'doc-layout';
+  pane.append(layout);
+
+  const main = cpCard(null);
+  const aside = cpCard(null);
+  layout.append(main, aside);
+
+  // The title, at the size it will be read at.
+  const title = document.createElement('input');
+  title.type = 'text';
+  title.className = 'doc-title-input';
+  main.append(text('label', 'Title', 'field-label'));
+  main.append(title);
+
+  const titleNote = text('p', '', 'muted');
+  main.append(titleNote);
+
+  const summary = document.createElement('input');
+  summary.type = 'text';
+  summary.className = 'doc-summary-input';
+  main.append(text('label', 'One line, so a list is readable without opening anything', 'field-label'));
+  main.append(summary);
+
+  // The headings it will start with, shown before it exists, because
+  // "what am I about to get" is a fair question.
+  const preview = document.createElement('div');
+  preview.className = 'doc-preview';
+  main.append(preview);
+
+  const kind = document.createElement('select');
+  for (const entry of state.docKinds) {
+    const option = document.createElement('option');
+    option.value = entry.key;
+    option.textContent = entry.name;
+    kind.append(option);
+  }
+
+  const drawPreview = () => {
+    const entry = kindEntry(kind.value);
+    preview.replaceChildren(text('p', 'It will start with these headings, and you write into them on the next screen.', 'muted'));
+    for (const heading of entry?.sections ?? []) {
+      const row = document.createElement('div');
+      row.className = 'doc-preview-row';
+      row.append(text('span', heading));
+      if (/internal/i.test(heading)) row.append(text('span', 'not for the client', 'chip warn'));
+      preview.append(row);
+    }
+    titleNote.textContent = entry?.hint ?? '';
+    if (entry?.prefix && !title.value.toLowerCase().startsWith(entry.prefix.toLowerCase())) {
+      title.value = entry.prefix + title.value.replace(/^(how to|troubleshooting)\s+/i, '');
+    }
+  };
+
+  const field = (label, control, hint) => {
+    aside.append(text('label', label, 'field-label'));
+    aside.append(control);
+    if (hint) aside.append(text('p', hint, 'muted'));
+  };
+
+  aside.append(text('h3', 'Filing'));
+  field('Kind', kind, null);
+  kind.addEventListener('change', drawPreview);
+
+  const tags = document.createElement('input');
+  tags.type = 'text';
+  tags.placeholder = 'backup, veeam';
+  field('Tags, separated by commas', tags,
+    'The domain says roughly what this is about. Tags say what it concerns.');
+
+  const domain = document.createElement('select');
+  const noDomain = text('option', 'Not filed yet');
+  noDomain.value = '';
+  domain.append(noDomain);
+  for (const d of domains) {
+    const option = document.createElement('option');
+    option.value = d.id;
+    option.textContent = d.name;
+    domain.append(option);
+  }
+  field('Technology domain', domain, null);
+
+  const status = document.createElement('select');
+  for (const [value, label] of [
+    ['draft', 'Draft, still being written'],
+    ['current', 'Current'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    status.append(option);
+  }
+  field('Status', status, null);
+
+  const review = document.createElement('input');
+  review.type = 'date';
+  field('Read it again by', review,
+    'Optional, and leaving it blank is a choice rather than a pass.');
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const create = cpButton('Create and start writing', async () => {
+    if (!title.value.trim()) return toast('A document needs a title', 'bad');
+    const payload = {
+      title: title.value.trim(),
+      summary: summary.value.trim() || null,
+      kind: kind.value,
+      tags: tags.value,
+      domainId: domain.value || null,
+      status: status.value,
+      reviewDue: review.value || null,
+    };
+    try {
+      const url = scope === 'universal'
+        ? '/api/documents/universal'
+        : `/api/documents/clients/${clientId}`;
+      const created = await api(url, { method: 'POST', body: payload });
+      toast('Created', 'ok');
+      if (scope === 'client') {
+        state.client.counts.documents = (state.client.counts.documents ?? 0) + 1;
+        drawClientNav();
+      }
+      await openDocument(created.document.id, { paneId, back });
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+    return undefined;
+  }, 'small primary');
+  bar.append(create);
+  bar.append(cpButton('Cancel', () => { readingWidth(false); back(); }));
+  main.append(bar);
+
+  drawPreview();
+  title.focus();
+}
+
 // Reading and writing one document.
 //
 // It draws into whichever pane it was given, because a universal
@@ -10346,29 +10713,6 @@ async function openDocument(id, options = {}) {
       result.state.review.state === 'overdue' ? 'notice bad' : 'muted'));
   }
 
-  // The facts Glyn asked to see on a document: who wrote it, which
-  // version this is, when it has to be read again, and what it is
-  // about. On the document rather than in a report nobody opens.
-  head.append(cpFacts([
-    ['Kind', kindName(doc.kind)],
-    ['Technology domain', doc.domainName ?? 'not filed yet',
-      doc.domainName ? '' : 'muted'],
-    ['Written by', doc.createdByName ?? 'somebody who no longer has an account'],
-    ['Last edited by', doc.updatedByName ?? 'nobody since', 'muted'],
-    ['Version', `v${doc.version}`, 'mono'],
-    ['Read it again by', doc.reviewDue ? String(doc.reviewDue).slice(0, 10) : 'no date set',
-      doc.reviewDue ? '' : 'muted'],
-  ]));
-
-  const tags = document.createElement('div');
-  tags.className = 'tag-row';
-  if (doc.tags?.length) {
-    for (const tag of doc.tags) tags.append(text('span', tag, 'tag'));
-  } else {
-    tags.append(text('span', 'No tags. The domain says roughly what this is about; tags say what it concerns.', 'muted'));
-  }
-  head.append(tags);
-
   if (!inConventionHere(doc)) {
     head.append(text('p',
       `This one was named before the convention. A ${kindName(doc.kind)} document is called "${kindPrefix(doc.kind) ?? 'the thing it is about'}". Nothing has been renamed: that is yours to do, or to leave.`,
@@ -10377,9 +10721,7 @@ async function openDocument(id, options = {}) {
 
   const actions = document.createElement('div');
   actions.className = 'toolbar';
-  actions.append(cpButton('Edit details', () => editDocumentDetails(doc, {
-    scope: doc.scope, clientId: doc.clientId, after: reopen,
-  })));
+  actions.append(cpButton('Rename', () => renameDocument(doc, reopen)));
   actions.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
   actions.append(cpButton(
     result.versionCount ? `History (${result.versionCount})` : 'History',
@@ -10388,6 +10730,13 @@ async function openDocument(id, options = {}) {
   actions.append(cpButton('Delete', () => deleteDocument(doc)));
   head.append(actions);
   pane.append(head);
+
+  // The document on the left at the width of the page, what is known
+  // about it on the right. Not in a dialog: the details are read while
+  // the document is read, and changed without leaving it.
+  const layout = document.createElement('div');
+  layout.className = 'doc-layout';
+  pane.append(layout);
 
   const body = cpCard(null);
   const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
@@ -10421,7 +10770,8 @@ async function openDocument(id, options = {}) {
     }
     body.append(block);
   }
-  pane.append(body);
+  layout.append(body);
+  layout.append(await documentAside(doc, result, reopen));
 
   // What this document is the evidence for. Being filed under a technology
   // domain says roughly what it is about; this says what it supports, and
@@ -10437,225 +10787,6 @@ async function openDocument(id, options = {}) {
   });
 }
 
-async function editDocumentDetails(doc, options = {}) {
-  const scope = options.scope ?? doc?.scope ?? 'client';
-  const clientId = options.clientId ?? state.client?.id ?? null;
-  const after = options.after ?? (() => refreshClientSection());
-  let domains = [];
-  let kinds = { kinds: [], inUse: [], tags: [] };
-  try {
-    [domains, kinds] = await Promise.all([
-      api('/api/standards/domains').then((r) => r.domains ?? []),
-      api('/api/documents/kinds'),
-    ]);
-  } catch (err) {
-    toast(err.message, 'bad');
-    return;
-  }
-
-  const body = document.createElement('div');
-  body.className = 'form';
-
-  const titleWrap = document.createElement('label');
-  titleWrap.append(text('span', 'Title'));
-  const title = document.createElement('input');
-  title.type = 'text';
-  title.value = doc?.title ?? '';
-  titleWrap.append(title);
-  body.append(titleWrap);
-
-  const summaryWrap = document.createElement('label');
-  summaryWrap.append(text('span', 'One line, for the list'));
-  const summary = document.createElement('input');
-  summary.type = 'text';
-  summary.value = doc?.summary ?? '';
-  summaryWrap.append(summary);
-  body.append(summaryWrap);
-
-  // Kind first, because it decides what the title has to look like.
-  // Three of them, and they say what shape the document is. What it is
-  // about is the technology domain and the tags.
-  const kindWrap = document.createElement('label');
-  kindWrap.append(text('span', 'Kind'));
-  const kind = document.createElement('select');
-  for (const entry of kinds.kinds ?? []) {
-    const option = document.createElement('option');
-    option.value = entry.key;
-    option.textContent = entry.name;
-    if ((doc?.kind ?? 'how-to') === entry.key) option.selected = true;
-    kind.append(option);
-  }
-  // A document written before the convention keeps its kind, visibly,
-  // rather than being changed to one of the three by the act of opening
-  // this dialog.
-  if (doc && !(kinds.kinds ?? []).some((k) => k.key === doc.kind)) {
-    const option = document.createElement('option');
-    option.value = doc.kind;
-    option.textContent = `${doc.kind}, from before the convention`;
-    option.selected = true;
-    kind.append(option);
-  }
-  kindWrap.append(kind);
-  body.append(kindWrap);
-
-  const kindHint = text('p', '', 'muted');
-  body.append(kindHint);
-
-  // The prefix is typed for somebody rather than demanded of them.
-  const applyKind = () => {
-    const entry = (kinds.kinds ?? []).find((k) => k.key === kind.value);
-    kindHint.textContent = entry?.hint ?? 'Kept as it is, and not renamed.';
-    if (!entry?.prefix) return;
-    if (!title.value.toLowerCase().startsWith(entry.prefix.toLowerCase())) {
-      title.value = entry.prefix + title.value.replace(/^(how to|troubleshooting)\s+/i, '');
-    }
-  };
-  kind.addEventListener('change', applyKind);
-  if (doc) {
-    kindHint.textContent = (kinds.kinds ?? []).find((k) => k.key === kind.value)?.hint
-      ?? 'Kept as it is, and not renamed.';
-  } else {
-    applyKind();
-  }
-
-  const tagsWrap = document.createElement('label');
-  tagsWrap.append(text('span', 'Tags, separated by commas'));
-  const tags = document.createElement('input');
-  tags.type = 'text';
-  tags.setAttribute('list', 'doc-tags');
-  tags.value = (doc?.tags ?? []).join(', ');
-  const tagList = document.createElement('datalist');
-  tagList.id = 'doc-tags';
-  for (const row of kinds.tags ?? []) {
-    const option = document.createElement('option');
-    option.value = row.tag;
-    option.textContent = `${row.count} document${row.count === 1 ? '' : 's'}`;
-    tagList.append(option);
-  }
-  tagsWrap.append(tags, tagList);
-  body.append(tagsWrap);
-
-  const domainWrap = document.createElement('label');
-  domainWrap.append(text('span', 'Technology domain'));
-  const domain = document.createElement('select');
-  const noDomain = text('option', 'Not filed yet');
-  noDomain.value = '';
-  domain.append(noDomain);
-  for (const d of domains) {
-    const option = document.createElement('option');
-    option.value = d.id;
-    option.textContent = d.name;
-    if (doc?.domainId === d.id) option.selected = true;
-    domain.append(option);
-  }
-  domainWrap.append(domain);
-  body.append(domainWrap);
-
-  const siteWrap = document.createElement('label');
-  siteWrap.append(text('span', 'Site, if it is about one'));
-  const site = document.createElement('select');
-  const noSite = text('option', 'The whole client');
-  noSite.value = '';
-  site.append(noSite);
-  // A universal document is about no client, so it is about no site.
-  for (const s of (scope === 'universal' ? [] : state.client?.data?.sites ?? [])) {
-    const option = document.createElement('option');
-    option.value = s.id;
-    option.textContent = s.name;
-    if (doc?.siteId === s.id) option.selected = true;
-    site.append(option);
-  }
-  siteWrap.append(site);
-  // A universal document is about no client, so it is about no site.
-  if (scope !== 'universal') body.append(siteWrap);
-
-  const statusWrap = document.createElement('label');
-  statusWrap.append(text('span', 'Status'));
-  const status = document.createElement('select');
-  for (const [value, label] of [
-    ['draft', 'Draft, still being written'],
-    ['current', 'Current'],
-    ['superseded', 'Superseded, kept for the record'],
-  ]) {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    if ((doc?.status ?? 'draft') === value) option.selected = true;
-    status.append(option);
-  }
-  statusWrap.append(status);
-  body.append(statusWrap);
-
-  const reviewWrap = document.createElement('label');
-  reviewWrap.append(text('span', 'Read it again by'));
-  const review = document.createElement('input');
-  review.type = 'date';
-  review.value = doc?.reviewDue ? String(doc.reviewDue).slice(0, 10) : '';
-  reviewWrap.append(review);
-  body.append(reviewWrap);
-  body.append(text('p',
-    'Optional, and leaving it blank is a choice rather than a pass. Documentation nobody rereads goes wrong quietly.',
-    'muted'));
-
-  const actions = document.createElement('div');
-  actions.className = 'modal-actions';
-  const save = text('button', doc ? 'Save' : 'Create', 'primary');
-  save.type = 'button';
-  save.addEventListener('click', async () => {
-    if (!title.value.trim()) return toast('A document needs a title', 'bad');
-    const payload = {
-      title: title.value.trim(),
-      summary: summary.value.trim() || null,
-      kind: kind.value,
-      tags: tags.value,
-      domainId: domain.value || null,
-      siteId: scope === 'universal' ? null : (site.value || null),
-      status: status.value,
-      reviewDue: review.value || null,
-    };
-    try {
-      if (doc) {
-        await api(`/api/documents/${doc.id}`, {
-          method: 'PATCH', body: { ...payload, version: doc.version },
-        });
-        closeModal();
-        toast('Saved', 'ok');
-        await after();
-      } else if (scope === 'universal') {
-        // Applies everywhere, so it is filed against nobody and found
-        // under Knowledge and on every client.
-        const created = await api('/api/documents/universal', {
-          method: 'POST', body: payload,
-        });
-        closeModal();
-        toast('Created', 'ok');
-        await openDocument(created.document.id, {
-          paneId: 'knowledge-pane', back: () => loadKnowledge(),
-        });
-      } else {
-        const created = await api(`/api/documents/clients/${clientId}`, {
-          method: 'POST', body: payload,
-        });
-        closeModal();
-        toast('Created', 'ok');
-        // The count in the left hand nav is part of the page, and a count
-        // that is one behind is the small version of a stale page that
-        // looks fresh.
-        state.client.counts.documents = (state.client.counts.documents ?? 0) + 1;
-        drawClientNav();
-        openDocument(created.document.id);
-      }
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-    return undefined;
-  });
-  actions.append(save);
-  body.append(actions);
-
-  const newTitle = scope === 'universal' ? 'New document, applies everywhere' : 'New document';
-  openModal(doc ? `Edit ${doc.title}` : newTitle, body);
-}
 
 function addDocumentSection(doc, after) {
   const body = document.createElement('div');

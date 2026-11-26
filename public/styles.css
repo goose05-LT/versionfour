@@ -1828,3 +1828,56 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 
 button.tag.clickable { cursor: pointer; }
 button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
+
+/* The document and what is known about it, side by side. Writing is
+   the wide half; the filing sits beside it and is changed without
+   leaving the page. One column once there is not room for two. */
+.doc-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1000px) {
+  .doc-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.doc-aside h3 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-faint); }
+.doc-aside h3:first-child { margin-top: 0; }
+.doc-aside select,
+.doc-aside input { width: 100%; }
+
+.field-label {
+  display: block;
+  font-size: 12px;
+  color: var(--ink-faint);
+  margin: 8px 0 2px;
+}
+
+/* A title typed at the size it will be read at. */
+.doc-title-input {
+  width: 100%;
+  font-size: 22px;
+  font-weight: 600;
+  padding: 8px 10px;
+}
+
+.doc-summary-input { width: 100%; }
+
+/* What the headings will be, before the document exists. */
+.doc-preview {
+  margin: 14px 0;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--surface-sunk);
+}
+
+.doc-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-weight: 600;
+}
