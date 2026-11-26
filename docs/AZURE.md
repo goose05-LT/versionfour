@@ -328,3 +328,38 @@ az postgres flexible-server firewall-rule delete --resource-group versionfour-rg
 That open question is now closed: the Lindentech tenant is the only tenant
 these subscriptions belong to, so VersionFour signs in against the same one
 as Runway.
+
+---
+
+## Knowing a deploy landed, 26/11/2026
+
+`/healthz` reports the commit:
+
+```bash
+curl -s https://versionfour-lindentech.azurewebsites.net/healthz
+```
+
+```json
+{"ok":true,"service":"versionfour","build":{"commit":"a5756da","subject":"..."}}
+```
+
+Compare it with `git rev-parse --short HEAD`. If they differ, the deploy
+did not land, whatever the command printed.
+
+`build.json` and `public/app.js` are marked `export-subst` in
+`.gitattributes`, so `git archive` writes the commit into both. The
+working tree keeps the placeholder and calls itself `local`.
+
+It is here because of 26/11/2026: `az webapp deploy` failed on an expired
+refresh token under conditional access, the error scrolled past the tail
+of the output, and the check meant to catch it grepped the served file
+for a phrase that turned out to be split across two comment lines. So a
+deploy was reported as live while production ran the previous build.
+
+**`az login` expires every six hours** under the tenant's conditional
+access policy. The failure is `AADSTS70043` and it is not a deploy
+problem.
+
+The browser carries the same stamp and compares itself to `/healthz` at
+sign in, so a page held in an old tab says so and offers a reload rather
+than silently missing whatever was added since.
