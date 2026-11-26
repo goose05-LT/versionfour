@@ -1,0 +1,224 @@
+# Multi tenant, from here on
+
+Written 26/11/2026, before anything is built.
+
+Glyn: *"I want to make this multi tenanted. I want to make our company
+not a client. When you first sign up your company becomes its own
+area. If we go to market this needs to spin up instances. I will have
+a global catalogue of knowledge articles and processes that when you
+join you get. So if you add NinjaRMM there will be KBs for setting up
+the integration in here already. I would also want to build global
+standards so they get pushed out of the box. From this point forward
+the lens needs to be multi tenanted."*
+
+---
+
+## The good news: most of it is already done
+
+CLAUDE.md has said since the first migration that every table carries
+`tenant_id`, *"because adding it later means editing every query in
+the codebase on the same afternoon"*. That call has paid off. An
+audit of where things stand:
+
+| | |
+|---|---|
+| Every table has `tenant_id` | yes |
+| Users belong to a tenant | `users.tenant_id` |
+| Sessions carry a tenant | `req.user.tenantId` comes off the session row |
+| Stores take `tenantId` first and scope every query | yes, with four deliberate exceptions |
+| Nothing in `src/` hardcodes the Lindentech id | correct, one throwaway script aside |
+
+The four exceptions are right: the audit writer takes it on the
+entry, and session and auth-flow lookups are by an unguessable id
+where the id *is* the credential.
+
+So the data layer is already multi tenant. Three things are not.
+
+### 1. The tenant is chosen at boot, not per request
+
+```js
+req.tenantId = tenant?.id ?? null;   // captured once, from TENANT_SLUG
+```
+
+One process serves exactly one tenant. That is not a bug today and it
+is the fork in the road below.
+
+### 2. Content is seeded by migrations, pinned to one tenant
+
+Technology domains, standards, onboarding roles, plan groups, the
+plan feature added yesterday: all seeded in migrations against the
+literal Lindentech UUID. Systems and teams are seeded `FROM tenants`,
+so a second tenant row would get those and none of the rest.
+
+**A second tenant created today would come up half furnished.**
+
+### 3. There is nowhere to document ourselves
+
+Lindentech is not a client row, which is what Glyn wants. But
+documents, processes, assets, networks and contacts all hang off
+`client_id`, so there is no home for how Lindentech supports itself.
+Systems is the only screen that is about us, and it is under Admin.
+
+---
+
+## The fork: how many deployments
+
+This is the decision everything else hangs off, and it is Glyn's.
+
+### One deployment per tenant
+
+`TENANT_SLUG` per App Service, its own database, its own connector
+credentials. Close to what is there now, and "spin up instances" is
+what Glyn said.
+
+- **Isolation is absolute.** A breach of one MSP is not a breach of
+  all of them. For a product CLAUDE.md already calls *"the map of
+  every client's infrastructure, and in time the keys to it"*, that
+  is worth a great deal.
+- The code barely changes.
+- Signing up means provisioning infrastructure, which is automation
+  to write but it is deployment automation, not product risk.
+- A catalogue update means every instance taking a new build, which
+  is what a migration already is.
+
+### One deployment, many tenants
+
+The tenant comes from the request: a subdomain, or the signed-in
+user. Cheap, instant signup, one place to update.
+
+- Every query becomes a potential cross tenant leak. The product's
+  own doctrine is that the failure mode is not somebody breaking in,
+  it is *"a technician who had a reason to see one client quietly
+  having a reason to see all of them"*. The same sentence with "MSP"
+  in place of "client" is a much worse sentence.
+- Row level security or an equivalent becomes mandatory rather than a
+  convention, and every store would need re-proving.
+
+### The recommendation
+
+**One deployment per tenant**, with the catalogue shipped as data in
+the repository rather than served from a central system.
+
+It keeps the isolation this product has been built for, it is what
+Glyn described, and it makes the catalogue a build artefact, which is
+what the seeds already are. The cost is deployment automation, and
+that is a cost in a place where a mistake is visible rather than
+silent.
+
+If the answer is one deployment, say so now: it changes the next
+migration rather than the one after.
+
+---
+
+## Where the global catalogue lives
+
+The same answer on either road.
+
+Today's seeds are already a catalogue. They are just written as
+migrations, pinned to one tenant, and impossible to update without
+writing another migration.
+
+### The shape
+
+```
+catalogue_items (
+  kind         'standard' | 'document' | 'process' | 'system' | ...
+  key          stable, such as 'edr-coverage'
+  version      integer, bumped when the master changes
+  requires     null, or a connector provider such as 'ninja'
+  body         jsonb, the item itself
+)
+```
+
+Provisioning expands those into the tenant's **own ordinary rows**,
+stamped with where they came from:
+
+```
+standards.catalogue_key, standards.catalogue_version
+documents.catalogue_key, ...
+```
+
+That gives four things:
+
+**A tenant owns its copy.** Edit it, delete it, ignore it. It is an
+ordinary row in the ordinary table, and every screen already works.
+
+**Where it came from is visible**, so a tenant can see what is
+Lindentech's opinion and what is theirs.
+
+**Updates are offerable, never silent.** The house rule is that
+hand written beats imported and imported never silently overwrites
+it. A catalogue item at version 3 against a tenant copy at version 2
+is an offer to update, and a copy somebody has edited says so before
+anything is replaced.
+
+**Conditional items work.** `requires: 'ninja'` means the NinjaRMM
+setup knowledge arrives when the Ninja connector is first configured,
+not at signup. That is exactly what Glyn asked for, and it is one
+column.
+
+### What goes in it first
+
+Everything migrations seed today: technology domains, the 31
+standards, onboarding roles, plan groups, the twelve systems, the two
+teams. Lifting those out of migrations is the single most useful
+piece of groundwork, because until it is done every new tenant is
+half furnished.
+
+---
+
+## What our own company is
+
+Glyn: *"I want to make our company not a client."* It already is not
+one, so the request is really for the opposite: somewhere to put it.
+
+The cheapest honest answer is **a client row flagged as self**, kept
+out of every client list, count and import:
+
+- Every client-page feature works on it immediately: documents,
+  processes, assets, networks, contacts, standards, the lot
+- The Halo import must never create, match or touch it
+- It never appears in a client count, a client picker, or an asset
+  total
+- Its own section in the top bar, not under Clients
+
+The alternative is a parallel set of tables for the MSP's own
+documentation, which is the same screens written twice and is how two
+screens drift apart.
+
+**The risk to be explicit about:** a self row that leaks into a client
+list is a screen that tells an MSP they have 66 clients when they
+have 65, and worse, it is us in a list we are meant to be outside. It
+needs a test, not a convention.
+
+Systems then stops being an Admin screen and becomes part of that
+area, which is what Glyn means by *"might have systems as its own
+section and how we support ourselves"*.
+
+---
+
+## The groundwork, in order
+
+Safe on either road, and worth doing before anything else is built:
+
+1. **Move the seeds out of migrations** into a provisioning function,
+   so creating a tenant furnishes it. Nothing else can be tested
+   until a second tenant can exist.
+2. **The catalogue table and the provenance columns.** Retrofitting
+   provenance onto rows that already exist is the painful part, so it
+   goes in before the catalogue grows.
+3. **A self client**, flagged, excluded everywhere, with the test
+   that proves it.
+4. **Then** the signup path, whichever road it runs on.
+
+## What this changes about everything after it
+
+From here on, three questions get asked of every piece of work:
+
+- **Is this content, or is it configuration?** Content belongs in the
+  catalogue and arrives with the tenant. Configuration is theirs.
+- **Does this assume one tenant?** A count, a total, a "the client" in
+  a sentence, a seeded row.
+- **Would this leak across tenants if the deployment were shared?**
+  Even on the per instance road, the answer should be no, because the
+  road can change and the queries should not have to.
