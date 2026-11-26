@@ -9663,6 +9663,28 @@ async function renderClientOverview(pane, data) {
     ['Last synced', when(client.lastSyncedAt) ?? 'never synced',
       client.lastSyncedAt ? 'when' : 'when muted'],
   ]));
+
+  // The question this card raises and could not answer. "Halo: not
+  // linked" is exactly where somebody looks to ask who this client is
+  // in Halo, and the only way to say so was a rail group that is shut
+  // by default and sits last of seven. Glyn, 26/11/2026: "i cannot see
+  // anything." He was looking in the right place; the control was in
+  // the wrong one. It is in both now, because Connected systems is
+  // still where somebody goes to ask about every system at once.
+  const halo = (data.integrations?.rows ?? []).find((row) => row.provider === 'halo');
+  if (halo?.linkable && state.user.role === 'admin') {
+    const actions = document.createElement('div');
+    actions.className = 'toolbar';
+    const label = client.isSelf
+      ? (client.haloId ? 'Change which Halo client is us' : 'Choose the Halo client')
+      : (client.haloId ? 'Change the Halo client' : 'Join this client to Halo');
+    actions.append(cpButton(label, () => openHaloLinkPicker(client, client.haloId)));
+    if (client.haloId) {
+      actions.append(cpButton('Unlink', () => unlinkFromHalo(client), 'small danger'));
+    }
+    from.append(actions);
+  }
+
   pane.append(from);
 
   // What is documented, and what is not. The second half is the point: an
@@ -10685,7 +10707,9 @@ function confirmHaloLink(client, candidate) {
       toast(self
         ? `Our company is Halo client ${candidate.haloId}, ${candidate.name}`
         : `${client.name} is Halo client ${candidate.haloId}`, 'good');
-      await openClient(client.id, 'integrations');
+      // Back to the section somebody was reading, which is now either
+      // Overview or Connected systems.
+      await openClient(client.id, state.client.section ?? 'integrations');
     } catch (err) {
       toast(err.message, 'bad');
     }
@@ -10712,7 +10736,9 @@ function unlinkFromHalo(client) {
       toast(self
         ? 'Our company is no longer linked to Halo'
         : `${client.name} is no longer linked to Halo`, 'good');
-      await openClient(client.id, 'integrations');
+      // Back to the section somebody was reading, which is now either
+      // Overview or Connected systems.
+      await openClient(client.id, state.client.section ?? 'integrations');
     } catch (err) {
       toast(err.message, 'bad');
     }

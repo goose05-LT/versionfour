@@ -661,3 +661,22 @@ card afterwards, the duplicate refused by name, a stale version
 refused, and the unlink. Then our own company linked to 12 and
 unlinked again, and an imported client checked for the sync date it
 still shows and we do not. The throwaway client was removed.
+
+### Where it actually is, 26/11/2026
+
+Glyn, sent to the Connected systems card: "i cannot see anything."
+
+He was looking in the right place. The client rail has seven groups,
+they are all shut by default, and Integrations is the last of them, so
+the only way in was a control nobody can see. I had gone looking for
+it myself while testing and drew no conclusion from that, which is the
+part worth remembering.
+
+The Overview already has a card called "Where this client came from"
+whose first row reads "Halo: not linked". That is where somebody asks
+who this client is in Halo, and it was a dead fact. It is now the way
+in, and Connected systems keeps its copy, because that card is where
+somebody goes to ask about every system at once.
+
+Linking from either card leaves you where you were rather than jumping
+to Integrations.
