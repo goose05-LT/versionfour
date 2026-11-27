@@ -10670,6 +10670,30 @@ async function addDocument(options = {}) {
 // say so in a line under the title rather than in three stacked
 // banners. The rail carries the filing, what the document supports,
 // and the process it is the how-to for.
+
+// A textarea sized to its own content is sized to the width it had at
+// the time. Narrow the window and the title wraps to three lines
+// inside a box still one line tall, which cuts the title off: exactly
+// the thing the textarea was there to prevent. One listener per sheet,
+// and it takes itself off when the sheet goes.
+function regrowOnResize(sheet) {
+  const regrow = () => {
+    if (!sheet.isConnected) {
+      window.removeEventListener('resize', regrow);
+      return;
+    }
+    const boxes = sheet.querySelectorAll('textarea.doc-name, textarea.doc-lede, textarea.doc-write');
+    for (const box of boxes) {
+      // A hidden textarea has no scroll height, and measuring one
+      // would set it to nothing. It is grown when it is shown.
+      if (!box.offsetParent) continue;
+      box.style.height = 'auto';
+      box.style.height = `${box.scrollHeight}px`;
+    }
+  };
+  window.addEventListener('resize', regrow);
+}
+
 async function openDocument(id, options = {}) {
   const { paneId = 'cp-pane', back = () => refreshClientSection() } = options;
   const pane = $(paneId);
@@ -10808,6 +10832,7 @@ async function openDocument(id, options = {}) {
   });
   sheet.append(lede);
   requestAnimationFrame(growLede);
+  regrowOnResize(sheet);
 
   // One line of small print instead of four paragraphs of it: what
   // kind of document this is, what state it is in, and where it came

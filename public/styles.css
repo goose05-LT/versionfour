@@ -240,8 +240,6 @@ h2 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
   margin-bottom: var(--gap);
 }
 
-.card.narrow { max-width: 420px; margin-inline: auto; }
-
 /* A card whose only child is a table, so the table meets its edges. */
 .card.flush { padding: 0; }
 
@@ -2020,16 +2018,22 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   --brand-faint: color-mix(in srgb, var(--brand) 7%, var(--surface));
 }
 
-/* The sheet and the rail. The rail is 260px because it holds labels and
+/* The sheet and the rail. The rail is 280px because it holds labels and
    chips rather than prose, and anything wider starts competing with the
-   document for attention. */
+   document for attention.
+ *
+ * Glyn, 27/11/2026: "the narrowness is not what we want. Remember no
+ * narrow boxes like this throughout."
+ *
+ * There was a 1160px cap here and the page was centred inside it, which
+ * on his monitor left about a third of the screen empty on each side
+ * and put the document back in the column this redesign was supposed to
+ * get it out of. The sheet takes the width it is given. */
 .doc-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
+  grid-template-columns: minmax(0, 1fr) 280px;
   gap: 28px;
   align-items: start;
-  max-width: 1160px;
-  margin: 0 auto;
 }
 
 @media (max-width: 1040px) {
@@ -2305,8 +2309,8 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   background: none;
   color: var(--ink);
   font-family: var(--font);
-  font-size: 15.5px;
-  line-height: 1.75;
+  font-size: 16px;
+  line-height: 1.8;
 }
 
 .doc-block.is-editing .doc-read { display: none; }
@@ -2332,16 +2336,21 @@ button.quiet { color: var(--ink-faint); }
 button.quiet:hover { color: var(--bad); }
 
 /* --- what the words look like ------------------------------------------------
-   Prose at a measure somebody can read without losing the line, set a
-   little larger and a lot looser than the rest of the application,
-   because this is the one screen people read rather than scan. */
+   Set a little larger and a lot looser than the rest of the
+   application, because this is the one screen people read rather than
+   scan.
+ *
+ * No measure. A 76ch cap inside a sheet that now takes the window is
+ * the narrow column again, just with white space instead of a border
+ * around it. Long lines want more leading, so the line height goes up
+ * with the width. */
 
-.doc-sheet .md { max-width: 76ch; font-size: 15.5px; }
+.doc-sheet .md { max-width: none; font-size: 16px; }
 .doc-sheet .md .md-table,
 .doc-sheet .md .md-code,
 .doc-sheet .md .md-image { max-width: none; }
-.doc-sheet .md .md-p { margin: 0 0 14px; line-height: 1.75; }
-.doc-sheet .md .md-list { margin: 0 0 14px; line-height: 1.7; }
+.doc-sheet .md .md-p { margin: 0 0 15px; line-height: 1.8; }
+.doc-sheet .md .md-list { margin: 0 0 15px; line-height: 1.75; }
 .doc-sheet .md .md-list li { margin: 4px 0; }
 
 /* A heading inside a section. A hairline under it rather than a 2px

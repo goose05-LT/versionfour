@@ -547,3 +547,26 @@ which is what an accent colour is for.
 The toolbar is a pill rather than a bar, sticky inside the sheet, and
 opaque, because a see-through strip scrolling over a heading is worse
 than a loud one. Its icons are quiet until the sheet is in use.
+
+## The width, 27/11/2026
+
+Glyn, on the redesign: "now that is getting better but the narrowness
+is not what we want. Remember no narrow boxes like this throughout."
+
+The sheet had a 1160px cap and was centred inside it. On a wide
+monitor that left about a third of the screen empty on each side and
+put the document back in a column, which is the thing the redesign
+was supposed to get it out of. The cap is gone: the sheet takes the
+pane, the rail is 280px beside it, and the prose has no measure.
+
+That is a deliberate trade. A 76ch measure is easier to read and it
+is also a narrow box with white space around it instead of a border,
+so it had to go. The text is 16px with more leading to carry the
+longer line. If a measure ever comes back it belongs on a very wide
+screen only, and it should be 110ch rather than 76.
+
+A textarea sized to its own content is sized to the width it had at
+the time, so the title and the one line under it are grown again on
+a window resize. Without that, making the window narrower cut the
+title off inside a box one line tall, which is what the textarea was
+there to prevent.
