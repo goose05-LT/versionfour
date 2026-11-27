@@ -10403,14 +10403,18 @@ function readingWidth(on) {
 // changing the review date and changing the domain are two separate
 // decisions and batching them into one dialog was what made this a
 // form in the first place.
-async function documentAside(doc, result, reopen) {
+async function documentAside(doc, result, reopen, live) {
   const aside = cpCard(null);
   aside.className = 'card doc-aside';
 
+  // The version the page was drawn with is not the version the
+  // document is on once somebody has typed in it. The filing saves
+  // against the number the last save produced, or changing the review
+  // date after writing a paragraph is a conflict every time.
   const save = async (patch) => {
     try {
       await api(`/api/documents/${doc.id}`, {
-        method: 'PATCH', body: { ...patch, version: doc.version },
+        method: 'PATCH', body: { ...patch, version: live?.version ?? doc.version },
       });
       toast('Saved', 'ok');
       await reopen();
@@ -10536,56 +10540,6 @@ async function documentAside(doc, result, reopen) {
   return aside;
 }
 
-// Just the title, because a rename is the one edit that has to be
-// checked against the convention and is worth a moment's thought.
-function renameDocument(doc, after) {
-  const body = document.createElement('div');
-  body.className = 'form';
-  const wrap = document.createElement('label');
-  wrap.append(text('span', 'Title'));
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.value = doc.title;
-  wrap.append(input);
-  body.append(wrap);
-
-  const summaryWrap = document.createElement('label');
-  summaryWrap.append(text('span', 'One line, for the list'));
-  const summary = document.createElement('input');
-  summary.type = 'text';
-  summary.value = doc.summary ?? '';
-  summaryWrap.append(summary);
-  body.append(summaryWrap);
-
-  const entry = kindEntry(doc.kind);
-  if (entry?.prefix) {
-    body.append(text('p', `A ${entry.name} document is called "${entry.prefix}something".`, 'muted'));
-  }
-
-  const actions = document.createElement('div');
-  actions.className = 'modal-actions';
-  actions.append(cpButton('Cancel', closeModal));
-  actions.append(cpButton('Save', async () => {
-    try {
-      await api(`/api/documents/${doc.id}`, {
-        method: 'PATCH',
-        body: {
-          title: input.value,
-          summary: summary.value.trim() || null,
-          version: doc.version,
-        },
-      });
-      closeModal();
-      toast('Saved', 'ok');
-      await after();
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  }, 'small primary'));
-  body.append(actions);
-  openModal('Rename', body);
-}
-
 // Adding a document: two questions, then you are writing.
 //
 // Glyn, 27/11/2026: "On creating i dont like this long create and
@@ -10700,6 +10654,22 @@ async function addDocument(options = {}) {
 // single line." So the page takes the width: the client rail is put
 // away while a document is open, and sections are edited in place
 // rather than in a dialog.
+//
+// Glyn, 27/11/2026: "gross. Sorry, this looks like comical. Complete
+// redesign of the document please."
+//
+// This was four stacked cards: a card of buttons, a card holding the
+// writing, a card of filing beside it, a card of links, a card for
+// running the process. Each one bordered, and inside the writing card
+// every section wore a filled green band. A document made of five
+// boxes is not a document, it is an admin screen about a document.
+//
+// So: one sheet, which is the document, and one quiet rail, which is
+// everything we know about it. The title is typed where it is read,
+// which is the whole of renaming. The things that are wrong with it
+// say so in a line under the title rather than in three stacked
+// banners. The rail carries the filing, what the document supports,
+// and the process it is the how-to for.
 async function openDocument(id, options = {}) {
   const { paneId = 'cp-pane', back = () => refreshClientSection() } = options;
   const pane = $(paneId);
@@ -10718,87 +10688,185 @@ async function openDocument(id, options = {}) {
   readingWidth(true);
   if (paneId === 'knowledge-pane') knowledgeChrome(false);
 
-  const head = cpCard(null);
-  const backBar = document.createElement('div');
-  backBar.className = 'toolbar';
-  backBar.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
-  head.append(backBar);
+  // The version moves with every save, and a save made after another
+  // one has to use the number the first save produced.
+  const live = { version: doc.version, focus: null };
 
-  const title = document.createElement('div');
-  title.className = 'page-head';
-  title.append(text('h2', doc.title));
-  const chips = document.createElement('div');
-  chips.className = 'head-actions';
-  for (const chip of documentChips({ ...doc, state: result.state })) chips.append(chip);
-  title.append(chips);
-  head.append(title);
-
-  if (doc.summary) head.append(text('p', doc.summary, 'lede'));
-
-  // Where it came from, every time it is read. A field nobody can trace is a
-  // field nobody will trust.
-  head.append(text('p', `${result.state.origin.label}. ${result.state.origin.detail ?? ''}`.trim(),
-    result.state.origin.stale ? 'notice warn' : 'muted'));
-
-  if (result.state.review.state !== 'ok') {
-    head.append(text('p',
-      `${result.state.review.label}. ${result.state.review.detail ?? ''}`.trim(),
-      result.state.review.state === 'overdue' ? 'notice bad' : 'muted'));
-  }
-
-  if (!inConventionHere(doc)) {
-    head.append(text('p',
-      `This one was named before the convention. A ${kindName(doc.kind)} document is called "${kindPrefix(doc.kind) ?? 'the thing it is about'}". Nothing has been renamed: that is yours to do, or to leave.`,
-      'muted'));
-  }
-
-  const actions = document.createElement('div');
-  actions.className = 'toolbar';
-  actions.append(cpButton('Rename', () => renameDocument(doc, reopen)));
-  actions.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
-  actions.append(cpButton(
+  // Where you were, and what can be done to the document as a whole.
+  // Above the sheet, because none of it is part of what the document
+  // says.
+  const crumb = document.createElement('div');
+  crumb.className = 'doc-crumb';
+  crumb.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
+  const spacer = document.createElement('span');
+  spacer.className = 'spacer';
+  crumb.append(spacer);
+  crumb.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
+  crumb.append(cpButton(
     result.versionCount ? `History (${result.versionCount})` : 'History',
     () => openDocumentHistory(doc, reopen),
   ));
-  actions.append(cpButton('Delete', () => deleteDocument(doc)));
-  head.append(actions);
-  pane.append(head);
+  crumb.append(cpButton('Delete', () => deleteDocument(doc), 'small danger'));
+  pane.append(crumb);
 
-  // The document on the left at the width of the page, what is known
-  // about it on the right. Not in a dialog: the details are read while
-  // the document is read, and changed without leaving it.
-  const layout = document.createElement('div');
-  layout.className = 'doc-layout';
-  pane.append(layout);
+  const page = document.createElement('div');
+  page.className = 'doc-page';
+  pane.append(page);
 
-  // One writing surface, not a stack of boxes.
-  //
-  // Glyn, 27/11/2026, with a screenshot: "the document section looks
-  // real early 2000's. It does not flow, looks clunky. The sections
-  // are hard to differentiate."
-  //
-  // It was four cards, each with a bordered heading field, its own
-  // toolbar, a Saved chip and a Remove button. That is a form with
-  // four rows, not a document. So: the headings are headings, the
-  // text sits under them, and the only thing between sections is
-  // space. Clicking a paragraph puts the cursor in it. The toolbar is
-  // one strip at the top that follows whichever section you are in.
-  const body = cpCard(null);
-  body.className = 'card doc-body';
+  const sheet = document.createElement('div');
+  sheet.className = 'doc-sheet';
+  page.append(sheet);
+
+  // The title is the field. Renaming used to be a dialog containing
+  // one box, which is a trip and two clicks for something already on
+  // the screen. The naming convention is still enforced by the
+  // server, so a title that breaks it comes back as an error rather
+  // than being quietly accepted here.
+  // A textarea rather than a text field, because "How to replace a
+  // failed UniFi access point at a site with two uplinks" is a real
+  // title and a one line field shows the first forty characters of
+  // it. It grows to the words instead of hiding them.
+  const name = document.createElement('textarea');
+  name.rows = 1;
+  name.className = 'doc-name';
+  name.value = doc.title;
+  name.setAttribute('aria-label', 'Document title');
+  const growName = () => {
+    name.style.height = 'auto';
+    name.style.height = `${name.scrollHeight}px`;
+  };
+  name.addEventListener('input', growName);
+  name.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      if (event.key === 'Escape') name.value = doc.title;
+      name.blur();
+    }
+  });
+  name.addEventListener('blur', async () => {
+    const wanted = name.value.trim();
+    if (!wanted || wanted === doc.title) {
+      name.value = doc.title;
+      return;
+    }
+    try {
+      const payload = await api(`/api/documents/${doc.id}`, {
+        method: 'PATCH', body: { title: wanted, version: live.version },
+      });
+      doc.title = payload.document.title;
+      live.version = payload.document.version;
+      name.value = doc.title;
+      growName();
+      toast('Renamed', 'ok');
+    } catch (err) {
+      name.value = doc.title;
+      growName();
+      toast(err.message, 'bad');
+    }
+  });
+  sheet.append(name);
+  requestAnimationFrame(growName);
+
+  // The one line that shows in the list, typed under the title where
+  // it is read. It was in the rename dialog, which meant the sentence
+  // somebody sees before they open the document was edited somewhere
+  // they could not see it.
+  const lede = document.createElement('textarea');
+  lede.rows = 1;
+  lede.className = 'doc-lede';
+  lede.value = doc.summary ?? '';
+  lede.placeholder = 'One line, for the list';
+  lede.setAttribute('aria-label', 'One line, for the list');
+  const growLede = () => {
+    lede.style.height = 'auto';
+    lede.style.height = `${lede.scrollHeight}px`;
+  };
+  lede.addEventListener('input', growLede);
+  lede.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      if (event.key === 'Escape') lede.value = doc.summary ?? '';
+      lede.blur();
+    }
+  });
+  lede.addEventListener('blur', async () => {
+    const wanted = lede.value.trim();
+    if (wanted === (doc.summary ?? '')) return;
+    try {
+      const payload = await api(`/api/documents/${doc.id}`, {
+        method: 'PATCH', body: { summary: wanted || null, version: live.version },
+      });
+      doc.summary = payload.document.summary;
+      live.version = payload.document.version;
+      lede.value = doc.summary ?? '';
+      growLede();
+    } catch (err) {
+      lede.value = doc.summary ?? '';
+      growLede();
+      toast(err.message, 'bad');
+    }
+  });
+  sheet.append(lede);
+  requestAnimationFrame(growLede);
+
+  // One line of small print instead of four paragraphs of it: what
+  // kind of document this is, what state it is in, and where it came
+  // from. The system of record is named on screen every time it is
+  // read, which is the rule; it does not need a paragraph to do it.
+  const line = document.createElement('div');
+  line.className = 'doc-line';
+  for (const chip of documentChips({ ...doc, state: result.state })) line.append(chip);
+  const said = [];
+  if (!result.state.origin.stale) said.push(result.state.origin.label);
+  if (result.state.review.state === 'ok') said.push(result.state.review.label);
+  for (const bit of said) {
+    line.append(text('span', '·', 'dot'));
+    line.append(text('span', bit));
+  }
+  sheet.append(line);
+
+  // What is wrong with it, if anything. A coloured edge on a line,
+  // not a filled banner: three stacked banners above a document is
+  // what made the last one shout.
+  const flags = document.createElement('div');
+  flags.className = 'doc-flags';
+
+  if (result.state.origin.stale) {
+    flags.append(text('p',
+      `${result.state.origin.label}. ${result.state.origin.detail ?? ''}`.trim(),
+      'doc-flag warn'));
+  }
+
+  if (result.state.review.state !== 'ok') {
+    flags.append(text('p',
+      `${result.state.review.label}. ${result.state.review.detail ?? ''}`.trim(),
+      result.state.review.state === 'overdue' ? 'doc-flag bad' : 'doc-flag warn'));
+  }
+
+  if (!inConventionHere(doc)) {
+    flags.append(text('p',
+      `Named before the convention. A ${kindName(doc.kind)} document is called "${kindPrefix(doc.kind) ?? 'the thing it is about'}". Nothing has been renamed: that is yours to do, or to leave.`,
+      'doc-flag'));
+  }
+
+  if (flags.childElementCount) sheet.append(flags);
+
+  const split = document.createElement('hr');
+  split.className = 'doc-split';
+  sheet.append(split);
+
+  // The writing. One toolbar at the top of the sheet acting on
+  // whichever section has the cursor, then the sections, then one way
+  // to add another.
   const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
-
-  // The version moves with every save, and a section saved after
-  // another one has to use the number the first save produced.
-  const live = { version: doc.version, focus: null };
+  sheet.append(documentToolbar(doc, live));
 
   const surface = document.createElement('div');
   surface.className = 'doc-surface';
-
-  body.append(documentToolbar(doc, live));
-  body.append(surface);
+  sheet.append(surface);
 
   if (!sections.length) {
-    body.append(cpEmpty(
+    surface.append(cpEmpty(
       'This document has no sections yet',
       'A heading and a few lines beats a perfect document nobody wrote.',
     ));
@@ -10818,25 +10886,31 @@ async function openDocument(id, options = {}) {
   const add = document.createElement('div');
   add.className = 'toolbar doc-add';
   add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
-  body.append(add);
+  sheet.append(add);
 
-  layout.append(body);
-  layout.append(await documentAside(doc, result, reopen));
+  // Beside the sheet: what is known about the document, what it is
+  // the evidence for, and the process it is the how-to for. None of
+  // it is the document, so none of it is on the paper.
+  const rail = document.createElement('div');
+  rail.className = 'doc-rail';
+  page.append(rail);
 
-  // What this document is the evidence for. Being filed under a technology
-  // domain says roughly what it is about; this says what it supports, and
-  // it is the half that makes a standard checkable from the other end.
+  rail.append(await documentAside(doc, result, reopen, live));
+
+  // Being filed under a technology domain says roughly what this is
+  // about. This says what it supports, and it is the half that makes
+  // a standard checkable from the other end.
   const links = cpCard('What this supports');
-  pane.append(links);
+  rail.append(links);
   const holder = document.createElement('div');
   links.append(holder);
   drawLinks(holder, 'document', doc.id, {
-    intro: 'The standard or the process this document is the how-to for. A standard with a document behind it can be checked by somebody who has never seen this client.',
+    intro: 'The standard or the process this document is the how-to for.',
     empty: cpEmpty('Not linked to anything',
-      'Being filed under a technology domain says roughly what this is about. It does not say what it is the evidence for, and that is the half somebody needs when they are checking a standard.'),
+      'A technology domain says what this is about. It does not say what it is the evidence for.'),
   });
 
-  await drawRunThis(pane, doc);
+  await drawRunThis(rail, doc);
 }
 
 // Doing it, as against reading about it.
@@ -11055,9 +11129,15 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
     }
     write.value = current.text;
     grow();
-    write.focus();
-    write.setSelectionRange(write.value.length, write.value.length);
     live.focus = write;
+    // After the click that got us here, the browser puts focus back
+    // where it thinks it belongs, and the paragraph it was on has
+    // just been hidden, so that is the body. Focusing on the next
+    // frame lands after it and the caret ends up in the text.
+    requestAnimationFrame(() => {
+      write.focus();
+      write.setSelectionRange(write.value.length, write.value.length);
+    });
   };
 
   // A click in the text is the whole of "start editing". No button,
@@ -11261,7 +11341,9 @@ function documentToolbar(doc, live) {
   imageGroup.append(imageButton, picker);
   bar.append(imageGroup);
 
-  bar.append(text('span', 'Paste a screenshot straight into a section.', 'muted tool-hint'));
+  // No sentence on the end of the strip. It made the toolbar as wide
+  // as the page and said what the empty section's placeholder already
+  // says.
   return bar;
 }
 

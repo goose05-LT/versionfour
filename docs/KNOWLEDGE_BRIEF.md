@@ -487,3 +487,63 @@ hex values, so colours are still typed once at the top of
 
 Escape now saves a section and steps out of it, because clicking
 somewhere harmless is not a keyboard.
+
+# Why that was wrong, and what the page is now, 27/11/2026
+
+Glyn, on the result: "gross. Sorry, this looks like comical.
+Complete redesign of the document please."
+
+He was right, and the mistake is worth keeping because it is an easy
+one to make twice.
+
+**A handout is not a screen.** The lab he likes is built to the Role
+Card look, and that look works because the lab is a sheet of paper
+with nothing around it. The green bands are what give it structure
+when there is no application to do that job. VersionFour already has
+a header, a rail, cards and chips. Put the same bands inside that and
+you get four green stripes down a page that is already full of
+furniture, which is what a 2004 intranet looks like.
+
+What makes the lab good is not the green. It is the hierarchy: one
+clear level per thing, a wide measure, and a lot of space. The
+redesign takes the hierarchy and leaves the decoration.
+
+## The page
+
+**One sheet, one rail.** The document is a sheet of paper: a single
+surface, 52px margins, the page colour behind it. Everything that is
+*about* the document rather than *in* it moved off the sheet into a
+quiet rail with no borders: the filing, what the document supports,
+and the process it is the how-to for. It was five stacked cards.
+
+**The title is the field.** 30px, typed where it is read. Renaming
+was a dialog containing one box, for something already on the screen.
+It is a textarea rather than a text input, so a real title wraps
+instead of being cut off at the width of the box. The one line that
+shows in the list is typed the same way, directly under it.
+
+**One line of small print.** The kind, the status, where it came from
+and when it is next read: chips and one line with dots between, not
+four paragraphs. What is *wrong* with the document, if anything, is a
+line with a coloured edge rather than a filled banner.
+
+## A section
+
+A heading, 4px of brand in the margin, and what it says. Between two
+sections there is a hairline and a lot of air, which is how a
+document separates them on paper. The margin mark goes dark green
+while you are typing in that section, which is the whole of "you are
+editing this one", and amber on the section the client never sees.
+
+## What stayed
+
+The house style still shows where it belongs at small sizes: the
+green table head, the dark green lead-in at the start of a paragraph,
+the green numeral on a numbered step, the grey italic footnote. A
+`###` card is now an edge and a tint rather than a full box, so three
+of them on a page still read as one page. Green is an accent again,
+which is what an accent colour is for.
+
+The toolbar is a pill rather than a bar, sticky inside the sheet, and
+opaque, because a see-through strip scrolling over a heading is worse
+than a loud one. Its icons are quiet until the sheet is in use.

@@ -1829,25 +1829,6 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 button.tag.clickable { cursor: pointer; }
 button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 
-/* The document and what is known about it, side by side. Writing is
-   the wide half; the filing sits beside it and is changed without
-   leaving the page. One column once there is not room for two. */
-.doc-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
-  align-items: start;
-}
-
-@media (max-width: 1000px) {
-  .doc-layout { grid-template-columns: minmax(0, 1fr); }
-}
-
-.doc-aside h3 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-faint); }
-.doc-aside h3:first-child { margin-top: 0; }
-.doc-aside select,
-.doc-aside input { width: 100%; }
-
 .field-label {
   display: block;
   font-size: 12px;
@@ -1891,8 +1872,6 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
  * actually read, and tables and code take the width because they are
  * read across rather than down.
  */
-
-.doc-body { padding-top: 10px; }
 
 .mode-bar { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 4px; }
 .mode-bar button[aria-pressed="true"] {
@@ -2003,41 +1982,207 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   color: var(--ink-faint);
 }
 .step-howto-head:first-child { margin-top: 0; }
-
-/* --- the document, as it is written ----------------------------------------
+/* --- a document --------------------------------------------------------------
  *
- * Glyn, 27/11/2026, with a screenshot: "the document section looks
- * real early 2000's. It does not flow, looks clunky. The sections are
- * hard to differentiate."
+ * Glyn, 27/11/2026, looking at the previous attempt: "gross. Sorry,
+ * this looks like comical. Complete redesign of the document please."
  *
- * It was four cards, each with a bordered heading field, its own ten
- * button toolbar, a Saved chip and a Remove button. The fix is mostly
- * subtraction: headings that are headings, text under them, space
- * between sections, and nothing with a border until you are using it.
+ * He was right, and the mistake is worth writing down because it is an
+ * easy one to make twice. He had shown me a training lab he liked,
+ * which is built to Lindentech's house style: green bands, green table
+ * heads, bold green lead ins. So I put green bands on the document
+ * screen. But the lab is a handout. It is a sheet of paper with nothing
+ * around it, and the bands are what give it structure when there is no
+ * application to do that job. Inside an app that already has a header,
+ * a rail and cards, the same bands are four green stripes down a page
+ * that is already full of furniture, and it reads like a 2004 intranet.
+ *
+ * What makes the lab good is not the green. It is the hierarchy: one
+ * clear level per thing, a wide measure, and a lot of space. So this
+ * takes the hierarchy and leaves the decoration.
+ *
+ *   - The document is a sheet. One surface, generous margins, the page
+ *     behind it. Everything that is about the document rather than in
+ *     it moved off the sheet and into a quiet rail.
+ *   - The title is the title: set at the size it deserves, and typed in
+ *     place, so renaming is a click rather than a dialog.
+ *   - A section is a heading with a green mark in the margin, a hairline
+ *     above it and a lot of air. Structure out of spacing and 4px of
+ *     colour, not out of a filled bar.
+ *   - Green appears at small sizes: the margin mark, a table head, a
+ *     numeral, a lead in. It is an accent, which is what an accent
+ *     colour is for.
  */
 
-.doc-body { padding: 0; }
+:root {
+  --brand-tint: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  --brand-line: color-mix(in srgb, var(--brand) 38%, var(--border));
+  --brand-faint: color-mix(in srgb, var(--brand) 7%, var(--surface));
+}
 
-/* One strip, at the top, that stays there while you scroll a long
-   runbook. It acts on whichever section has the cursor. */
+/* The sheet and the rail. The rail is 260px because it holds labels and
+   chips rather than prose, and anything wider starts competing with the
+   document for attention. */
+.doc-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 28px;
+  align-items: start;
+  max-width: 1160px;
+  margin: 0 auto;
+}
+
+@media (max-width: 1040px) {
+  .doc-page { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Where you were, and the things you can do to the document as a whole.
+   Off the sheet, because none of them is part of the document. */
+.doc-crumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.doc-crumb button { white-space: nowrap; }
+.doc-crumb .spacer { flex: 1 1 auto; }
+.doc-crumb button {
+  border-color: transparent;
+  background: none;
+  color: var(--ink-soft);
+}
+.doc-crumb button:hover {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--ink);
+}
+.doc-crumb button.danger:hover { color: var(--bad); }
+
+.doc-sheet {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow), 0 16px 40px -28px rgba(27, 32, 22, 0.5);
+  padding: 40px 52px 48px;
+}
+
+@media (max-width: 760px) {
+  .doc-sheet { padding: 24px 20px 32px; border-radius: 10px; }
+}
+
+/* The title, at the size a title is read at, typed where it is read.
+   There is no Rename button any more: the heading is the field. */
+.doc-sheet textarea.doc-name {
+  display: block;
+  width: calc(100% + 12px);
+  font-family: var(--font);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 3px 6px;
+  margin: 0 0 10px -6px;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+.doc-sheet textarea.doc-name:hover { border-color: var(--border); }
+.doc-sheet textarea.doc-name:focus {
+  border-color: var(--brand-dark);
+  background: var(--surface-sunk);
+  outline: none;
+}
+
+/* The one line that shows in the list. Set as a subtitle, typed as a
+   subtitle, and invisible as a field until it is wanted. */
+.doc-sheet textarea.doc-lede {
+  display: block;
+  width: calc(100% + 12px);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+  margin: 0 0 10px -6px;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+}
+.doc-sheet textarea.doc-lede::placeholder { color: var(--ink-faint); font-style: italic; }
+.doc-sheet textarea.doc-lede:hover { border-color: var(--border); }
+.doc-sheet textarea.doc-lede:focus {
+  border-color: var(--brand-dark);
+  background: var(--surface-sunk);
+  outline: none;
+}
+
+/* What would otherwise be four lines of small print under the title, on
+   one line with dots between. */
+.doc-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+.doc-line .dot { color: var(--border-strong); }
+.doc-line .chip { font-size: 11px; }
+
+/* Anything wrong with the document: stale, overdue, misnamed. A line
+   with a coloured edge rather than a filled panel, because three filled
+   panels above a document is the banner problem again. */
+.doc-flags { margin: 16px 0 0; display: grid; gap: 6px; }
+.doc-flag {
+  margin: 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--border-strong);
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+.doc-flag.warn { border-left-color: var(--warn); }
+.doc-flag.bad { border-left-color: var(--bad); }
+
+.doc-split {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 22px 0 0;
+}
+
+/* One strip, sticky inside the sheet, acting on whichever section has
+   the cursor. A pill rather than a bar: it is a tool that belongs to
+   the person, not chrome that belongs to the page, and it stays quiet
+   until the sheet is being used. */
 .doc-toolbar {
   position: sticky;
-  top: 0;
+  top: 8px;
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
-  padding: 8px 14px;
+  width: max-content;
+  max-width: 100%;
+  padding: 4px 8px;
+  margin: 14px 0 4px;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  border-radius: var(--radius) var(--radius) 0 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
 }
 
 .tool-group { display: flex; gap: 2px; }
 .tool-group + .tool-group {
-  padding-left: 10px;
-  margin-left: 2px;
+  padding-left: 8px;
   border-left: 1px solid var(--border);
 }
 
@@ -2045,59 +2190,93 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 28px;
+  width: 28px;
+  height: 26px;
   padding: 0;
   border: 1px solid transparent;
   background: none;
   color: var(--ink-faint);
   border-radius: var(--radius-sm);
+  transition: color 140ms ease;
 }
-.tool svg { width: 18px; height: 18px; }
-.tool:hover { background: var(--surface-sunk); color: var(--ink); border-color: var(--border); }
+/* The strip is opaque, because it is sticky and a see through pill
+   scrolling over a heading is worse than a loud one. It is the icons
+   that are quiet, and they come up when the sheet is in use. */
+.doc-sheet:hover .tool,
+.doc-sheet:focus-within .tool { color: var(--ink-soft); }
+.tool svg { width: 17px; height: 17px; }
+.tool:hover { background: var(--surface-sunk); color: var(--brand-text); }
 .tool:active { background: var(--border); }
 
-.tool-hint { margin-left: auto; font-size: 12px; }
+.doc-surface { padding: 0; }
+.doc-add { padding: 26px 0 0; }
+.doc-add button { border-style: dashed; color: var(--ink-faint); }
+.doc-add button:hover { color: var(--brand-text); border-color: var(--brand-dark); }
 
-.doc-surface { padding: 18px 20px 4px; }
-.doc-add { padding: 0 20px 16px; }
+/* --- a section --------------------------------------------------------------
+   A heading, a mark in the margin, and what it says. The only things
+   between two sections are a hairline and a lot of space, which is how
+   a document separates them on paper. */
 
-/* A section is a heading and what it says. The only thing between two
-   of them is space: a border round each one is what made four
-   paragraphs read as four forms. */
-.doc-block { padding: 2px 0 18px; position: relative; }
+.doc-block { padding: 0; margin: 26px 0 0; position: relative; }
+.doc-block + .doc-block {
+  margin-top: 30px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border);
+}
 
 .doc-block-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 2px;
+  gap: 12px;
+  margin: 0 0 10px -16px;
+  padding: 0;
+  background: none;
 }
 
-/* The heading is typed in a field that does not look like one until
-   you are in it. */
+/* The mark. 4px of brand in the margin says where a section starts from
+   the corner of the eye, and the heading still lines up with the text
+   underneath it. It goes dark while you are typing in that section,
+   which is the whole of "you are editing this one". */
+.doc-block-head::before {
+  content: "";
+  flex: none;
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--brand);
+}
+.doc-block.is-internal .doc-block-head::before { background: var(--warn); }
+.doc-block.is-editing .doc-block-head::before {
+  background: var(--brand-dark);
+  height: 26px;
+}
+
 .doc-block input.doc-block-title {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 17px;
+  font-family: var(--font);
+  font-size: 19px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.008em;
+  line-height: 1.3;
+  color: var(--ink);
   padding: 2px 6px;
   margin: 0 0 0 -6px;
   border: 1px solid transparent;
   background: none;
-  color: var(--ink);
   border-radius: var(--radius-sm);
 }
 .doc-block input.doc-block-title:hover { border-color: var(--border); }
 .doc-block input.doc-block-title:focus {
   border-color: var(--brand-dark);
   background: var(--surface-sunk);
+  outline: none;
 }
 
-/* The controls on a section appear when you are in it or over it.
-   Four Remove buttons down the side of a document is four invitations
-   to delete something. */
+/* The controls on a section appear when you are in it or over it. Four
+   Remove buttons down the side of a document is four invitations to
+   delete something. */
 .doc-block .quiet,
 .doc-block .save-state { opacity: 0; transition: opacity 120ms ease; }
 .doc-block:hover .quiet,
@@ -2107,12 +2286,13 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-block .save-state.is-saving,
 .doc-block .save-state.is-bad { opacity: 1; }
 
-.doc-read { cursor: text; min-height: 24px; }
-.doc-read .unwritten { color: var(--ink-faint); font-style: italic; }
+.doc-block-head .chip { font-size: 11px; }
 
-/* The written state and the reading state are the same words in the
-   same place at the same size, so clicking into a paragraph does not
-   make the page jump. */
+/* The written state and the reading state are the same words at the
+   same size in the same place, so clicking a paragraph does not make
+   the page jump. */
+.doc-read { cursor: text; min-height: 26px; }
+
 .doc-block textarea.doc-write {
   display: none;
   width: 100%;
@@ -2125,18 +2305,24 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   background: none;
   color: var(--ink);
   font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: 15.5px;
+  line-height: 1.75;
 }
 
 .doc-block.is-editing .doc-read { display: none; }
 .doc-block.is-editing .doc-write { display: block; }
 
-/* The one section that must never reach a client, marked down the
-   side rather than in a box of its own. */
-.doc-block.is-internal { border-left: 3px solid var(--warn); padding-left: 12px; margin-left: -15px; }
+.doc-block.is-dropping { outline: 2px dashed var(--brand-dark); outline-offset: 10px; }
 
-.doc-block.is-dropping { outline: 2px dashed var(--brand-dark); outline-offset: 6px; }
+/* Nothing written is a fact, not a box. */
+.doc-read .unwritten {
+  display: block;
+  padding: 0;
+  border: 0;
+  color: var(--ink-faint);
+  font-style: italic;
+  font-size: 14.5px;
+}
 
 .save-state { font-size: 12px; color: var(--ink-faint); }
 .save-state.is-dirty { color: var(--warn); }
@@ -2145,138 +2331,65 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 button.quiet { color: var(--ink-faint); }
 button.quiet:hover { color: var(--bad); }
 
-/* An image in a document. Bounded, because a 4000 pixel screenshot
-   pasted into a runbook should not push the words off the screen. */
-.md .md-image { display: block; margin: 10px 0; }
-.md .md-image img {
-  max-width: 100%;
-  max-height: 520px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-sunk);
-}
+/* --- what the words look like ------------------------------------------------
+   Prose at a measure somebody can read without losing the line, set a
+   little larger and a lot looser than the rest of the application,
+   because this is the one screen people read rather than scan. */
 
-/* --- the Role Card look, in the browser -----------------------------------
- *
- * Glyn, 27/11/2026, holding a lab page next to this: "still bland...
- * really it is boring and not appealing to look at."
- *
- * The answer was already written down. The lab he likes is built to
- * Lindentech's house style, the Role Card look, which the lab-builder
- * skill documents: green bands with a tag on the right, a green rule
- * under a heading, bold dark green lead-ins, green table heads with
- * tinted alternate rows, grey italic footnotes. This is that style,
- * for a document on a screen.
- *
- * Tints are derived from the brand variables with colour-mix rather
- * than typed, so the hex values still live in one place at the top of
- * this file and dark mode needs no second set.
- */
+.doc-sheet .md { max-width: 76ch; font-size: 15.5px; }
+.doc-sheet .md .md-table,
+.doc-sheet .md .md-code,
+.doc-sheet .md .md-image { max-width: none; }
+.doc-sheet .md .md-p { margin: 0 0 14px; line-height: 1.75; }
+.doc-sheet .md .md-list { margin: 0 0 14px; line-height: 1.7; }
+.doc-sheet .md .md-list li { margin: 4px 0; }
 
-:root {
-  --brand-tint: color-mix(in srgb, var(--brand) 14%, var(--surface));
-  --brand-line: color-mix(in srgb, var(--brand) 38%, var(--border));
-  --brand-faint: color-mix(in srgb, var(--brand) 7%, var(--surface));
-}
-
-/* A section is a band: bold on green, with its tag on the right. The
-   heading is still the field somebody types in, so the band is the
-   field. */
-.doc-block { padding: 0 0 22px; }
-
-.doc-block-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 12px;
-  margin-bottom: 12px;
-  background: var(--brand-dark);
-  border-radius: var(--radius-sm);
-}
-
-.doc-block input.doc-block-title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  padding: 1px 4px;
-  margin: 0;
-  border: 1px solid transparent;
-  background: none;
-  color: #fff;
-  border-radius: 3px;
-}
-.doc-block input.doc-block-title:hover { border-color: rgba(255, 255, 255, 0.45); }
-.doc-block input.doc-block-title:focus {
-  border-color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-/* The band's own chips and controls sit on the green, so they are
-   white rather than the page's ink. */
-.doc-block-head .chip {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: rgba(255, 255, 255, 0.35);
-  color: #fff;
-}
-.doc-block-head .save-state { color: rgba(255, 255, 255, 0.85); }
-.doc-block-head button.quiet { color: rgba(255, 255, 255, 0.8); }
-.doc-block-head button.quiet:hover { color: #fff; background: rgba(255, 255, 255, 0.16); }
-
-.doc-block.is-internal {
-  border-left: 0;
-  padding-left: 0;
-  margin-left: 0;
-}
-/* The one section the client never sees is banded in the warning
-   colour instead of the brand, so it is obvious at a glance which
-   half of the page is ours. */
-.doc-block.is-internal .doc-block-head { background: var(--warn); }
-
-.doc-read, .doc-block textarea.doc-write { padding: 0 2px; }
-
-/* A heading inside a section: the green rule the lab puts under the
-   stage name. */
+/* A heading inside a section. A hairline under it rather than a 2px
+   green rule: the section already carries a mark and this is a level
+   below it. */
 .md .md-rule-head {
-  margin: 20px 0 10px;
+  margin: 26px 0 10px;
   padding-bottom: 5px;
-  border-bottom: 2px solid var(--brand);
-  font-size: 15px;
+  border-bottom: 1px solid var(--border);
+  font-size: 16px;
   font-weight: 600;
+  letter-spacing: -0.005em;
 }
 .md .md-rule-head:first-child { margin-top: 2px; }
 
-/* A card. This is the device Glyn pointed at: "Get your site octet"
-   and "What this lab proves" in panels somebody can find again. */
+/* A card: the panel a runbook uses for the thing you must not miss. An
+   edge and a tint rather than a box, so a page with three of them still
+   reads as one page. */
 .md .md-card {
-  margin: 12px 0;
-  padding: 12px 14px;
-  border: 1px solid var(--brand-line);
-  border-radius: var(--radius-sm);
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 0;
+  border-left: 3px solid var(--brand);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--brand-faint);
 }
 .md .md-card-title {
-  font-weight: 700;
+  font-weight: 600;
+  font-size: 14.5px;
   margin-bottom: 6px;
-  color: var(--brand-text);
+  color: var(--ink);
 }
 .md .md-card > :last-child { margin-bottom: 0; }
 
-/* A bold lead-in at the start of a paragraph, in dark green. Straight
-   out of the house style: "Experience. 5+ years in advanced
-   technical or MSP engineering roles." */
+/* A bold lead in at the start of a paragraph, in dark green. Straight
+   out of the house style, and the one place green belongs in prose. */
 .md .md-p > strong:first-child { color: var(--brand-text); }
 
-/* A paragraph that is nothing but italics is a footnote: the grey
-   line at the end of a section that says what the limit is. */
+/* A paragraph that is nothing but italics is a footnote. */
 .md .md-p > em:only-child {
   color: var(--ink-faint);
-  font-size: 13px;
+  font-size: 13.5px;
   font-style: italic;
 }
 
-/* Green table head, tinted alternate rows, pale green cell lines. */
+/* The green table head from the house style, kept. It is the one filled
+   piece of brand on the page, which is what makes it read as an accent
+   instead of as wallpaper. */
 .md .md-table th {
   background: var(--brand-dark);
   color: #fff;
@@ -2289,7 +2402,7 @@ button.quiet:hover { color: var(--bad); }
 
 .md .md-quote {
   background: var(--brand-tint);
-  border-left-width: 4px;
+  border-left-width: 3px;
 }
 
 /* Numbered steps get the green numeral, because the eye uses them to
@@ -2298,14 +2411,62 @@ button.quiet:hover { color: var(--bad); }
 .md ol.md-list { padding-left: 24px; }
 .md ol.md-list li::marker { color: var(--brand-text); font-weight: 700; }
 
-/* An empty section still has to look like a document rather than a
-   row of apologies. */
-.doc-read .unwritten {
-  display: block;
-  padding: 10px 12px;
-  border: 1px dashed var(--border);
+/* An image in a document. Bounded, because a 4000 pixel screenshot
+   pasted into a runbook should not push the words off the screen. */
+.md .md-image { display: block; margin: 16px 0; }
+.md .md-image img {
+  max-width: 100%;
+  max-height: 520px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  color: var(--ink-faint);
-  font-style: normal;
-  font-size: 13px;
+  background: var(--surface-sunk);
 }
+
+/* --- the rail ----------------------------------------------------------------
+   What is known about the document, what it supports, and the process
+   it is the how-to for. Three cards became three labelled groups with
+   no borders, because a rail of boxes beside a sheet of paper is the
+   furniture problem all over again. */
+
+.doc-rail {
+  display: grid;
+  gap: 24px;
+  position: sticky;
+  top: 8px;
+}
+
+.doc-rail .card {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
+}
+.doc-rail .card + .card { border-top: 1px solid var(--border); padding-top: 22px; }
+
+.doc-rail .card > h2,
+.doc-rail .card > h3,
+.doc-rail h3 {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--ink-faint);
+  margin: 0 0 10px;
+}
+.doc-rail .card p { font-size: 12.5px; }
+.doc-rail .empty { padding: 0; border: 0; background: none; font-size: 12.5px; }
+.doc-rail .empty strong { font-size: 13px; }
+
+.doc-aside h3 { margin: 18px 0 6px; }
+.doc-aside h3:first-child { margin-top: 0; }
+.doc-aside select,
+.doc-aside input { width: 100%; }
+
+@media (max-width: 1040px) {
+  .doc-rail { position: static; }
+}
+
+/* The line under a list of things to confirm, saying where they get
+   confirmed. */
+.doc-note { margin-top: 8px; font-size: 13px; }
