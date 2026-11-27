@@ -4,6 +4,7 @@
 import express from 'express';
 
 import * as documentStore from '../stores/documentStore.js';
+import * as documentImageStore from '../stores/documentImageStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as standardStore from '../stores/standardStore.js';
 import { requireAuth } from '../auth/guards.js';
@@ -238,6 +239,95 @@ router.post('/clients/:clientId', async (req, res, next) => {
 });
 
 // --- one document ------------------------------------------------------------
+
+// --- images -----------------------------------------------------------------
+//
+// Glyn, 27/11/2026: "the process to add and paste images etc is
+// important." So it is a paste, not a dialog: the browser posts the
+// bytes it got from the clipboard and gets back the markup to put at
+// the cursor.
+//
+// The bytes go in Postgres and come back out through this
+// application, because an image on a client's runbook is that
+// client's documentation and a URL that serves it to anybody holding
+// the link is the same leak as a client page with no check on it.
+// See migration 043.
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const MAX_IMAGE = 5 * 1024 * 1024;
+
+router.post(
+  '/:id/images',
+  express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE }),
+  async (req, res, next) => {
+    try {
+      const document = await loadDocument(req, res);
+      if (!document) return undefined;
+
+      const contentType = String(req.headers['content-type'] ?? '').split(';')[0].trim();
+      if (!IMAGE_TYPES.includes(contentType)) {
+        return bad(res, 'That is not an image this will hold. PNG, JPEG, GIF or WebP.');
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return bad(res, 'That image arrived empty');
+      }
+
+      // The name is the person's, cleaned: it becomes alt text, which
+      // is read aloud and is the only description a screenshot has.
+      const given = String(req.query.filename ?? '').replace(/[^\w. -]/g, '').trim();
+      const filename = given.slice(0, 120) || 'pasted image';
+
+      const image = await documentImageStore.add(req.user.tenantId, {
+        documentId: document.id,
+        filename,
+        contentType,
+        bytes: req.body,
+        userId: req.user.id,
+      });
+
+      await req.audit({
+        action: Actions.DOCUMENT_CHANGED, outcome: 'ok',
+        objectType: 'document', objectId: document.id, clientId: document.clientId,
+        // What was stored and how big, never the bytes.
+        detail: { change: 'image added', size: image.size, contentType },
+      });
+
+      return res.status(201).json({
+        image: { id: image.id, filename: image.filename, size: image.size },
+        // The markup to put at the cursor, decided here so the browser
+        // never has to know how an image url is shaped.
+        markdown: `![${filename}](/api/documents/images/${image.id})`,
+      });
+    } catch (err) {
+      if (err.type === 'entity.too.large') {
+        return bad(res, 'That image is over 5 MB. Crop it, or link to it instead.');
+      }
+      return handle(err, res, next);
+    }
+  },
+);
+
+// Before /:id, which would read "images" as an id.
+router.get('/images/:imageId', async (req, res, next) => {
+  try {
+    const image = await documentImageStore.findBytes(req.user.tenantId, req.params.imageId);
+    // An image belonging to a document the user cannot see returns the
+    // same 404 as one that does not exist.
+    if (!image) return res.status(404).json({ error: 'not found' });
+    const document = await documentStore.findById(req.user.tenantId, image.document_id);
+    if (!document) return res.status(404).json({ error: 'not found' });
+
+    res.setHeader('Content-Type', image.content_type);
+    res.setHeader('Content-Length', String(image.size));
+    // Private: it is one client's documentation, and a shared cache
+    // holding it is the leak this route exists to prevent.
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Content-Disposition', `inline; filename="${image.filename.replace(/"/g, '')}"`);
+    return res.end(image.bytes);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
 
 router.get('/:id', async (req, res, next) => {
   try {

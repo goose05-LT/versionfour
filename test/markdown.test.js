@@ -161,3 +161,30 @@ describe('the toolbar', () => {
     assert.match(out.text, /\| --- \| --- \|/);
   });
 });
+
+describe('images', () => {
+  test('an image this application holds is an image', () => {
+    const pieces = parseInline('Here: ![firewall rule](/api/documents/images/abc-123)');
+    const image = pieces.find((p) => p.type === 'image');
+    assert.equal(image.href, '/api/documents/images/abc-123');
+    // The filename becomes the alt text. A screenshot with no
+    // description is unreadable to anybody who cannot see it.
+    assert.equal(image.text, 'firewall rule');
+  });
+
+  test('an image from anywhere else says so instead of breaking', () => {
+    // img-src is 'self', so the browser would block it and draw a
+    // broken icon, which answers nothing.
+    const pieces = parseInline('![a diagram](https://example.com/x.png)');
+    assert.ok(!pieces.some((p) => p.type === 'image'));
+    assert.match(pieces.map((p) => p.text).join(''), /not held here/);
+  });
+
+  test('an image is not mistaken for a link, and takes its bang with it', () => {
+    const pieces = parseInline('![x](/api/documents/images/1)');
+    assert.ok(!pieces.some((p) => p.type === 'link'));
+    // The failure this prevents: the link pattern matching [x](...)
+    // and leaving a lonely ! in the prose.
+    assert.ok(!pieces.some((p) => p.type === 'text' && p.text.includes('!')));
+  });
+});

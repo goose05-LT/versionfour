@@ -1979,39 +1979,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 
-/* --- the document, as it is written ---------------------------------------- */
 
-.doc-section.is-writing .doc-head { gap: 8px; }
-
-.md-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 6px 0;
-}
-
-.md-button {
-  font-size: 12px;
-  padding: 3px 8px;
-  min-width: 28px;
-}
-
-/* Grows with what is in it, because a box you have to scroll to read
-   what you just wrote is the narrow frame in one dimension. */
-.doc-area {
-  width: 100%;
-  min-height: 160px;
-  resize: vertical;
-  font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.6;
-  overflow: hidden;
-}
-
-.save-state { font-size: 12px; color: var(--ink-faint); margin-left: auto; }
-.save-state.is-dirty { color: var(--warn); }
-.save-state.is-saving { color: var(--ink-faint); }
-.save-state.is-bad { color: var(--bad); }
 
 /* The line under a list of things to confirm, saying where they get
    confirmed. */
@@ -2035,3 +2003,155 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   color: var(--ink-faint);
 }
 .step-howto-head:first-child { margin-top: 0; }
+
+/* --- the document, as it is written ----------------------------------------
+ *
+ * Glyn, 27/11/2026, with a screenshot: "the document section looks
+ * real early 2000's. It does not flow, looks clunky. The sections are
+ * hard to differentiate."
+ *
+ * It was four cards, each with a bordered heading field, its own ten
+ * button toolbar, a Saved chip and a Remove button. The fix is mostly
+ * subtraction: headings that are headings, text under them, space
+ * between sections, and nothing with a border until you are using it.
+ */
+
+.doc-body { padding: 0; }
+
+/* One strip, at the top, that stays there while you scroll a long
+   runbook. It acts on whichever section has the cursor. */
+.doc-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.tool-group { display: flex; gap: 2px; }
+.tool-group + .tool-group {
+  padding-left: 10px;
+  margin-left: 2px;
+  border-left: 1px solid var(--border);
+}
+
+.tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink-faint);
+  border-radius: var(--radius-sm);
+}
+.tool svg { width: 18px; height: 18px; }
+.tool:hover { background: var(--surface-sunk); color: var(--ink); border-color: var(--border); }
+.tool:active { background: var(--border); }
+
+.tool-hint { margin-left: auto; font-size: 12px; }
+
+.doc-surface { padding: 18px 20px 4px; }
+.doc-add { padding: 0 20px 16px; }
+
+/* A section is a heading and what it says. The only thing between two
+   of them is space: a border round each one is what made four
+   paragraphs read as four forms. */
+.doc-block { padding: 2px 0 18px; position: relative; }
+
+.doc-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+/* The heading is typed in a field that does not look like one until
+   you are in it. */
+.doc-block input.doc-block-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 2px 6px;
+  margin: 0 0 0 -6px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+}
+.doc-block input.doc-block-title:hover { border-color: var(--border); }
+.doc-block input.doc-block-title:focus {
+  border-color: var(--brand-dark);
+  background: var(--surface-sunk);
+}
+
+/* The controls on a section appear when you are in it or over it.
+   Four Remove buttons down the side of a document is four invitations
+   to delete something. */
+.doc-block .quiet,
+.doc-block .save-state { opacity: 0; transition: opacity 120ms ease; }
+.doc-block:hover .quiet,
+.doc-block:focus-within .quiet,
+.doc-block:focus-within .save-state,
+.doc-block .save-state.is-dirty,
+.doc-block .save-state.is-saving,
+.doc-block .save-state.is-bad { opacity: 1; }
+
+.doc-read { cursor: text; min-height: 24px; }
+.doc-read .unwritten { color: var(--ink-faint); font-style: italic; }
+
+/* The written state and the reading state are the same words in the
+   same place at the same size, so clicking into a paragraph does not
+   make the page jump. */
+.doc-block textarea.doc-write {
+  display: none;
+  width: 100%;
+  min-height: 72px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  background: none;
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.doc-block.is-editing .doc-read { display: none; }
+.doc-block.is-editing .doc-write { display: block; }
+
+/* The one section that must never reach a client, marked down the
+   side rather than in a box of its own. */
+.doc-block.is-internal { border-left: 3px solid var(--warn); padding-left: 12px; margin-left: -15px; }
+
+.doc-block.is-dropping { outline: 2px dashed var(--brand-dark); outline-offset: 6px; }
+
+.save-state { font-size: 12px; color: var(--ink-faint); }
+.save-state.is-dirty { color: var(--warn); }
+.save-state.is-bad { color: var(--bad); }
+
+button.quiet { color: var(--ink-faint); }
+button.quiet:hover { color: var(--bad); }
+
+/* An image in a document. Bounded, because a 4000 pixel screenshot
+   pasted into a runbook should not push the words off the screen. */
+.md .md-image { display: block; margin: 10px 0; }
+.md .md-image img {
+  max-width: 100%;
+  max-height: 520px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunk);
+}

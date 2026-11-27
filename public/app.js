@@ -10083,9 +10083,9 @@ async function renderClientDocuments(pane) {
     'muted'));
   const actions = document.createElement('div');
   actions.className = 'toolbar';
-  actions.append(cpButton('New document', () => newDocumentPage({
+  actions.append(cpButton('Add a document', () => addDocument({
     scope: 'client', clientId, back: () => refreshClientSection(),
-  }), 'small'));
+  }), 'small primary'));
   head.append(actions);
 
   if (result.coverage.total) {
@@ -10298,7 +10298,7 @@ $('knowledge-kind').addEventListener('change', (event) => {
   state.knowledge.kind = event.target.value;
   loadKnowledge();
 });
-$('knowledge-new').addEventListener('click', () => newDocumentPage({
+$('knowledge-new').addEventListener('click', () => addDocument({
   scope: 'universal', paneId: 'knowledge-pane', back: () => loadKnowledge(),
 }));
 
@@ -10586,78 +10586,28 @@ function renameDocument(doc, after) {
   openModal('Rename', body);
 }
 
-// Writing a new document is a page, not a dialog.
+// Adding a document: two questions, then you are writing.
 //
-// Glyn, 26/11/2026, with a screenshot of the dialog: "this is what i
-// see when I create. Looks too narrow and not what i asked for."
+// Glyn, 27/11/2026: "On creating i dont like this long create and
+// start writing, I think a nice button on add document. Then it
+// brings up the title etc to fill out the required files."
 //
-// He is right, and it was the same mistake twice: the section editor
-// was moved onto the page and the thing that makes a document was left
-// in a 600px column of seven stacked fields that you have to get
-// through before you can type a word. A knowledge document is written
-// at the width of the screen, so this is where it starts.
-//
-// What it asks for is the title and the kind. Everything else sits
-// beside the document and can be answered later or never, because
-// making somebody file a document before they have written it is how
-// the document does not get written.
-async function newDocumentPage(options = {}) {
+// This was a page with seven fields before you could type a word,
+// which is a filing form standing between somebody and the thing
+// they were about to write down. The two questions that cannot be
+// answered later are the title and what shape of document it is,
+// because the second decides what the first has to look like and
+// which headings arrive. Everything else lives beside the document
+// and can be answered when it is known, or never.
+async function addDocument(options = {}) {
   const { scope = 'client', clientId = null, paneId = 'cp-pane', back = () => refreshClientSection() } = options;
-  const pane = $(paneId);
   await ensureDocKinds();
-  readingWidth(true);
-  pane.replaceChildren();
-  if (paneId === 'knowledge-pane') knowledgeChrome(false);
 
-  let domains = [];
-  try {
-    domains = await api('/api/standards/domains').then((r) => r.domains ?? []);
-  } catch {
-    domains = [];
-  }
+  const body = document.createElement('div');
+  body.className = 'form';
 
-  const head = cpCard(null);
-  const backBar = document.createElement('div');
-  backBar.className = 'toolbar';
-  backBar.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
-  head.append(backBar);
-  head.append(text('h2', scope === 'universal' ? 'A new document that applies everywhere' : 'A new document'));
-  head.append(text('p', scope === 'universal'
-    ? 'How we do a thing at every client. It will be found under Knowledge and on every client, in a group that says it was not written for them.'
-    : 'Written about this client. If it is true everywhere, write it under Knowledge instead so the other clients can find it.',
-    'muted'));
-  pane.append(head);
-
-  const layout = document.createElement('div');
-  layout.className = 'doc-layout';
-  pane.append(layout);
-
-  const main = cpCard(null);
-  const aside = cpCard(null);
-  layout.append(main, aside);
-
-  // The title, at the size it will be read at.
-  const title = document.createElement('input');
-  title.type = 'text';
-  title.className = 'doc-title-input';
-  main.append(text('label', 'Title', 'field-label'));
-  main.append(title);
-
-  const titleNote = text('p', '', 'muted');
-  main.append(titleNote);
-
-  const summary = document.createElement('input');
-  summary.type = 'text';
-  summary.className = 'doc-summary-input';
-  main.append(text('label', 'One line, so a list is readable without opening anything', 'field-label'));
-  main.append(summary);
-
-  // The headings it will start with, shown before it exists, because
-  // "what am I about to get" is a fair question.
-  const preview = document.createElement('div');
-  preview.className = 'doc-preview';
-  main.append(preview);
-
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'What kind'));
   const kind = document.createElement('select');
   for (const entry of state.docKinds) {
     const option = document.createElement('option');
@@ -10665,102 +10615,78 @@ async function newDocumentPage(options = {}) {
     option.textContent = entry.name;
     kind.append(option);
   }
+  kindWrap.append(kind);
+  body.append(kindWrap);
 
-  const drawPreview = () => {
+  const titleWrap = document.createElement('label');
+  titleWrap.append(text('span', 'Title'));
+  const title = document.createElement('input');
+  title.type = 'text';
+  titleWrap.append(title);
+  body.append(titleWrap);
+
+  const hint = text('p', '', 'muted');
+  body.append(hint);
+
+  const headings = text('p', '', 'muted');
+  body.append(headings);
+
+  // The prefix is typed for somebody rather than demanded of them,
+  // and the headings they will get are named before they commit.
+  const applyKind = () => {
     const entry = kindEntry(kind.value);
-    preview.replaceChildren(text('p', 'It will start with these headings, and you write into them on the next screen.', 'muted'));
-    for (const heading of entry?.sections ?? []) {
-      const row = document.createElement('div');
-      row.className = 'doc-preview-row';
-      row.append(text('span', heading));
-      if (/internal/i.test(heading)) row.append(text('span', 'not for the client', 'chip warn'));
-      preview.append(row);
-    }
-    titleNote.textContent = entry?.hint ?? '';
-    if (entry?.prefix && !title.value.toLowerCase().startsWith(entry.prefix.toLowerCase())) {
+    hint.textContent = entry?.hint ?? '';
+    headings.textContent = entry
+      ? `It starts with ${entry.sections.join(', ')}.`
+      : '';
+    if (!entry?.prefix) return;
+    if (!title.value.toLowerCase().startsWith(entry.prefix.toLowerCase())) {
       title.value = entry.prefix + title.value.replace(/^(how to|troubleshooting)\s+/i, '');
     }
+    title.setSelectionRange(title.value.length, title.value.length);
   };
+  kind.addEventListener('change', () => { applyKind(); title.focus(); });
 
-  const field = (label, control, hint) => {
-    aside.append(text('label', label, 'field-label'));
-    aside.append(control);
-    if (hint) aside.append(text('p', hint, 'muted'));
-  };
-
-  aside.append(text('h3', 'Filing'));
-  field('Kind', kind, null);
-  kind.addEventListener('change', drawPreview);
-
-  const tags = document.createElement('input');
-  tags.type = 'text';
-  tags.placeholder = 'backup, veeam';
-  field('Tags, separated by commas', tags,
-    'The domain says roughly what this is about. Tags say what it concerns.');
-
-  const domain = document.createElement('select');
-  const noDomain = text('option', 'Not filed yet');
-  noDomain.value = '';
-  domain.append(noDomain);
-  for (const d of domains) {
-    const option = document.createElement('option');
-    option.value = d.id;
-    option.textContent = d.name;
-    domain.append(option);
-  }
-  field('Technology domain', domain, null);
-
-  const status = document.createElement('select');
-  for (const [value, label] of [
-    ['draft', 'Draft, still being written'],
-    ['current', 'Current'],
-  ]) {
-    const option = document.createElement('option');
-    option.value = value;
-    option.textContent = label;
-    status.append(option);
-  }
-  field('Status', status, null);
-
-  const review = document.createElement('input');
-  review.type = 'date';
-  field('Read it again by', review,
-    'Optional, and leaving it blank is a choice rather than a pass.');
-
-  const bar = document.createElement('div');
-  bar.className = 'toolbar';
-  const create = cpButton('Create and start writing', async () => {
+  const create = async () => {
     if (!title.value.trim()) return toast('A document needs a title', 'bad');
-    const payload = {
-      title: title.value.trim(),
-      summary: summary.value.trim() || null,
-      kind: kind.value,
-      tags: tags.value,
-      domainId: domain.value || null,
-      status: status.value,
-      reviewDue: review.value || null,
-    };
     try {
       const url = scope === 'universal'
         ? '/api/documents/universal'
         : `/api/documents/clients/${clientId}`;
-      const created = await api(url, { method: 'POST', body: payload });
-      toast('Created', 'ok');
+      const created = await api(url, {
+        method: 'POST',
+        body: { title: title.value.trim(), kind: kind.value, status: 'draft' },
+      });
+      closeModal();
       if (scope === 'client') {
         state.client.counts.documents = (state.client.counts.documents ?? 0) + 1;
         drawClientNav();
       }
+      // Straight into it, with the first section ready to type in.
       await openDocument(created.document.id, { paneId, back });
     } catch (err) {
       toast(err.message, 'bad');
     }
     return undefined;
-  }, 'small primary');
-  bar.append(create);
-  bar.append(cpButton('Cancel', () => { readingWidth(false); back(); }));
-  main.append(bar);
+  };
 
-  drawPreview();
+  // Enter creates it. Somebody who has typed the title has answered
+  // both questions and should not have to go looking for a button.
+  title.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      create();
+    }
+  });
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  actions.append(cpButton('Cancel', closeModal));
+  actions.append(cpButton('Create', create, 'small primary'));
+  body.append(actions);
+
+  openModal(scope === 'universal' ? 'A document that applies everywhere' : 'A new document', body);
+  applyKind();
   title.focus();
 }
 
@@ -10845,46 +10771,31 @@ async function openDocument(id, options = {}) {
   layout.className = 'doc-layout';
   pane.append(layout);
 
+  // One writing surface, not a stack of boxes.
+  //
+  // Glyn, 27/11/2026, with a screenshot: "the document section looks
+  // real early 2000's. It does not flow, looks clunky. The sections
+  // are hard to differentiate."
+  //
+  // It was four cards, each with a bordered heading field, its own
+  // toolbar, a Saved chip and a Remove button. That is a form with
+  // four rows, not a document. So: the headings are headings, the
+  // text sits under them, and the only thing between sections is
+  // space. Clicking a paragraph puts the cursor in it. The toolbar is
+  // one strip at the top that follows whichever section you are in.
   const body = cpCard(null);
   body.className = 'card doc-body';
   const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
 
-  // Reading or writing, for the whole document rather than per
-  // section. Glyn, 27/11/2026: "Hard to edit as you need to select
-  // edit on each section. Should be edit and write in each section."
-  // So in writing mode every section is a box you can type in, and
-  // there is no Edit button anywhere.
-  //
-  // A document with nothing in it opens ready to write, because the
-  // first thing anybody does with one is write in it.
-  const nothingWritten = !sections.some((s) => s.text);
-  if (state.docMode === undefined) state.docMode = null;
-  const mode = state.docMode ?? (nothingWritten ? 'write' : 'read');
+  // The version moves with every save, and a section saved after
+  // another one has to use the number the first save produced.
+  const live = { version: doc.version, focus: null };
 
-  const modeBar = document.createElement('div');
-  modeBar.className = 'toolbar mode-bar';
-  for (const [key, label] of [['read', 'Reading'], ['write', 'Writing']]) {
-    const button = cpButton(label, () => {
-      state.docMode = key;
-      reopen();
-    }, 'small');
-    button.setAttribute('aria-pressed', String(mode === key));
-    modeBar.append(button);
-  }
-  if (mode === 'write') {
-    modeBar.append(text('span',
-      'Everything saves as you go, and every save is in the history.', 'muted'));
-  }
-  body.append(modeBar);
+  const surface = document.createElement('div');
+  surface.className = 'doc-surface';
 
-  if (mode === 'write') {
-    // What the markup is, in one line, where somebody is about to use
-    // it. Not a help page: a help page is where this would be if
-    // nobody wanted it read.
-    body.append(text('p',
-      '**bold**, *italic*, `exact text`, [a link](https://), ## a heading, - a bullet, 1. a step, - [ ] a box to tick, > a note. Images need somewhere to store them and that is not built yet.',
-      'muted md-hint'));
-  }
+  body.append(documentToolbar(doc, live));
+  body.append(surface);
 
   if (!sections.length) {
     body.append(cpEmpty(
@@ -10893,22 +10804,21 @@ async function openDocument(id, options = {}) {
     ));
   }
 
-  // The version moves with every save, and a section saved after
-  // another one has to use the number the first save produced.
-  const live = { version: doc.version };
+  // A document with nothing in it opens with the cursor in the first
+  // section, because the first thing anybody does with one is write
+  // in it. Only the first: four open boxes is the form again, and
+  // four things calling focus is three of them losing.
+  const nothingWritten = !sections.some((s) => s.text);
+  sections.forEach((section, index) => {
+    surface.append(documentBlock(doc, section, live, reopen, {
+      editing: nothingWritten && index === 0,
+    }));
+  });
 
-  for (const section of sections) {
-    body.append(mode === 'write'
-      ? writableSection(doc, section, live, reopen)
-      : readableSection(doc, section));
-  }
-
-  if (mode === 'write') {
-    const add = document.createElement('div');
-    add.className = 'toolbar';
-    add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
-    body.append(add);
-  }
+  const add = document.createElement('div');
+  add.className = 'toolbar doc-add';
+  add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
+  body.append(add);
 
   layout.append(body);
   layout.append(await documentAside(doc, result, reopen));
@@ -11036,24 +10946,8 @@ function isInternal(section) {
   return /internal/i.test(section.title ?? '');
 }
 
-function sectionShell(section) {
-  const block = document.createElement('div');
-  block.className = 'doc-section';
-  if (isInternal(section)) block.classList.add('is-internal');
-  return block;
-}
-
-function sectionHeading(section, extra) {
-  const line = document.createElement('div');
-  line.className = 'doc-head';
-  line.append(text('h3', section.title, 'doc-section-title'));
-  if (isInternal(section)) line.append(text('span', 'not for the client', 'chip warn'));
-  if (extra) line.append(extra);
-  return line;
-}
-
-// One place that saves a section, so writing, ticking a box and
-// renaming a heading all go through the same version handling.
+// One place that saves a section, so writing, renaming a heading and
+// dropping an image all go through the same version handling.
 async function saveSection(doc, section, live, patch) {
   const payload = await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
     method: 'PATCH',
@@ -11065,92 +10959,81 @@ async function saveSection(doc, section, live, patch) {
   return payload.document;
 }
 
-// Reading: the markup drawn as a document, and the boxes tick.
+// One section: a heading, then what it says.
 //
-// A tick is an edit. It goes in the history with the name of whoever
-// did it, which is the only honest way to have a checkbox in a
-// documentation platform: the alternative is a box that forgets, and
-// a box that forgets is worse than a line of prose.
-function readableSection(doc, section) {
-  const block = sectionShell(section);
-  block.append(sectionHeading(section, null));
+// Both states live in the same node and swap in place, so clicking a
+// paragraph does not redraw the page and lose where you were. The
+// editing state is deliberately not a box: same font, same size, same
+// line height, no border, so the words do not move when you click
+// them.
+function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
+  const block = document.createElement('section');
+  block.className = 'doc-block';
+  if (isInternal(section)) block.classList.add('is-internal');
 
-  if (!section.text) {
-    // Unwritten and empty are opposite facts.
-    block.append(text('p', 'Nothing written here yet.', 'unwritten'));
-    return block;
-  }
-
-  const rendered = document.createElement('div');
-  rendered.className = 'md';
-  rendered.append(renderMarkdown(section.text));
-  block.append(rendered);
-
-  // A list of things to confirm says where it gets confirmed. The
-  // document is the recipe; the tick belongs to a run of the process
-  // that points here, which records the client, the person and the
-  // date, and keeps a snapshot so editing this tomorrow does not
-  // change what somebody ticked today.
-  if (rendered.querySelector('.md-checks')) {
-    block.append(text('p',
-      'These are things to confirm, not a tally. Ticking them off against a client happens on a run of the process this supports, which records who did it and when.',
-      'muted doc-note'));
-  }
-  return block;
-}
-
-// Writing: a box you type in, with the buttons above it.
-//
-// No Edit button and no Save button. It saves when you leave the box
-// and two seconds after you stop typing, and it says which of those
-// has happened. Glyn, 27/11/2026: "Should be edit and write in each
-// section."
-function writableSection(doc, section, live, reopen) {
-  const block = sectionShell(section);
-  block.classList.add('is-writing');
-
-  const state_ = { saved: true, text: section.text ?? '', title: section.title };
-  const says = text('span', 'Saved', 'save-state');
-
-  const heading = document.createElement('input');
-  heading.type = 'text';
-  heading.className = 'doc-heading-input';
-  heading.value = section.title;
+  const current = { title: section.title, text: section.text ?? '' };
+  const says = text('span', '', 'save-state');
 
   const head = document.createElement('div');
-  head.className = 'doc-head';
+  head.className = 'doc-block-head';
+  const heading = document.createElement('input');
+  heading.type = 'text';
+  heading.className = 'doc-block-title';
+  heading.value = current.title;
+  heading.setAttribute('aria-label', 'Section heading');
   head.append(heading);
   if (isInternal(section)) head.append(text('span', 'not for the client', 'chip warn'));
   head.append(says);
-  head.append(cpButton('Remove', () => removeDocumentSection(doc, section, reopen), 'small danger'));
+  const remove = cpButton('Remove', () => removeDocumentSection(doc, section, reopen), 'small quiet');
+  remove.title = `Remove the ${section.title} section`;
+  head.append(remove);
   block.append(head);
 
-  const area = document.createElement('textarea');
-  area.className = 'doc-area';
-  area.value = section.text ?? '';
-  area.spellcheck = true;
-  area.placeholder = 'Write it the way you would say it to somebody at 2am.';
+  const read = document.createElement('div');
+  read.className = 'md doc-read';
+  const write = document.createElement('textarea');
+  write.className = 'doc-write';
+  write.value = current.text;
+  write.spellcheck = true;
+  write.placeholder = 'Write it the way you would say it to somebody at 2am. Paste a screenshot straight in.';
+  block.append(read, write);
 
-  // Grows with what is in it. A box that needs scrolling to read what
-  // you just wrote is the narrow frame again, in one dimension.
   const grow = () => {
-    area.style.height = 'auto';
-    area.style.height = `${Math.max(160, area.scrollHeight + 4)}px`;
+    write.style.height = 'auto';
+    write.style.height = `${Math.max(72, write.scrollHeight + 2)}px`;
+  };
+
+  const draw = () => {
+    read.replaceChildren();
+    if (current.text) {
+      read.append(renderMarkdown(current.text));
+      if (read.querySelector('.md-checks')) {
+        read.append(text('p',
+          'Things to confirm. Ticking them off against a client happens on a run of the process this supports, which records who did it and when.',
+          'muted doc-note'));
+      }
+    } else {
+      // Unwritten and empty are opposite facts, and this one is also
+      // an invitation.
+      read.append(text('p', 'Nothing written here yet. Click to start.', 'unwritten'));
+    }
   };
 
   let timer = null;
   const commit = async () => {
     clearTimeout(timer);
-    if (state_.saved && area.value === state_.text && heading.value === state_.title) return;
+    if (write.value === current.text && heading.value === current.title) return;
     says.textContent = 'Saving';
     says.className = 'save-state is-saving';
     try {
-      await saveSection(doc, section, live, { title: heading.value, text: area.value });
-      state_.text = area.value;
-      state_.title = heading.value;
-      state_.saved = true;
+      await saveSection(doc, section, live, { title: heading.value, text: write.value });
+      current.text = write.value;
+      current.title = heading.value;
+      section.text = write.value;
+      section.title = heading.value;
       says.textContent = 'Saved';
-      says.className = 'save-state';
+      says.className = 'save-state is-saved';
+      draw();
     } catch (err) {
       says.textContent = err.message;
       says.className = 'save-state is-bad';
@@ -11158,59 +11041,212 @@ function writableSection(doc, section, live, reopen) {
   };
 
   const touched = () => {
-    state_.saved = false;
     says.textContent = 'Not saved yet';
     says.className = 'save-state is-dirty';
     clearTimeout(timer);
     timer = setTimeout(commit, 2000);
   };
 
-  area.addEventListener('input', () => { grow(); touched(); });
-  area.addEventListener('blur', commit);
+  const setEditing = (on) => {
+    block.classList.toggle('is-editing', on);
+    if (!on) {
+      draw();
+      return;
+    }
+    write.value = current.text;
+    grow();
+    write.focus();
+    write.setSelectionRange(write.value.length, write.value.length);
+    live.focus = write;
+  };
+
+  // A click in the text is the whole of "start editing". No button,
+  // no mode, no dialog.
+  read.addEventListener('click', () => setEditing(true));
+  write.addEventListener('focus', () => {
+    live.focus = write;
+    block.classList.add('is-editing');
+  });
+  write.addEventListener('input', () => { grow(); touched(); });
+  write.addEventListener('blur', async () => {
+    await commit();
+    if (live.focus === write) live.focus = null;
+    block.classList.remove('is-editing');
+    draw();
+  });
   heading.addEventListener('input', touched);
   heading.addEventListener('blur', commit);
 
-  block.append(markdownToolbar(area, touched));
-  block.append(area);
-  // Set after it is in the document, or scrollHeight is nothing.
-  requestAnimationFrame(grow);
+  // Paste or drop a screenshot. Glyn, 27/11/2026: "the process to add
+  // and paste images etc is important."
+  const takeImage = async (file) => {
+    if (!file) return;
+    const at = write.selectionStart ?? write.value.length;
+    const mark = `\n![${file.name || 'pasted image'}](uploading)\n`;
+    write.value = write.value.slice(0, at) + mark + write.value.slice(at);
+    grow();
+    says.textContent = 'Sending the image';
+    says.className = 'save-state is-saving';
+    try {
+      const name = encodeURIComponent(file.name || 'pasted image');
+      const response = await fetch(`/api/documents/${doc.id}/images?filename=${name}`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': file.type },
+        body: file,
+      });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload?.error ?? 'that image did not go');
+      write.value = write.value.replace(mark, `\n${payload.markdown}\n`);
+      grow();
+      await commit();
+    } catch (err) {
+      // The placeholder goes, or the document keeps a line claiming
+      // an image is on its way that never arrives.
+      write.value = write.value.replace(mark, '');
+      grow();
+      says.textContent = err.message;
+      says.className = 'save-state is-bad';
+    }
+  };
+
+  write.addEventListener('paste', (event) => {
+    const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+    if (!file) return;
+    event.preventDefault();
+    takeImage(file);
+  });
+  write.addEventListener('v4-image', (event) => takeImage(event.detail));
+  for (const node of [write, read]) {
+    node.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      block.classList.add('is-dropping');
+    });
+    node.addEventListener('dragleave', () => block.classList.remove('is-dropping'));
+    node.addEventListener('drop', (event) => {
+      event.preventDefault();
+      block.classList.remove('is-dropping');
+      const file = [...(event.dataTransfer?.files ?? [])].find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      if (!block.classList.contains('is-editing')) setEditing(true);
+      takeImage(file);
+    });
+  }
+
+  draw();
+  if (editing) requestAnimationFrame(() => setEditing(true));
   return block;
 }
 
-// The buttons. Each one is a pure change to the text and where the
-// cursor lands, so the awkward cases live in markdown.js and are
-// tested rather than discovered.
-function markdownToolbar(area, touched) {
+// One toolbar for the document, at the top, acting on whichever
+// section has the cursor.
+//
+// Ten text buttons repeated under every heading was the thing that
+// read as a form. One strip, icons, grouped.
+const TOOL_ICONS = {
+  heading: 'M4 4v12M12 4v12M4 10h8',
+  bold: 'M5 4h5a3 3 0 0 1 0 6H5zM5 10h6a3 3 0 0 1 0 6H5z',
+  italic: 'M8 4h6M6 16h6M11 4l-2 12',
+  bullet: 'M4 6h.01M4 10h.01M4 14h.01M8 6h8M8 10h8M8 14h8',
+  steps: 'M3 5h1v3M3 10h2l-2 3h2M8 6h8M8 10h8M8 14h8',
+  check: 'M3 5l2 2 3-3M3 12l2 2 3-3M11 6h6M11 13h6',
+  link: 'M8 12a3 3 0 0 0 4 0l3-3a3 3 0 0 0-4-4l-1 1M12 8a3 3 0 0 0-4 0l-3 3a3 3 0 0 0 4 4l1-1',
+  code: 'M7 6l-4 4 4 4M13 6l4 4-4 4',
+  quote: 'M6 6h4v4H6zM6 10c0 2 1 3 3 3M12 6h4v4h-4zM12 10c0 2 1 3 3 3',
+  table: 'M3 5h14v10H3zM3 9h14M8 5v10',
+  image: 'M3 5h14v10H3zM3 13l4-4 3 3 3-3 4 4M7 8h.01',
+};
+
+function toolIcon(mark) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', TOOL_ICONS[mark] ?? '');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.6');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
+function documentToolbar(doc, live) {
   const bar = document.createElement('div');
-  bar.className = 'md-toolbar';
+  bar.className = 'doc-toolbar';
 
   const press = (mark) => {
+    const area = live.focus;
+    if (!area) {
+      toast('Click into the section you want to change first', 'bad');
+      return;
+    }
     const out = applyMark(area.value, area.selectionStart, area.selectionEnd, mark);
     area.value = out.text;
     area.focus();
     area.setSelectionRange(out.start, out.end);
     area.dispatchEvent(new Event('input'));
-    touched();
   };
 
-  for (const [mark, label, title] of [
-    ['heading', 'H', 'Heading'],
-    ['bold', 'B', 'Bold'],
-    ['italic', 'I', 'Italic'],
-    ['bullet', 'List', 'Bullet list'],
-    ['steps', 'Steps', 'Numbered steps'],
-    ['check', 'Checklist', 'A box somebody ticks'],
-    ['link', 'Link', 'Link'],
-    ['code', 'Code', 'Code, or anything that must be typed exactly'],
-    ['quote', 'Note', 'A note that stands out'],
-    ['table', 'Table', 'Table'],
-  ]) {
-    const button = text('button', label, 'md-button');
-    button.type = 'button';
-    button.title = title;
-    button.addEventListener('click', () => press(mark));
-    bar.append(button);
-  }
+  const group = (marks) => {
+    const el = document.createElement('div');
+    el.className = 'tool-group';
+    for (const [mark, title] of marks) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tool';
+      button.title = title;
+      button.setAttribute('aria-label', title);
+      button.append(toolIcon(mark));
+      // Pressed before the textarea loses focus, or there is nothing
+      // to act on by the time the click lands.
+      button.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        press(mark);
+      });
+      el.append(button);
+    }
+    return el;
+  };
+
+  bar.append(group([['heading', 'Heading'], ['bold', 'Bold'], ['italic', 'Italic'], ['code', 'Exact text']]));
+  bar.append(group([['bullet', 'Bullets'], ['steps', 'Numbered steps'], ['check', 'Things to confirm']]));
+  bar.append(group([['link', 'Link'], ['quote', 'A note that stands out'], ['table', 'Table']]));
+
+  // The one button that is not markup: it opens the file picker,
+  // because not every screenshot is on the clipboard.
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  picker.hidden = true;
+  const imageGroup = document.createElement('div');
+  imageGroup.className = 'tool-group';
+  const imageButton = document.createElement('button');
+  imageButton.type = 'button';
+  imageButton.className = 'tool';
+  imageButton.title = 'An image, or paste one straight in';
+  imageButton.setAttribute('aria-label', 'Add an image');
+  imageButton.append(toolIcon('image'));
+  imageButton.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    if (!live.focus) {
+      toast('Click into the section the image belongs in first', 'bad');
+      return;
+    }
+    live.pickInto = live.focus;
+    picker.click();
+  });
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    picker.value = '';
+    if (!file || !live.pickInto) return;
+    live.pickInto.dispatchEvent(new CustomEvent('v4-image', { detail: file }));
+  });
+  imageGroup.append(imageButton, picker);
+  bar.append(imageGroup);
+
+  bar.append(text('span', 'Paste a screenshot straight into a section.', 'muted tool-hint'));
   return bar;
 }
 

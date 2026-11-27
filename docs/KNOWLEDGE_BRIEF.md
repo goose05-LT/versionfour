@@ -367,3 +367,81 @@ section: the run existed, it was correct, and nothing was on screen,
 because a run lives on the Processes screen and the client page was
 still the one showing. Found by pressing the button rather than by
 reading the code. It switches views now.
+
+---
+
+# The editor, designed, 27/11/2026
+
+Glyn, with two screenshots: "On creating i dont like this long create
+and start writing... Then the document section looks real early
+2000's. It does not flow, looks clunky. The sections are hard to
+differentiate... The buttons for things dont look like a rich editor.
+Do some research on this and then look at design. We should require
+the least amount of clicks etc. the process to add and paste images
+etc is important."
+
+## What the research says
+
+Practitioner consensus rather than measured evidence, and the sources
+are mostly vendor blogs, so it was taken as direction and not gospel.
+
+- A **fixed toolbar at the top** is the pattern for structured
+  documents; bubble toolbars on selection suit free-form writing.
+  Many libraries now ship fixed, bubble and floating and let the
+  product choose.
+- **Slash commands and block menus** are how modern editors make
+  their own capabilities discoverable while somebody works.
+- **Pasting an image** means a listener on the editor, checking the
+  clipboard for image types, `preventDefault` so the browser does not
+  also paste something, then an upload and an insert at the cursor.
+  Two known traps: inserting twice, and losing the cursor while the
+  upload is in flight.
+
+Taken: the fixed toolbar and the paste handler. Left for now: slash
+commands and a bubble toolbar, because one strip that works beats
+three ways of doing the same thing, and the markup shortcuts already
+work while typing.
+
+## What was actually wrong
+
+Four cards, each with a bordered heading field, its own ten button
+toolbar, a Saved chip and a Remove button. That is a form with four
+rows. The fix was mostly subtraction:
+
+- **Headings are headings.** The field has no border until you hover
+  it, and no background until you are in it.
+- **Nothing between sections but space.** The borders went.
+- **One toolbar**, sticky at the top, acting on whichever section has
+  the cursor. Icons, grouped: text, lists, inserts, image.
+- **Controls appear when you are in a section.** Four Remove buttons
+  down the side of a document is four invitations to delete
+  something.
+- **Click a paragraph to write in it.** No Edit button, no mode
+  switch: the reading state and the writing state are the same words,
+  same size, same place, so the page does not jump when you click.
+
+## Adding one: two questions
+
+What kind, and the title. They are the two that cannot be answered
+later, because the kind decides what the title has to look like and
+which headings arrive. Enter creates it. Everything else is beside
+the document afterwards.
+
+## Images
+
+Paste, drop, or the one toolbar button that is not markup. The bytes
+go to Postgres and come back through a route that checks the
+document's client, because an image on a client's runbook is that
+client's documentation and a URL anybody can open is the same leak as
+an unchecked client page. See migration 043 for why not Blob: the
+read has to be proxied either way, and one database means one
+restore, which matters more given backups are next.
+
+5 MB each, PNG, JPEG, GIF or WebP. An image from anywhere else in the
+markup is drawn as its words rather than a broken icon, because the
+CSP is `img-src 'self'` and always will be.
+
+Driving it found the filename cleaner eating the name:
+`switch-port.png` arrived as `w-.`, because the character class had a
+doubled backslash in it. The name is the alt text, so that was a
+screenshot with no description.

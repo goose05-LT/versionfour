@@ -164,12 +164,17 @@ export function parseBlocks(text) {
 // "2 * 3 * 4" is italics and a technician writing about multiplication
 // or a wildcard gets nonsense.
 const INLINE = new RegExp([
+  // Images first, or the link pattern eats one and leaves the !
+  // sitting in the prose.
+  '!\\[[^\\]]*\\]\\([^)\\s]+\\)',
   '\\*\\*[^\\s*](?:[^*]*[^\\s*])?\\*\\*',
   '__[^\\s_](?:[^_]*[^\\s_])?__',
   '\\*[^\\s*](?:[^*\\n]*[^\\s*])?\\*',
   '`[^`]+`',
   '\\[[^\\]]+\\]\\([^)\\s]+\\)',
 ].join('|'), 'g');
+
+const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
 const LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 
 // A link that is not http, https or mailto is drawn as the text it
@@ -189,6 +194,19 @@ export function parseInline(text) {
   for (const match of source.matchAll(INLINE)) {
     if (match.index > last) out.push({ type: 'text', text: source.slice(last, match.index) });
     const token = match[0];
+    const image = IMAGE.exec(token);
+    if (image) {
+      // Only an image this application holds. The CSP is img-src
+      // 'self', so an image from anywhere else would be blocked by
+      // the browser and draw as a broken icon, which is a worse
+      // answer than saying what it is.
+      const src = image[2];
+      out.push(src.startsWith('/api/documents/images/')
+        ? { type: 'image', text: image[1] || 'image', href: src }
+        : { type: 'text', text: `${image[1] || 'an image'} (${src}, which is not held here)` });
+      last = match.index + token.length;
+      continue;
+    }
     const link = LINK.exec(token);
     if (link) {
       const href = safeHref(link[2]);
@@ -237,7 +255,18 @@ export function parseInline(text) {
 
 function inlineInto(node, text) {
   for (const piece of parseInline(text)) {
-    if (piece.type === 'link') {
+    if (piece.type === 'image') {
+      const figure = document.createElement('span');
+      figure.className = 'md-image';
+      const img = document.createElement('img');
+      img.src = piece.href;
+      // The filename is the alt text, because a screenshot with no
+      // description is unreadable to anybody who cannot see it.
+      img.alt = piece.text;
+      img.loading = 'lazy';
+      figure.append(img);
+      node.append(figure);
+    } else if (piece.type === 'link') {
       const a = document.createElement('a');
       a.href = piece.href;
       a.textContent = piece.text;
