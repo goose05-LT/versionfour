@@ -1931,7 +1931,22 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   padding: 3px 0;
   line-height: 1.5;
 }
-.md .md-checks input { margin: 0; flex: none; }
+/* A square, not a checkbox. Nothing on a document is tickable: the
+   tick belongs to a process run, which has a client, a person and a
+   date to hang it on. */
+.md .md-box {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  display: inline-block;
+}
+.md .md-box.is-marked {
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+}
 .md .md-checks .is-done { color: var(--ink-faint); text-decoration: line-through; }
 
 .md .md-quote {
@@ -1997,3 +2012,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .save-state.is-dirty { color: var(--warn); }
 .save-state.is-saving { color: var(--ink-faint); }
 .save-state.is-bad { color: var(--bad); }
+
+/* The line under a list of things to confirm, saying where they get
+   confirmed. */
+.doc-note { margin-top: 6px; font-size: 13px; }

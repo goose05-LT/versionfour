@@ -276,17 +276,35 @@ which has happened. The boxes grow with what is in them.
 A new document opens in writing mode, because the first thing anybody
 does with an empty document is write in it.
 
-## Checklists tick, and the tick is saved
+## Checklists: the boxes are a list, not a tally
 
-A tick is an edit: it goes in the version history with the name of
-whoever did it. The alternative was a box that forgets, and a box that
-forgets is a lie told in a documentation platform. The section heading
-carries "1 of 2 done" so a list says where it is up to without being
-read.
+Written a day apart, and the second day is the right one.
 
-This does not replace a process run. A document is the recipe; who did
-it for which client on which day is still a process, which has the
-people and the dates to hold that.
+**Day one**, ticking saved on the document, with the author in the
+version history. **Day two**, Glyn: "should checklists live in
+documents or really in processes as processes are a way of working
+and that will link to documents?"
+
+In processes. The tick on a document was wrong in three ways:
+
+- it was shared by every client that reads the document, so a
+  universal guide ticked once read as done at all sixty-five;
+- nobody ever unticks, so next month the document claims everything is
+  already done;
+- what it recorded was that somebody edited some text, not that a job
+  was done for a client on a date.
+
+`checklist_runs` has existed since migration 009 and has all three
+things a tick needs: a client, a snapshot of the steps as they were
+when the run started so editing the template mid-run changes nothing
+somebody already ticked, and per item `ticked_by`, `ticked_at`,
+`skipped_at` and a skip reason, because skipping is a result and a
+different one from not having got there.
+
+So a document's `- [ ]` renders as a list of things to confirm, with
+no input element anywhere in it, and a line underneath saying where
+they get confirmed. The document is the recipe. The process is the way
+of working, and it points here.
 
 ## Still not done
 

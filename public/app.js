@@ -6,12 +6,7 @@
 // The markup documents are written in. Its own file because it is the
 // one piece of this app with a specification, and because test/ reads
 // the same file the browser does rather than a copy of it.
-import {
-  applyMark,
-  checkProgress,
-  renderMarkdown,
-  toggleCheck,
-} from './markdown.js';
+import { applyMark, renderMarkdown } from './markdown.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -10818,7 +10813,7 @@ async function openDocument(id, options = {}) {
   for (const section of sections) {
     body.append(mode === 'write'
       ? writableSection(doc, section, live, reopen)
-      : readableSection(doc, section, live, reopen));
+      : readableSection(doc, section));
   }
 
   if (mode === 'write') {
@@ -10919,14 +10914,9 @@ async function saveSection(doc, section, live, patch) {
 // did it, which is the only honest way to have a checkbox in a
 // documentation platform: the alternative is a box that forgets, and
 // a box that forgets is worse than a line of prose.
-function readableSection(doc, section, live, reopen) {
+function readableSection(doc, section) {
   const block = sectionShell(section);
-  const progress = checkProgress(section.text ?? '');
-  const count = progress.total
-    ? text('span', `${progress.done} of ${progress.total} done`,
-      `chip ${progress.done === progress.total ? 'ok' : 'warn'}`)
-    : null;
-  block.append(sectionHeading(section, count));
+  block.append(sectionHeading(section, null));
 
   if (!section.text) {
     // Unwritten and empty are opposite facts.
@@ -10936,18 +10926,19 @@ function readableSection(doc, section, live, reopen) {
 
   const rendered = document.createElement('div');
   rendered.className = 'md';
-  rendered.append(renderMarkdown(section.text, {
-    onToggle: async (index) => {
-      try {
-        await saveSection(doc, section, live, { text: toggleCheck(section.text, index) });
-        await reopen();
-      } catch (err) {
-        toast(err.message, 'bad');
-        await reopen();
-      }
-    },
-  }));
+  rendered.append(renderMarkdown(section.text));
   block.append(rendered);
+
+  // A list of things to confirm says where it gets confirmed. The
+  // document is the recipe; the tick belongs to a run of the process
+  // that points here, which records the client, the person and the
+  // date, and keeps a snapshot so editing this tomorrow does not
+  // change what somebody ticked today.
+  if (rendered.querySelector('.md-checks')) {
+    block.append(text('p',
+      'These are things to confirm, not a tally. Ticking them off against a client happens on a run of the process this supports, which records who did it and when.',
+      'muted doc-note'));
+  }
   return block;
 }
 

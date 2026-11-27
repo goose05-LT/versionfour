@@ -210,41 +210,24 @@ export function parseInline(text) {
   return out;
 }
 
-// --- ticking a box -----------------------------------------------------------
+// --- about the boxes ---------------------------------------------------------
 //
-// The nth checkbox in the text, flipped. Returns the new text, so the
-// caller saves a document the same way it saves any other edit: a
-// tick is an edit, it goes in the history, and it has an author.
-
-export function toggleCheck(text, index) {
-  const lines = String(text ?? '').replace(/\r\n/g, '\n').split('\n');
-  let seen = 0;
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = CHECK.exec(lines[i]);
-    if (!match) continue;
-    if (seen === index) {
-      const done = match[1].toLowerCase() === 'x';
-      lines[i] = lines[i].replace(/\[[ xX]\]/, done ? '[ ]' : '[x]');
-      return lines.join('\n');
-    }
-    seen += 1;
-  }
-  return String(text ?? '');
-}
-
-// How many of the boxes are ticked, for the line above a checklist.
-export function checkProgress(text) {
-  let done = 0;
-  let total = 0;
-  for (const block of parseBlocks(text)) {
-    if (block.type !== 'checklist') continue;
-    for (const item of block.items) {
-      total += 1;
-      if (item.done) done += 1;
-    }
-  }
-  return { done, total };
-}
+// They are a list of things to confirm. They are not state, and
+// nothing here ticks them.
+//
+// Glyn, 27/11/2026: "should checklists live in documents or really in
+// processes as processes are a way of working and that will link to
+// documents?" In processes, and he is right. This file held a
+// toggleCheck for a day and it was wrong in three ways: the tick was
+// shared by every client that reads the document, nobody ever unticks
+// so next month the document claims everything is done, and the only
+// thing recorded was that somebody edited some text rather than that
+// a job was done for a client on a date.
+//
+// checklist_runs has existed since migration 009 and has all three:
+// a client, a snapshot of the steps as they were when the run
+// started, and per item ticked_by, ticked_at, skipped_at and a skip
+// reason. That is where a tick belongs. The document is the recipe.
 
 // --- rendering ---------------------------------------------------------------
 //
@@ -280,10 +263,7 @@ function inlineInto(node, text) {
   return node;
 }
 
-// onToggle is given the index of the box that was clicked. Without one
-// the boxes are drawn disabled, because a checkbox that does not save
-// is a lie told in a documentation platform.
-export function renderMarkdown(text, { onToggle = null } = {}) {
+export function renderMarkdown(text) {
   const frag = document.createDocumentFragment();
 
   for (const block of parseBlocks(text)) {
@@ -309,20 +289,18 @@ export function renderMarkdown(text, { onToggle = null } = {}) {
       }
       frag.append(el);
     } else if (block.type === 'checklist') {
+      // Drawn as a list of things to confirm, with no input element
+      // anywhere in it, because nothing on a document should look
+      // tickable. Ticking happens on a run of the process that points
+      // at this document, where it gets a client, a person and a date.
       const el = document.createElement('ul');
       el.className = 'md-checks';
       for (const item of block.items) {
         const li = document.createElement('li');
-        const box = document.createElement('input');
-        box.type = 'checkbox';
-        box.checked = item.done;
-        if (onToggle) {
-          box.addEventListener('change', () => onToggle(item.index));
-        } else {
-          box.disabled = true;
-          box.title = 'Ticking is saved on the document, and this is a preview.';
-        }
-        li.append(box);
+        const mark = document.createElement('span');
+        mark.className = item.done ? 'md-box is-marked' : 'md-box';
+        mark.setAttribute('aria-hidden', 'true');
+        li.append(mark);
         const label = document.createElement('span');
         inlineInto(label, item.text);
         if (item.done) label.className = 'is-done';

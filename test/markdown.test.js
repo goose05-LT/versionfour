@@ -10,11 +10,9 @@ import test, { describe } from 'node:test';
 
 import {
   applyMark,
-  checkProgress,
   parseBlocks,
   parseInline,
   safeHref,
-  toggleCheck,
 } from '../public/markdown.js';
 
 const types = (text) => parseBlocks(text).map((b) => b.type);
@@ -109,28 +107,24 @@ describe('inline', () => {
   });
 });
 
-describe('ticking a box', () => {
-  const text = '- [ ] One\n- [ ] Two\n- [x] Three';
-
-  test('flips the one that was clicked and nothing else', () => {
-    assert.equal(toggleCheck(text, 1), '- [ ] One\n- [x] Two\n- [x] Three');
-    assert.equal(toggleCheck(text, 2), '- [ ] One\n- [ ] Two\n- [ ] Three');
+describe('the boxes are a list, not a tally', () => {
+  // Glyn, 27/11/2026: "should checklists live in documents or really
+  // in processes as processes are a way of working and that will link
+  // to documents?" In processes. A tick needs a client, a person and
+  // a date, and checklist_runs has had all three since migration 009.
+  // So the markup reads a marked box and nothing here writes one.
+  test('reads a box that was written marked', () => {
+    const blocks = parseBlocks('- [ ] not done\n- [x] done');
+    assert.deepEqual(blocks[0].items.map((i) => i.done), [false, true]);
   });
 
-  test('an index that is not there changes nothing', () => {
-    assert.equal(toggleCheck(text, 9), text);
-  });
-
-  test('counts what is done, for the line above the list', () => {
-    assert.deepEqual(checkProgress(text), { done: 1, total: 3 });
-    assert.deepEqual(checkProgress('no boxes here'), { done: 0, total: 0 });
-  });
-
-  test('numbers boxes across the whole section, not per list', () => {
-    const two = '- [ ] a\n\nsome prose\n\n- [ ] b';
-    const blocks = parseBlocks(two).filter((b) => b.type === 'checklist');
-    assert.deepEqual(blocks.map((b) => b.items[0].index), [0, 1]);
-    assert.equal(toggleCheck(two, 1), '- [ ] a\n\nsome prose\n\n- [x] b');
+  test('offers nothing that writes one', async () => {
+    const markdown = await import('../public/markdown.js');
+    // The failure this prevents is the one that shipped for a day: a
+    // box on a document that ticks, shared by every client reading it,
+    // that nobody ever unticks.
+    assert.equal(markdown.toggleCheck, undefined);
+    assert.equal(markdown.checkProgress, undefined);
   });
 });
 
