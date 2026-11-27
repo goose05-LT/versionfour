@@ -10682,7 +10682,9 @@ function regrowOnResize(sheet) {
       window.removeEventListener('resize', regrow);
       return;
     }
-    const boxes = sheet.querySelectorAll('textarea.doc-name, textarea.doc-lede, textarea.doc-write');
+    const boxes = sheet.querySelectorAll(
+      'textarea.doc-name, textarea.doc-lede, textarea.doc-block-title, textarea.doc-write',
+    );
     for (const box of boxes) {
       // A hidden textarea has no scroll height, and measuring one
       // would set it to nothing. It is grown when it is shown.
@@ -11075,11 +11077,21 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
 
   const head = document.createElement('div');
   head.className = 'doc-block-head';
-  const heading = document.createElement('input');
-  heading.type = 'text';
+  // A textarea, for the same reason the document title is one: "Step 1:
+  // approve overtime, time in lieu and leave requests" is a real
+  // heading and a one line field shows the first half of it. It wraps
+  // instead.
+  const heading = document.createElement('textarea');
+  heading.rows = 1;
   heading.className = 'doc-block-title';
   heading.value = current.title;
   heading.setAttribute('aria-label', 'Section heading');
+  const growHeading = () => {
+    heading.style.height = 'auto';
+    heading.style.height = `${heading.scrollHeight}px`;
+  };
+  heading.addEventListener('input', growHeading);
+  requestAnimationFrame(growHeading);
   head.append(heading);
   if (isInternal(section)) head.append(text('span', 'not for the client', 'chip warn'));
   head.append(says);
@@ -11181,6 +11193,16 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   });
   heading.addEventListener('input', touched);
   heading.addEventListener('blur', commit);
+
+  // A heading is one line of words, however many lines it takes to
+  // show them, so Enter finishes it rather than putting a return in
+  // the middle of it.
+  heading.addEventListener('keydown', async (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    await commit();
+    heading.blur();
+  });
 
   // Escape saves and steps back out. Clicking elsewhere does the same
   // thing through blur, but a keyboard needs a way out that does not

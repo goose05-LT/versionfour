@@ -570,3 +570,32 @@ the time, so the title and the one line under it are grown again on
 a window resize. Without that, making the window narrower cut the
 title off inside a box one line tall, which is what the textarea was
 there to prevent.
+
+## A bar on every section, 27/11/2026
+
+Glyn, with a Halo KB article beside it: "can we have each section have
+a top bar similar to what you see to help seperate sections."
+
+Each section now starts with a 3px bar in brand green that reaches
+both edges of the sheet, and the heading sits above a faint hairline.
+The 1px grey rule between sections and the 4px mark out in the left
+margin are both gone: the hairline was the same grey as every other
+hairline in the application, so it read as one more rule rather than
+as where a section starts.
+
+The bar carries the state the margin mark used to. Amber on the
+section the client never sees, dark green on the one being typed in.
+
+This is not the filled green band that got the first attempt called
+comical. A band is a block of colour behind a heading and it competes
+with the words; a bar is a divider and it separates them. The
+difference is whether the colour is behind the text or beside it.
+
+The bar reaching the edge of the sheet means cancelling the sheet's
+own padding, so that number is now `--sheet-pad` on `.doc-sheet` and
+is typed once.
+
+A section heading is a textarea for the same reason the document
+title is: "Step 1: approve overtime, time in lieu and leave requests"
+is a real heading and a one line field showed the first half of it.
+Enter finishes the heading rather than putting a return in it.

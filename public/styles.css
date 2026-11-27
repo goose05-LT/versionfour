@@ -2063,16 +2063,20 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 }
 .doc-crumb button.danger:hover { color: var(--bad); }
 
+/* --sheet-pad is the margin of the page. A section bar reaches the
+   edges of the sheet by cancelling it, so the two are the same number
+   typed once. */
 .doc-sheet {
+  --sheet-pad: 52px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: var(--shadow), 0 16px 40px -28px rgba(27, 32, 22, 0.5);
-  padding: 40px 52px 48px;
+  padding: 40px var(--sheet-pad) 48px;
 }
 
 @media (max-width: 760px) {
-  .doc-sheet { padding: 24px 20px 32px; border-radius: 10px; }
+  .doc-sheet { --sheet-pad: 20px; padding: 24px var(--sheet-pad) 32px; border-radius: 10px; }
 }
 
 /* The title, at the size a title is read at, typed where it is read.
@@ -2218,45 +2222,48 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-add button:hover { color: var(--brand-text); border-color: var(--brand-dark); }
 
 /* --- a section --------------------------------------------------------------
-   A heading, a mark in the margin, and what it says. The only things
-   between two sections are a hairline and a lot of space, which is how
-   a document separates them on paper. */
+ * A bar, a heading, and what it says.
+ *
+ * Glyn, 27/11/2026, with a Halo article beside it: "can we have each
+ * section have a top bar similar to what you see to help seperate
+ * sections."
+ *
+ * It was a 1px hairline between sections and 4px of brand out in the
+ * margin. The hairline is the same grey as every other hairline in the
+ * application, so at a glance it reads as one more rule rather than as
+ * where a section starts. A coloured bar across the top says it once
+ * and says it in the brand.
+ *
+ * It goes edge to edge of the sheet rather than stopping at the text,
+ * which is what makes it a divider instead of an underline looking the
+ * wrong way up. The negative margin is the sheet's own padding, named
+ * once as a variable so the two cannot drift apart. */
 
-.doc-block { padding: 0; margin: 26px 0 0; position: relative; }
-.doc-block + .doc-block {
-  margin-top: 30px;
-  padding-top: 28px;
-  border-top: 1px solid var(--border);
+.doc-block {
+  padding: 16px 0 0;
+  margin: 30px 0 0;
+  position: relative;
+  border-top: 3px solid var(--brand);
+  margin-inline: calc(var(--sheet-pad) * -1);
+  padding-inline: var(--sheet-pad);
 }
+
+/* Amber on the section the client never sees, dark green on the one
+   being typed in: the bar carries the state the margin mark used to. */
+.doc-block.is-internal { border-top-color: var(--warn); }
+.doc-block.is-editing { border-top-color: var(--brand-dark); }
 
 .doc-block-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 10px -16px;
-  padding: 0;
+  margin: 0 0 12px;
+  padding: 0 0 8px;
   background: none;
+  border-bottom: 1px solid var(--border);
 }
 
-/* The mark. 4px of brand in the margin says where a section starts from
-   the corner of the eye, and the heading still lines up with the text
-   underneath it. It goes dark while you are typing in that section,
-   which is the whole of "you are editing this one". */
-.doc-block-head::before {
-  content: "";
-  flex: none;
-  width: 4px;
-  height: 20px;
-  border-radius: 2px;
-  background: var(--brand);
-}
-.doc-block.is-internal .doc-block-head::before { background: var(--warn); }
-.doc-block.is-editing .doc-block-head::before {
-  background: var(--brand-dark);
-  height: 26px;
-}
-
-.doc-block input.doc-block-title {
+.doc-block textarea.doc-block-title {
   flex: 1 1 auto;
   min-width: 0;
   font-family: var(--font);
@@ -2270,9 +2277,11 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   border: 1px solid transparent;
   background: none;
   border-radius: var(--radius-sm);
+  resize: none;
+  overflow: hidden;
 }
-.doc-block input.doc-block-title:hover { border-color: var(--border); }
-.doc-block input.doc-block-title:focus {
+.doc-block textarea.doc-block-title:hover { border-color: var(--border); }
+.doc-block textarea.doc-block-title:focus {
   border-color: var(--brand-dark);
   background: var(--surface-sunk);
   outline: none;
@@ -2316,7 +2325,9 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-block.is-editing .doc-read { display: none; }
 .doc-block.is-editing .doc-write { display: block; }
 
-.doc-block.is-dropping { outline: 2px dashed var(--brand-dark); outline-offset: 10px; }
+/* Inset, because the section now reaches the edges of the sheet and an
+   outline outside it would be drawn over the page. */
+.doc-block.is-dropping { outline: 2px dashed var(--brand-dark); outline-offset: -8px; }
 
 /* Nothing written is a fact, not a box. */
 .doc-read .unwritten {
