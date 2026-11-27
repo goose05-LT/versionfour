@@ -313,3 +313,57 @@ of working, and it points here.
 - Images, per above.
 - A client that does a universal thing differently still cannot say so
   on the universal document.
+
+---
+
+# The join, 27/11/2026
+
+"Yes, wire it." Both directions, between a document and the process
+that runs it.
+
+## From the document: Doing it
+
+A document linked to a process gets a card that offers the run.
+
+- **A client's document**: the client's own copy of that process is
+  found by template id, and the button says "Run this for ABC Hygiene
+  Restoration". It starts a run and lands on it.
+- **The client has not adopted that process**: said out loud, with
+  where to adopt one. The process existing and this client having a
+  copy of it are different facts.
+- **A universal document**: a run belongs to a client and this one
+  belongs to none of them, so it says runs start from a client's
+  Processes rather than offering a button that would have to ask which
+  client in a dialog nobody expected.
+
+`processService.listForClient` now returns `templateId`. Without it
+there is no way to get from "this document is the how-to for the
+onboarding process" to "start that process for this client", which is
+the whole point of linking them.
+
+## From the run: the how-to, inline
+
+Each step of a run shows "Show the how-to" when its template step is
+linked to a document, and opens the document's written sections under
+the step, rendered properly, where the ticking is. Closed to start
+with, because ten steps with ten open runbooks is a wall, and fetched
+the first time it is opened because most steps are ticked without
+reading anything.
+
+A step whose document is one screen away is a document nobody opens.
+
+`GET /api/links/:subjectType` is new: every link of one subject type
+in one call, so a ten step run draws in one round trip rather than
+eleven. The store has answered that in one query since it was written.
+
+A `step_ref` is `standard:<template step id>` for an inherited step
+and `extra:<id>` for one a client added. Only the first can carry a
+link, because the link lives on the template.
+
+## Driven, and it found one
+
+Starting a run from a document drew the entire run into a hidden
+section: the run existed, it was correct, and nothing was on screen,
+because a run lives on the Processes screen and the client page was
+still the one showing. Found by pressing the button rather than by
+reading the code. It switches views now.

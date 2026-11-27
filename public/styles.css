@@ -2016,3 +2016,22 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 /* The line under a list of things to confirm, saying where they get
    confirmed. */
 .doc-note { margin-top: 6px; font-size: 13px; }
+
+/* The how-to, inside the step somebody is ticking. Indented so it
+   reads as belonging to the step rather than as the next one. */
+.step-howto { margin-top: 8px; }
+.step-howto-body {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-sunk);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+.step-howto-head {
+  margin: 10px 0 2px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-faint);
+}
+.step-howto-head:first-child { margin-top: 0; }

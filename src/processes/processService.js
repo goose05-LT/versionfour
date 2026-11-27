@@ -53,6 +53,12 @@ export async function listForClient(tenantId, clientId) {
       displayName: resolved.process.displayName,
       category: row.category ?? 'client only',
       clientOnly: row.templateId === null,
+      // Which template this is the client's copy of. A document says
+      // which process it supports by template id, and without this
+      // there is no way to get from "this document is the how-to for
+      // the onboarding process" to "start that process for this
+      // client", which is the whole point of linking them.
+      templateId: row.templateId ?? null,
       templateName: row.templateName ?? null,
       stepCount: stepsToFollow(resolved.steps).length,
       divergence: resolved.divergence,

@@ -1281,6 +1281,25 @@ async function openRun(runId) {
   const finished = Boolean(result.run.completedAt || result.run.abandonedAt);
   $('run-finish').hidden = finished;
 
+  // Which steps have a how-to behind them. One call for the whole
+  // run rather than one per step: somebody halfway through an
+  // offboarding at 6pm should not be waiting on ten round trips.
+  let howTos = new Map();
+  try {
+    const { links } = await api('/api/links/process_template_step');
+    howTos = new Map();
+    for (const link of links ?? []) {
+      if (link.kind !== 'document' || !link.documentId) continue;
+      const list = howTos.get(link.subjectId) ?? [];
+      list.push(link);
+      howTos.set(link.subjectId, list);
+    }
+  } catch {
+    // A run you can tick beats a run with reading material, so this
+    // failing takes nothing else down.
+    howTos = new Map();
+  }
+
   const host = $('run-steps');
   host.replaceChildren();
   for (const item of result.items) {
@@ -1301,6 +1320,19 @@ async function openRun(runId) {
 
     if (item.skipReason) card.append(text('div', `Skipped because: ${item.skipReason}`, 'step-why'));
     if (item.tickedByName) card.append(text('div', `By ${item.tickedByName}`, 'step-why'));
+
+    // The how-to, where the ticking is. A step whose document is one
+    // screen away is a document nobody opens, and a step somebody is
+    // guessing at is the reason the document was written.
+    //
+    // step_ref is "standard:<template step id>" for an inherited step
+    // and "extra:<id>" for one this client added. Only the first can
+    // carry a link, because the link is on the template.
+    const ref = String(item.stepRef ?? '');
+    const linked = ref.startsWith('standard:') ? howTos.get(ref.slice('standard:'.length)) : null;
+    for (const link of linked ?? []) {
+      card.append(howToBlock(link));
+    }
 
     if (!finished) {
       const actions = document.createElement('div');
@@ -1330,6 +1362,61 @@ async function openRun(runId) {
     }
     host.append(card);
   }
+}
+
+// A document, opened where it is needed rather than linked to.
+//
+// Closed to start with: ten steps with ten open runbooks is a wall,
+// and the step titles are what somebody reads first. Fetched the
+// first time it is opened, not before, because most steps are ticked
+// without reading anything.
+function howToBlock(link) {
+  const wrap = document.createElement('div');
+  wrap.className = 'step-howto';
+
+  const toggle = text('button', `Show the how-to: ${link.documentTitle ?? 'a document'}`, 'small');
+  toggle.type = 'button';
+  const body = document.createElement('div');
+  body.className = 'step-howto-body';
+  body.hidden = true;
+
+  let loaded = false;
+  toggle.addEventListener('click', async () => {
+    body.hidden = !body.hidden;
+    toggle.textContent = body.hidden
+      ? `Show the how-to: ${link.documentTitle ?? 'a document'}`
+      : `Hide the how-to: ${link.documentTitle ?? 'a document'}`;
+    if (loaded || body.hidden) return;
+    body.replaceChildren(text('p', 'Reading...', 'muted'));
+    try {
+      const { document: doc } = await api(`/api/documents/${link.documentId}`);
+      loaded = true;
+      body.replaceChildren();
+      const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
+      const written = sections.filter((s) => s.text);
+      if (!written.length) {
+        // The worst thing this screen could do is imply the document
+        // answers the question when nobody has written it.
+        body.append(text('p',
+          `${doc.title} has no words in it yet. That is what has not been written, not a statement that there is nothing to say.`,
+          'muted'));
+        return;
+      }
+      for (const section of written) {
+        body.append(text('h5', section.title, 'step-howto-head'));
+        const md = document.createElement('div');
+        md.className = 'md';
+        md.append(renderMarkdown(section.text));
+        body.append(md);
+      }
+      body.append(text('p', `From ${doc.title}. Ticking is here; the words are there.`, 'muted'));
+    } catch (err) {
+      body.replaceChildren(text('p', err.message, 'muted'));
+    }
+  });
+
+  wrap.append(toggle, body);
+  return wrap;
 }
 
 async function markStep(runId, item, nextState) {
@@ -10838,6 +10925,76 @@ async function openDocument(id, options = {}) {
     empty: cpEmpty('Not linked to anything',
       'Being filed under a technology domain says roughly what this is about. It does not say what it is the evidence for, and that is the half somebody needs when they are checking a standard.'),
   });
+
+  await drawRunThis(pane, doc);
+}
+
+// Doing it, as against reading about it.
+//
+// Glyn, 27/11/2026: checklists belong in processes, "as processes are
+// a way of working and that will link to documents". This is the
+// other end of that link: a document that is the how-to for a process
+// offers to start a run of it, where the ticking has a client, a
+// person and a date.
+async function drawRunThis(pane, doc) {
+  let links = [];
+  try {
+    links = (await api(`/api/links/document/${doc.id}`)).links ?? [];
+  } catch {
+    return;
+  }
+  const processes = links.filter((l) => l.kind === 'process' && l.processTemplateId);
+  if (!processes.length) return;
+
+  const card = cpCard('Doing it');
+  pane.append(card);
+
+  if (doc.scope === 'universal') {
+    // A run belongs to a client, and this document belongs to none of
+    // them. Saying so beats a button that asks which client in a
+    // dialog nobody expected.
+    card.append(text('p',
+      `This is the how-to for ${processes.map((p) => p.processName ?? 'a process').join(' and ')}. A run belongs to a client, so it is started from that client's Processes, where the ticking records who did it and when.`,
+      'muted'));
+    return;
+  }
+
+  let mine = [];
+  try {
+    mine = (await api(`/api/processes/clients/${doc.clientId}`)).processes ?? [];
+  } catch (err) {
+    card.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  for (const link of processes) {
+    const row = document.createElement('div');
+    row.className = 'link-row';
+    const theirs = mine.find((p) => p.templateId === link.processTemplateId);
+    row.append(text('span', link.processName ?? 'A process'));
+
+    if (theirs) {
+      row.append(text('span', `${theirs.stepCount} steps`, 'chip'));
+      row.append(cpButton(`Run this for ${doc.clientName ?? 'this client'}`, async () => {
+        // A run lives on the Processes screen. Starting one from here
+        // and leaving the client page up drew the whole run into a
+        // hidden section: it existed, it was correct, and nobody
+        // could see it. Found by pressing the button.
+        showView('processes', { load: false });
+        readingWidth(false);
+        await startRun(theirs.id);
+      }, 'small primary'));
+    } else {
+      // Absent is not empty: the process exists, this client has not
+      // adopted it, and those are different facts with different
+      // answers.
+      row.append(text('span', 'not adopted here', 'chip warn'));
+      row.append(text('div',
+        `${doc.clientName ?? 'This client'} has no copy of this process, so there is nothing to run yet. Processes, on this client, is where one is adopted.`,
+        'muted'));
+    }
+    card.append(row);
+  }
 }
 
 

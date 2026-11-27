@@ -24,6 +24,28 @@ function handle(err, res, next) {
 // second list in the browser that has to be kept in step.
 router.get('/kinds', async (req, res) => res.json({ kinds: KINDS, subjects: SUBJECTS }));
 
+// Every link of one kind of subject, in one call.
+//
+// A checklist run has ten steps and each one may have a how-to behind
+// it. Ten calls to draw one screen is how a screen gets slow and then
+// gets cached wrongly, and the store has answered this in one query
+// since it was written.
+//
+// Before /:subjectType/:subjectId, which is two segments, so there is
+// no clash. Declared here because the next person will add a one
+// segment route and wonder.
+router.get('/:subjectType', async (req, res, next) => {
+  try {
+    const { subjectType } = req.params;
+    if (!SUBJECT_SET.has(subjectType)) {
+      return res.status(400).json({ error: 'not a thing that can carry a link' });
+    }
+    return res.json({ links: await linkStore.listForType(req.user.tenantId, subjectType) });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.get('/:subjectType/:subjectId', async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
