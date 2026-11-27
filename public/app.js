@@ -10743,6 +10743,18 @@ async function openDocument(id, options = {}) {
   sheet.className = 'doc-sheet';
   page.append(sheet);
 
+  // Glyn, 27/11/2026: "nah needs to be almost like pills per section
+  // if that makes sense."
+  //
+  // So the one sheet becomes a stack of them. What the document is
+  // called and what is wrong with it is the first card; every section
+  // is one of its own after it. The bar across the top of each is what
+  // it was, it is just the top of a card now instead of a rule across
+  // a page.
+  const head = document.createElement('div');
+  head.className = 'doc-card doc-top';
+  sheet.append(head);
+
   // The title is the field. Renaming used to be a dialog containing
   // one box, which is a trip and two clicks for something already on
   // the screen. The naming convention is still enforced by the
@@ -10790,7 +10802,7 @@ async function openDocument(id, options = {}) {
       toast(err.message, 'bad');
     }
   });
-  sheet.append(name);
+  head.append(name);
   requestAnimationFrame(growName);
 
   // The one line that shows in the list, typed under the title where
@@ -10832,7 +10844,7 @@ async function openDocument(id, options = {}) {
       toast(err.message, 'bad');
     }
   });
-  sheet.append(lede);
+  head.append(lede);
   requestAnimationFrame(growLede);
   regrowOnResize(sheet);
 
@@ -10850,7 +10862,7 @@ async function openDocument(id, options = {}) {
     line.append(text('span', '·', 'dot'));
     line.append(text('span', bit));
   }
-  sheet.append(line);
+  head.append(line);
 
   // What is wrong with it, if anything. A coloured edge on a line,
   // not a filled banner: three stacked banners above a document is
@@ -10876,15 +10888,12 @@ async function openDocument(id, options = {}) {
       'doc-flag'));
   }
 
-  if (flags.childElementCount) sheet.append(flags);
+  if (flags.childElementCount) head.append(flags);
 
-  const split = document.createElement('hr');
-  split.className = 'doc-split';
-  sheet.append(split);
-
-  // The writing. One toolbar at the top of the sheet acting on
-  // whichever section has the cursor, then the sections, then one way
-  // to add another.
+  // The writing. One toolbar above the cards acting on whichever
+  // section has the cursor, then the sections, then one way to add
+  // another. There was a rule across the page here to separate the
+  // filing from the writing; the gap between two cards does that now.
   const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
   sheet.append(documentToolbar(doc, live));
 
@@ -11069,7 +11078,7 @@ async function saveSection(doc, section, live, patch) {
 // them.
 function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   const block = document.createElement('section');
-  block.className = 'doc-block';
+  block.className = 'doc-card doc-block';
   if (isInternal(section)) block.classList.add('is-internal');
 
   const current = { title: section.title, text: section.text ?? '' };

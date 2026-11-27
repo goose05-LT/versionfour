@@ -599,3 +599,31 @@ A section heading is a textarea for the same reason the document
 title is: "Step 1: approve overtime, time in lieu and leave requests"
 is a real heading and a one line field showed the first half of it.
 Enter finishes the heading rather than putting a return in it.
+
+## Pills, 27/11/2026
+
+Glyn, on the bar: "nah needs to be almost like pills per section if
+that makes sense."
+
+So the sheet stops being a piece of paper and becomes the column the
+cards are stacked in: no background, no border, nothing of its own.
+What the document is called and what is wrong with it is the first
+card. Every section is a card after it, rounded, with the same 3px
+bar across the top, and the page colour showing in the gap between.
+
+Four goes at the same problem, which is worth writing down:
+
+1. A filled green band behind every heading. Too loud, and it put
+   colour behind the words.
+2. A 1px hairline between sections. Too quiet: the same grey as every
+   other hairline in the application, so it read as one more rule.
+3. A coloured rule across the page. Right colour, still not a
+   container, so a long section still ran into the next one.
+4. A card. Which is what the Halo article was doing all along.
+
+Two things that bite when a stack of cards replaces one page. A grid
+track is as wide as its widest child wants to be, so one wide table
+inside one card pushed every card past the edge of the window:
+`grid-template-columns: minmax(0, 1fr)` on both the sheet and the
+section stack. And `.doc-head` was already a class on this screen, a
+flex row used by sites, so the header card is `.doc-top`.

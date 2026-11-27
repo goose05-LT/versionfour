@@ -2063,20 +2063,39 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 }
 .doc-crumb button.danger:hover { color: var(--bad); }
 
-/* --sheet-pad is the margin of the page. A section bar reaches the
-   edges of the sheet by cancelling it, so the two are the same number
-   typed once. */
+/* Glyn, 27/11/2026: "nah needs to be almost like pills per section if
+   that makes sense."
+ *
+ * So the sheet is not a piece of paper any more, it is the column the
+ * cards are stacked in: no background, no border, nothing of its own.
+ * The page colour shows between them and that gap is the separator. */
 .doc-sheet {
-  --sheet-pad: 52px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: var(--shadow), 0 16px 40px -28px rgba(27, 32, 22, 0.5);
-  padding: 40px var(--sheet-pad) 48px;
+  --sheet-pad: 34px;
+  display: grid;
+  /* minmax(0, 1fr) rather than the default: a grid track is as wide as
+     its widest child wants to be, and one wide table inside one card
+     would otherwise push every card past the edge of the window. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
 }
 
+/* One card. The bar across the top is the same bar, it is just the
+   top of a card now rather than a rule across a page. */
+.doc-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--brand);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 22px var(--sheet-pad) 26px;
+}
+
+.doc-top { padding-top: 26px; }
+
 @media (max-width: 760px) {
-  .doc-sheet { --sheet-pad: 20px; padding: 24px var(--sheet-pad) 32px; border-radius: 10px; }
+  .doc-sheet { --sheet-pad: 18px; gap: 12px; }
+  .doc-card { border-radius: 10px; padding: 16px var(--sheet-pad) 20px; }
 }
 
 /* The title, at the size a title is read at, typed where it is read.
@@ -2160,12 +2179,6 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-flag.warn { border-left-color: var(--warn); }
 .doc-flag.bad { border-left-color: var(--bad); }
 
-.doc-split {
-  border: 0;
-  border-top: 1px solid var(--border);
-  margin: 22px 0 0;
-}
-
 /* One strip, sticky inside the sheet, acting on whichever section has
    the cursor. A pill rather than a bar: it is a tool that belongs to
    the person, not chrome that belongs to the page, and it stays quiet
@@ -2181,7 +2194,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   width: max-content;
   max-width: 100%;
   padding: 4px 8px;
-  margin: 14px 0 4px;
+  margin: 0;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -2216,42 +2229,35 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .tool:hover { background: var(--surface-sunk); color: var(--brand-text); }
 .tool:active { background: var(--border); }
 
-.doc-surface { padding: 0; }
-.doc-add { padding: 26px 0 0; }
+/* The sheet's own gap only reaches its children, and the sections are
+   one of them, so the stack of cards repeats it. */
+.doc-surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  align-content: start;
+}
+.doc-add { padding: 0; }
 .doc-add button { border-style: dashed; color: var(--ink-faint); }
 .doc-add button:hover { color: var(--brand-text); border-color: var(--brand-dark); }
 
 /* --- a section --------------------------------------------------------------
- * A bar, a heading, and what it says.
+ * A card: a bar across the top, a heading, and what it says. Every
+ * section is one, which is what makes a long document something you
+ * can find your place in.
  *
- * Glyn, 27/11/2026, with a Halo article beside it: "can we have each
- * section have a top bar similar to what you see to help seperate
- * sections."
- *
- * It was a 1px hairline between sections and 4px of brand out in the
- * margin. The hairline is the same grey as every other hairline in the
- * application, so at a glance it reads as one more rule rather than as
- * where a section starts. A coloured bar across the top says it once
- * and says it in the brand.
- *
- * It goes edge to edge of the sheet rather than stopping at the text,
- * which is what makes it a divider instead of an underline looking the
- * wrong way up. The negative margin is the sheet's own padding, named
- * once as a variable so the two cannot drift apart. */
+ * The run through this: a filled green band behind every heading,
+ * which was too loud. Then a hairline between sections, which was too
+ * quiet, because it was the same grey as every other hairline in the
+ * application. Then a coloured rule across the page. Now a card, which
+ * is what the Halo article he keeps showing me does. */
 
-.doc-block {
-  padding: 16px 0 0;
-  margin: 30px 0 0;
-  position: relative;
-  border-top: 3px solid var(--brand);
-  margin-inline: calc(var(--sheet-pad) * -1);
-  padding-inline: var(--sheet-pad);
-}
+.doc-block { position: relative; }
 
 /* Amber on the section the client never sees, dark green on the one
-   being typed in: the bar carries the state the margin mark used to. */
-.doc-block.is-internal { border-top-color: var(--warn); }
-.doc-block.is-editing { border-top-color: var(--brand-dark); }
+   being typed in. The bar carries the state. */
+.doc-card.is-internal { border-top-color: var(--warn); }
+.doc-card.is-editing { border-top-color: var(--brand-dark); }
 
 .doc-block-head {
   display: flex;
