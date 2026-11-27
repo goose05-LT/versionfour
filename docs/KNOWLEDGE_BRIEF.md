@@ -445,3 +445,45 @@ Driving it found the filename cleaner eating the name:
 `switch-port.png` arrived as `w-.`, because the character class had a
 doubled backslash in it. The name is the alt text, so that was a
 screenshot with no description.
+
+---
+
+# The Role Card look, 27/11/2026
+
+Glyn, with the lab page open next to the editor: "still bland and
+hard to see how you created a lab for me yesterday and it breaks
+sections... the editor is better. But really it is boring and not
+appealing to look at."
+
+The answer was already written down, in
+`~/.claude/skills/lab-builder/references/house-style.md`. The lab he
+likes is built to **the Role Card look**, which is Lindentech's house
+style for anything it hands a person: green bands with a tag on the
+right, a green rule under a heading, bold dark green lead-ins, green
+table heads with tinted alternate rows, grey italic footnotes, and
+grey squares for things to tick. A document on screen should look
+like a document on paper, because they are the same documents.
+
+So that style is now the renderer, and nothing about the markup
+changed:
+
+| Written | Drawn |
+|---|---|
+| the section heading | a green band, bold white, with its chips as the right hand tag |
+| `## Stage` | a heading with a green rule under it |
+| `### Thing` | a card: tinted panel, green bold title, runs to the next heading |
+| `**Lead in.** the rest` | the lead-in in dark green |
+| `*one line on its own*` | a grey italic footnote |
+| a table | green head, white bold, alternate rows tinted |
+| `1.` steps | green numerals |
+| `- [ ]` | a grey square |
+
+Internal notes are banded in the warning colour rather than the
+brand, so which half of a page is ours is obvious at a glance.
+
+The tints are `color-mix` over the brand variables rather than new
+hex values, so colours are still typed once at the top of
+`styles.css` and dark mode needs no second set.
+
+Escape now saves a section and steps out of it, because clicking
+somewhere harmless is not a keyboard.

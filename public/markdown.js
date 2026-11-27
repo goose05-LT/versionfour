@@ -292,22 +292,56 @@ function inlineInto(node, text) {
   return node;
 }
 
+// Rendered in the house style, which is written down in the
+// lab-builder skill as the Role Card look and is what every document
+// Lindentech hands anybody already looks like.
+//
+// Glyn, 27/11/2026, next to a lab page built in that style: "still
+// bland and hard to see how you created a lab for me yesterday and it
+// breaks sections... really it is boring and not appealing to look
+// at."
+//
+// Two levels of heading do the work, and neither is new syntax:
+//
+//   ##   a heading with a green rule under it, which is how the lab
+//        separates the stages of a job
+//   ###  a card: a panel with a bold title, which is how the lab
+//        puts "Get your site octet" and "What this lab proves" into
+//        boxes somebody can find again
+//
+// So a document gets the lab's shape by being written normally.
 export function renderMarkdown(text) {
   const frag = document.createDocumentFragment();
+  // Where the next block goes: the document, or the open card.
+  let target = frag;
 
   for (const block of parseBlocks(text)) {
+    if (block.type === 'heading' && block.level >= 3) {
+      const card = document.createElement('div');
+      card.className = 'md-card';
+      const title = document.createElement('div');
+      title.className = 'md-card-title';
+      inlineInto(title, block.text);
+      card.append(title);
+      frag.append(card);
+      target = card;
+      continue;
+    }
     if (block.type === 'heading') {
-      // h4 and below: the document's own title is the h2 on the page
-      // and the section heading is the h3, so a heading inside a
-      // section starts under both. One outline per page.
+      // A heading closes the card above it: a card runs to the next
+      // thing that is clearly not part of it.
+      target = frag;
       const el = document.createElement(`h${Math.min(block.level + 3, 6)}`);
+      el.className = 'md-rule-head';
       inlineInto(el, block.text);
       frag.append(el);
-    } else if (block.type === 'paragraph') {
+      continue;
+    }
+    if (block.type === 'paragraph') {
       const el = document.createElement('p');
       el.className = 'md-p';
       inlineInto(el, block.text);
-      frag.append(el);
+      target.append(el);
     } else if (block.type === 'bullets' || block.type === 'steps') {
       const el = document.createElement(block.type === 'steps' ? 'ol' : 'ul');
       el.className = 'md-list';
@@ -316,7 +350,7 @@ export function renderMarkdown(text) {
         inlineInto(li, item);
         el.append(li);
       }
-      frag.append(el);
+      target.append(el);
     } else if (block.type === 'checklist') {
       // Drawn as a list of things to confirm, with no input element
       // anywhere in it, because nothing on a document should look
@@ -336,21 +370,21 @@ export function renderMarkdown(text) {
         li.append(label);
         el.append(li);
       }
-      frag.append(el);
+      target.append(el);
     } else if (block.type === 'quote') {
       const el = document.createElement('blockquote');
       el.className = 'md-quote';
       inlineInto(el, block.text);
-      frag.append(el);
+      target.append(el);
     } else if (block.type === 'code') {
       const pre = document.createElement('pre');
       pre.className = 'md-code';
       const code = document.createElement('code');
       code.textContent = block.text;
       pre.append(code);
-      frag.append(pre);
+      target.append(pre);
     } else if (block.type === 'rule') {
-      frag.append(document.createElement('hr'));
+      target.append(document.createElement('hr'));
     } else if (block.type === 'table') {
       const table = document.createElement('table');
       table.className = 'md-table';
@@ -374,7 +408,7 @@ export function renderMarkdown(text) {
         tbody.append(tr);
       }
       table.append(tbody);
-      frag.append(table);
+      target.append(table);
     }
   }
 

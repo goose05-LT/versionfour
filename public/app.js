@@ -11077,6 +11077,21 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   heading.addEventListener('input', touched);
   heading.addEventListener('blur', commit);
 
+  // Escape saves and steps back out. Clicking elsewhere does the same
+  // thing through blur, but a keyboard needs a way out that does not
+  // involve finding somewhere harmless to click.
+  for (const node of [write, heading]) {
+    node.addEventListener('keydown', async (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      await commit();
+      block.classList.remove('is-editing');
+      if (live.focus === write) live.focus = null;
+      node.blur();
+      draw();
+    });
+  }
+
   // Paste or drop a screenshot. Glyn, 27/11/2026: "the process to add
   // and paste images etc is important."
   const takeImage = async (file) => {

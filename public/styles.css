@@ -2155,3 +2155,157 @@ button.quiet:hover { color: var(--bad); }
   border-radius: var(--radius-sm);
   background: var(--surface-sunk);
 }
+
+/* --- the Role Card look, in the browser -----------------------------------
+ *
+ * Glyn, 27/11/2026, holding a lab page next to this: "still bland...
+ * really it is boring and not appealing to look at."
+ *
+ * The answer was already written down. The lab he likes is built to
+ * Lindentech's house style, the Role Card look, which the lab-builder
+ * skill documents: green bands with a tag on the right, a green rule
+ * under a heading, bold dark green lead-ins, green table heads with
+ * tinted alternate rows, grey italic footnotes. This is that style,
+ * for a document on a screen.
+ *
+ * Tints are derived from the brand variables with colour-mix rather
+ * than typed, so the hex values still live in one place at the top of
+ * this file and dark mode needs no second set.
+ */
+
+:root {
+  --brand-tint: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  --brand-line: color-mix(in srgb, var(--brand) 38%, var(--border));
+  --brand-faint: color-mix(in srgb, var(--brand) 7%, var(--surface));
+}
+
+/* A section is a band: bold on green, with its tag on the right. The
+   heading is still the field somebody types in, so the band is the
+   field. */
+.doc-block { padding: 0 0 22px; }
+
+.doc-block-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  margin-bottom: 12px;
+  background: var(--brand-dark);
+  border-radius: var(--radius-sm);
+}
+
+.doc-block input.doc-block-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 1px 4px;
+  margin: 0;
+  border: 1px solid transparent;
+  background: none;
+  color: #fff;
+  border-radius: 3px;
+}
+.doc-block input.doc-block-title:hover { border-color: rgba(255, 255, 255, 0.45); }
+.doc-block input.doc-block-title:focus {
+  border-color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* The band's own chips and controls sit on the green, so they are
+   white rather than the page's ink. */
+.doc-block-head .chip {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #fff;
+}
+.doc-block-head .save-state { color: rgba(255, 255, 255, 0.85); }
+.doc-block-head button.quiet { color: rgba(255, 255, 255, 0.8); }
+.doc-block-head button.quiet:hover { color: #fff; background: rgba(255, 255, 255, 0.16); }
+
+.doc-block.is-internal {
+  border-left: 0;
+  padding-left: 0;
+  margin-left: 0;
+}
+/* The one section the client never sees is banded in the warning
+   colour instead of the brand, so it is obvious at a glance which
+   half of the page is ours. */
+.doc-block.is-internal .doc-block-head { background: var(--warn); }
+
+.doc-read, .doc-block textarea.doc-write { padding: 0 2px; }
+
+/* A heading inside a section: the green rule the lab puts under the
+   stage name. */
+.md .md-rule-head {
+  margin: 20px 0 10px;
+  padding-bottom: 5px;
+  border-bottom: 2px solid var(--brand);
+  font-size: 15px;
+  font-weight: 600;
+}
+.md .md-rule-head:first-child { margin-top: 2px; }
+
+/* A card. This is the device Glyn pointed at: "Get your site octet"
+   and "What this lab proves" in panels somebody can find again. */
+.md .md-card {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--brand-line);
+  border-radius: var(--radius-sm);
+  background: var(--brand-faint);
+}
+.md .md-card-title {
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--brand-text);
+}
+.md .md-card > :last-child { margin-bottom: 0; }
+
+/* A bold lead-in at the start of a paragraph, in dark green. Straight
+   out of the house style: "Experience. 5+ years in advanced
+   technical or MSP engineering roles." */
+.md .md-p > strong:first-child { color: var(--brand-text); }
+
+/* A paragraph that is nothing but italics is a footnote: the grey
+   line at the end of a section that says what the limit is. */
+.md .md-p > em:only-child {
+  color: var(--ink-faint);
+  font-size: 13px;
+  font-style: italic;
+}
+
+/* Green table head, tinted alternate rows, pale green cell lines. */
+.md .md-table th {
+  background: var(--brand-dark);
+  color: #fff;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  border-bottom: 0;
+}
+.md .md-table tbody tr:nth-child(even) { background: var(--brand-faint); }
+.md .md-table td { border-bottom: 1px solid var(--brand-line); }
+
+.md .md-quote {
+  background: var(--brand-tint);
+  border-left-width: 4px;
+}
+
+/* Numbered steps get the green numeral, because the eye uses them to
+   find its place and they are the one thing in a runbook somebody
+   counts. */
+.md ol.md-list { padding-left: 24px; }
+.md ol.md-list li::marker { color: var(--brand-text); font-weight: 700; }
+
+/* An empty section still has to look like a document rather than a
+   row of apologies. */
+.doc-read .unwritten {
+  display: block;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--ink-faint);
+  font-style: normal;
+  font-size: 13px;
+}
