@@ -10929,6 +10929,638 @@ function regrowOnResize(sheet) {
   window.addEventListener('resize', regrow);
 }
 
+// --- the shape of a document on screen ---------------------------------------
+//
+// Glyn, 02/12/2026, with a design posted beside it: "I need the
+// document editor and design revamped to be like this ... the editors
+// on the left and the content on the [right] ... Love the icon for
+// pre-requisites and how it displays. Purpose should be a small bubble
+// like that ... Small metadata like total time, if it is how to etc at
+// top."
+//
+// So the document screen splits in two. Reading is the published
+// thing: a banner, what it is for, what you need, the writing, and a
+// rail of what it relates to. Writing adds the palette on the left and
+// the filing on the right, and is the only state in which anything on
+// the page can be typed in.
+//
+// The autosave stayed. The reference has Draft, Save and Preview
+// buttons; this does not, because a section here saves itself two
+// seconds after you stop typing and every save is a version with a
+// name on it. A Save button would be a button claiming to do what has
+// already happened.
+
+// Icons are inline SVG. The content security policy is script-src
+// 'self', so an icon set from a CDN cannot load, and vendoring one
+// would mean a bundler this project does not have. Paths in a file we
+// own is the smaller thing.
+const DOC_ICONS = {
+  info: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1',
+  clock: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 5.6V10l3 2',
+  checks: 'M3 5.5l2 2 3.5-3.5M3 12.5l2 2 3.5-3.5M11 5.5h6M11 12.5h6',
+  steps: 'M3 4h2.5v4H3zM3 12h2.5v4H3zM8.5 6h8.5M8.5 14h8.5',
+  page: 'M5 2.5h7l3 3v12H5zM12 2.5v3h3M7.5 10h5M7.5 13h3.5',
+  system: 'M3.5 4h13v4h-13zM3.5 12h13v4h-13zM6 6h.01M6 14h.01',
+  process: 'M3 3.5h5v4H3zM12 12.5h5v4h-5zM5.5 7.5v6h6.5',
+  standard: 'M10 2.5 4 4.8v5c0 3.9 2.7 6.2 6 7.4 3.3-1.2 6-3.5 6-7.4v-5zM7.4 9.7l2 2 3.6-3.7',
+  link: 'M8 12a3 3 0 0 0 4 0l3-3a3 3 0 0 0-4-4l-1 1M12 8a3 3 0 0 0-4 0l-3 3a3 3 0 0 0 4 4l1-1',
+  lock: 'M6 9V6.5a4 4 0 0 1 8 0V9M4.5 9h11v8.5h-11z',
+  people: 'M7 9.5a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2M2.5 17v-1.4A3.6 3.6 0 0 1 6.1 12h1.8a3.6 3.6 0 0 1 3.6 3.6V17M13.5 5.2a2.4 2.4 0 0 1 0 4.6M14.5 12h.5a3 3 0 0 1 3 3V17',
+  place: 'M10 17.5s5.5-5 5.5-9a5.5 5.5 0 1 0-11 0c0 4 5.5 9 5.5 9M10 7.2a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2',
+  list: 'M4 5h.01M4 10h.01M4 15h.01M8 5h8M8 10h8M8 15h8',
+  text: 'M4 4.5h12M4 9h12M4 13.5h8',
+  table: 'M3 5h14v10H3zM3 9h14M8 5v10',
+  code: 'M7 6l-4 4 4 4M13 6l4 4-4 4',
+  image: 'M3 5h14v10H3zM3 13l4-4 3 3 3-3 4 4M7 8h.01',
+  rule: 'M3 10h14',
+  card: 'M3.5 4.5h13v11h-13zM3.5 8h13',
+  fold: 'M3.5 4.5h13v11h-13zM7 11.5l3 2.5 3-2.5',
+  warn: 'M10 2.8 2.2 16.4h15.6zM10 8v3.6M10 13.8v.1',
+  pencil: 'M13.5 3.5l3 3L7 16H4v-3zM11.5 5.5l3 3',
+  read: 'M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5M10 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8',
+};
+
+function docIcon(name, className = 'doc-icon') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('class', className);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', DOC_ICONS[name] ?? DOC_ICONS.page);
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.5');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
+// Which icon a section gets, read off its heading.
+//
+// Guessed, and only ever decoration: the heading is still the heading,
+// and a wrong guess picks the generic page. Nothing here changes what
+// the document says, which is the only reason guessing is allowed at
+// all.
+function sectionIconName(title) {
+  const said = String(title ?? '').toLowerCase();
+  if (/internal|private|do not share/.test(said)) return 'lock';
+  if (/step|procedure|how|method|instruction/.test(said)) return 'steps';
+  if (/check|confirm|verify|test|validate/.test(said)) return 'checks';
+  if (/overview|purpose|summary|about|background|what this/.test(said)) return 'info';
+  if (/warn|caution|risk|careful|gotcha|watch/.test(said)) return 'warn';
+  if (/who|contact|escalat|owner|responsib/.test(said)) return 'people';
+  if (/site|location|address|where/.test(said)) return 'place';
+  if (/system|device|hardware|server|kit/.test(said)) return 'system';
+  if (/standard|policy|rule|compliance/.test(said)) return 'standard';
+  if (/command|script|code|cli|powershell/.test(said)) return 'code';
+  if (/process|workflow/.test(said)) return 'process';
+  return 'page';
+}
+
+function kindIconName(kind) {
+  const said = String(kind ?? '').toLowerCase();
+  if (said.includes('how') || said.includes('run')) return 'steps';
+  if (said.includes('standard') || said.includes('policy')) return 'standard';
+  return 'page';
+}
+
+// Reading or writing, remembered per browser the way the theme is.
+//
+// A document is read far more often than it is written, so opening one
+// gives you the read. The exception is a document with nothing in it:
+// there is nothing to read, and the only reason anybody opened it is
+// to write.
+function docMode() {
+  try {
+    return window.localStorage.getItem('v4-doc-mode') === 'write' ? 'write' : 'read';
+  } catch {
+    return 'read';
+  }
+}
+
+function setDocMode(mode) {
+  try {
+    window.localStorage.setItem('v4-doc-mode', mode === 'write' ? 'write' : 'read');
+  } catch {
+    // A browser that refuses storage still gets a working screen. It
+    // just forgets which way round it was next time.
+  }
+}
+
+// The banner. What it is called, what kind of thing it is, how long it
+// takes, when it was last touched, and whether anybody has said it is
+// still right.
+function documentHero(doc, result, live, editing) {
+  const hero = document.createElement('header');
+  hero.className = 'doc-hero';
+
+  const badge = document.createElement('div');
+  badge.className = 'doc-hero-badge';
+  badge.append(docIcon(kindIconName(doc.kind), 'doc-icon lg'));
+  hero.append(badge);
+
+  const body = document.createElement('div');
+  body.className = 'doc-hero-body';
+  hero.append(body);
+
+  if (editing) {
+    // The title is the field, as it has been since the rename dialog
+    // went. A textarea rather than a text box, because "How to replace
+    // a failed UniFi access point at a site with two uplinks" is a real
+    // title and one line of it shows the first forty characters.
+    const name = document.createElement('textarea');
+    name.rows = 1;
+    name.className = 'doc-name';
+    name.value = doc.title;
+    name.setAttribute('aria-label', 'Document title');
+    const growName = () => {
+      name.style.height = 'auto';
+      name.style.height = `${name.scrollHeight}px`;
+    };
+    name.addEventListener('input', growName);
+    name.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === 'Escape') {
+        event.preventDefault();
+        if (event.key === 'Escape') name.value = doc.title;
+        name.blur();
+      }
+    });
+    name.addEventListener('blur', async () => {
+      const wanted = name.value.trim();
+      if (!wanted || wanted === doc.title) {
+        name.value = doc.title;
+        growName();
+        return;
+      }
+      try {
+        const payload = await api(`/api/documents/${doc.id}`, {
+          method: 'PATCH', body: { title: wanted, version: live.version },
+        });
+        doc.title = payload.document.title;
+        live.version = payload.document.version;
+        name.value = doc.title;
+        growName();
+        toast('Renamed', 'ok');
+      } catch (err) {
+        name.value = doc.title;
+        growName();
+        toast(err.message, 'bad');
+      }
+    });
+    body.append(name);
+    requestAnimationFrame(growName);
+  } else {
+    body.append(text('h1', doc.title, 'doc-name-read'));
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'doc-meta';
+
+  const fact = (icon, label, className = '') => {
+    const el = document.createElement('span');
+    el.className = `doc-meta-bit ${className}`.trim();
+    if (icon) el.append(docIcon(icon, 'doc-icon sm'));
+    el.append(text('span', label));
+    return el;
+  };
+
+  meta.append(fact(kindIconName(doc.kind), kindName(doc.kind)));
+
+  if (doc.status !== 'current') {
+    meta.append(fact('warn',
+      doc.status === 'draft' ? 'Draft, still being written' : 'Superseded, kept for the record',
+      'is-status'));
+  }
+
+  if (!result.content?.explained) {
+    meta.append(fact(null, 'nothing written yet', 'is-absent'));
+  }
+
+  // How long the job takes. Typed, never counted: absent is absent,
+  // and while writing it is a question on the screen rather than a
+  // silence nobody notices.
+  if (result.minutesLabel) {
+    meta.append(fact('clock', result.minutesLabel));
+  } else if (editing) {
+    meta.append(fact('clock', 'nobody has said how long', 'is-absent'));
+  }
+
+  const edited = doc.updatedAt ? new Date(doc.updatedAt) : null;
+  meta.append(fact('pencil', edited && !Number.isNaN(edited.getTime())
+    ? `Edited ${edited.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : 'Never edited'));
+
+  // The green tick on the reference is an Approved chip. Here it is
+  // the verdict of the last review, and "nobody has reviewed this" is
+  // a different fact from "somebody read it and it was right", so it
+  // gets its own words rather than no chip at all.
+  const verdict = result.review?.verdict;
+  if (verdict) {
+    const chip = document.createElement('span');
+    chip.className = `doc-verdict is-${verdict.state}`;
+    chip.append(docIcon(verdict.state === 'current' ? 'checks' : 'warn', 'doc-icon sm'));
+    chip.append(text('span', verdict.label));
+    chip.title = verdict.detail;
+    meta.append(chip);
+  }
+
+  body.append(meta);
+  return hero;
+}
+
+// What is wrong with it, if anything. Kept in both modes: a document
+// that has gone stale has to say so to the person reading it at 2am,
+// not only to the person editing it.
+function documentFlags(doc, result) {
+  const flags = document.createElement('div');
+  flags.className = 'doc-flags';
+
+  if (result.state.origin.stale) {
+    flags.append(text('p',
+      `${result.state.origin.label}. ${result.state.origin.detail ?? ''}`.trim(),
+      'doc-flag warn'));
+  }
+
+  if (result.state.review.state !== 'ok') {
+    flags.append(text('p',
+      `${result.state.review.label}. ${result.state.review.detail ?? ''}`.trim(),
+      result.state.review.state === 'overdue' ? 'doc-flag bad' : 'doc-flag warn'));
+  }
+
+  if (result.review?.verdict?.state === 'rewrite') {
+    flags.append(text('p',
+      `${result.review.verdict.label}. ${result.review.verdict.detail}`
+        + (result.review.latest?.note ? ` They said: "${result.review.latest.note}"` : ''),
+      'doc-flag warn'));
+  }
+
+  // A review is of a version. Saying "reviewed" about a document that
+  // has been rewritten since is the kind of quiet lie this product is
+  // supposed to be the opposite of.
+  if (result.review?.stale) {
+    flags.append(text('p',
+      `Reviewed at v${result.review.latest.documentVersion}, and it is on v${doc.version} now. The review is about what it used to say.`,
+      'doc-flag'));
+  }
+
+  if (!inConventionHere(doc)) {
+    flags.append(text('p',
+      `Named before the convention. A ${kindName(doc.kind)} document is called "${kindPrefix(doc.kind) ?? 'the thing it is about'}". Nothing has been renamed: that is yours to do, or to leave.`,
+      'doc-flag'));
+  }
+
+  return flags.childElementCount ? flags : null;
+}
+
+// Purpose. The one line that shows in the documents list, drawn where
+// the reference draws it: a small bubble under the banner rather than
+// a field in a form.
+function purposeBubble(doc, live, editing) {
+  const bubble = document.createElement('div');
+  bubble.className = 'doc-purpose';
+  bubble.append(docIcon('info', 'doc-icon purpose-icon'));
+
+  const body = document.createElement('div');
+  body.className = 'doc-purpose-body';
+  body.append(text('span', 'Purpose', 'doc-purpose-label'));
+  bubble.append(body);
+
+  if (!editing) {
+    body.append(doc.summary
+      ? text('p', doc.summary)
+      // Absent is not empty. A document with no purpose written is a
+      // job, and saying so is how it gets done.
+      : text('p', 'Nobody has said what this is for yet.', 'unwritten'));
+    return bubble;
+  }
+
+  const lede = document.createElement('textarea');
+  lede.rows = 1;
+  lede.className = 'doc-lede';
+  lede.value = doc.summary ?? '';
+  lede.placeholder = 'One line saying what this is for. It shows in the documents list.';
+  lede.setAttribute('aria-label', 'One line saying what this is for');
+  const grow = () => {
+    lede.style.height = 'auto';
+    lede.style.height = `${lede.scrollHeight}px`;
+  };
+  lede.addEventListener('input', grow);
+  lede.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      if (event.key === 'Escape') lede.value = doc.summary ?? '';
+      lede.blur();
+    }
+  });
+  lede.addEventListener('blur', async () => {
+    const wanted = lede.value.trim();
+    if (wanted === (doc.summary ?? '')) return;
+    try {
+      const payload = await api(`/api/documents/${doc.id}`, {
+        method: 'PATCH', body: { summary: wanted || null, version: live.version },
+      });
+      doc.summary = payload.document.summary;
+      live.version = payload.document.version;
+      lede.value = doc.summary ?? '';
+      grow();
+    } catch (err) {
+      lede.value = doc.summary ?? '';
+      grow();
+      toast(err.message, 'bad');
+    }
+  });
+  body.append(lede);
+  requestAnimationFrame(grow);
+  return bubble;
+}
+
+// On this page. The headings, as a list you can jump from.
+//
+// Derived from the sections, so it cannot disagree with them: there is
+// no second place where the shape of the document is written down.
+function onThisPage(doc, sections) {
+  if (sections.length < 2) return null;
+  const card = cpCard('On this page');
+  card.classList.add('doc-toc');
+  const list = document.createElement('nav');
+  list.className = 'toc-list';
+  for (const section of sections) {
+    const row = text('button', section.title, 'toc-link');
+    row.type = 'button';
+    row.prepend(docIcon(sectionIconName(section.title), 'doc-icon sm'));
+    row.addEventListener('click', () => {
+      const target = document.getElementById(`sec-${doc.id}-${section.key}`);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    list.append(row);
+  }
+  card.append(list);
+  return card;
+}
+
+// Quick info: the filing, read rather than edited.
+//
+// The same facts the rail lets an editor change, said plainly for
+// somebody who only wants to know. Every absent one says it is absent
+// instead of being left out, because "no site" and "nobody filed it"
+// are answers and a missing row is not.
+function quickInfo(doc, result) {
+  const card = cpCard('Quick info');
+  card.classList.add('doc-quick');
+
+  const rows = [
+    ['Kind', kindName(doc.kind)],
+    ['Status', doc.status === 'current' ? 'Current' : doc.status],
+    ['How long it takes', result.minutesLabel ?? 'nobody has said'],
+    ['Filed under', doc.domainName ?? 'not filed yet'],
+    ['Applies to', doc.scope === 'universal'
+      ? 'every client'
+      : (doc.clientName ?? 'this client')],
+  ];
+  if (doc.scope !== 'universal') {
+    rows.push(['Site', doc.siteName ?? 'the whole client']);
+  }
+  rows.push(['Read it again by', doc.reviewDue
+    ? new Date(doc.reviewDue).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
+    : 'nobody has said']);
+  rows.push(['Last edited by', doc.updatedByName ?? 'nobody since it was written']);
+  rows.push(['Version', `v${doc.version}`, 'mono']);
+
+  card.append(cpFacts(rows));
+  if ((doc.tags ?? []).length) {
+    const chips = document.createElement('div');
+    chips.className = 'doc-tagrow';
+    for (const tag of doc.tags) chips.append(text('span', tag, 'chip'));
+    card.append(chips);
+  }
+  return card;
+}
+
+// What else this document is about.
+//
+// Glyn, 02/12/2026: "the related articles is good but also need
+// similar related systems, processes standards etc."
+//
+// They are all links already, so this is one call grouped five ways
+// rather than five new things to maintain. Each group says what it is
+// for when it is empty, because "no process uses this" and "nobody has
+// said which process uses this" are different facts.
+const RELATED_GROUPS = [
+  { key: 'document', title: 'Related documents', icon: 'page' },
+  { key: 'kb', title: 'Related Halo articles', icon: 'page' },
+  { key: 'system', title: 'Related systems', icon: 'system' },
+  { key: 'process', title: 'Related processes', icon: 'process' },
+  { key: 'standard', title: 'Related standards', icon: 'standard' },
+  { key: 'url', title: 'Elsewhere', icon: 'link' },
+];
+
+async function documentRelated(rail, doc, editing) {
+  const holder = document.createElement('div');
+  holder.className = 'doc-related';
+  rail.append(holder);
+
+  const redraw = () => {
+    holder.remove();
+    documentRelated(rail, doc, editing);
+  };
+
+  let links = [];
+  try {
+    links = (await api(`/api/links/document/${doc.id}`)).links ?? [];
+  } catch (err) {
+    holder.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  for (const group of RELATED_GROUPS) {
+    const mine = links.filter((l) => l.kind === group.key);
+    // An empty group is drawn only while writing, where it is an
+    // invitation. Reading a document should not be nine headings with
+    // nothing under eight of them.
+    if (!mine.length && !editing) continue;
+
+    const card = cpCard(null);
+    card.className = 'card doc-relcard';
+    const head = document.createElement('h3');
+    head.append(docIcon(group.icon, 'doc-icon sm'), text('span', group.title));
+    card.append(head);
+
+    if (!mine.length) {
+      card.append(text('p', 'Nothing linked, which is not the same as nothing to link.', 'muted'));
+    }
+
+    for (const link of mine) {
+      const row = document.createElement('div');
+      row.className = 'rel-row';
+      const named = link.processName ?? link.standardTitle ?? link.documentTitle;
+
+      if (link.url && !named) {
+        const a = document.createElement('a');
+        a.href = link.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = link.label;
+        row.append(a);
+        row.append(text('span', link.url.replace(/^https?:\/\//, ''), 'muted mono'));
+      } else {
+        row.append(text('span', link.label, 'rel-name'));
+        row.append(text('span', named ?? 'points at something that no longer exists',
+          named ? 'muted' : 'unwritten'));
+      }
+
+      if (editing && state.user?.role === 'admin') {
+        row.append(cpButton('Remove', async () => {
+          try {
+            await api(`/api/links/${link.id}`, { method: 'DELETE' });
+            redraw();
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        }, 'small quiet'));
+      }
+      card.append(row);
+    }
+    holder.append(card);
+  }
+
+  if (editing && state.user?.role === 'admin') {
+    const bar = document.createElement('div');
+    bar.className = 'toolbar';
+    bar.append(cpButton('Link this to something', () => {
+      const into = document.createElement('div');
+      // The form lives in a modal here, so finishing has to close it as
+      // well as redraw the rail behind it.
+      addLinkForm(into, 'document', doc.id, () => { closeModal(); redraw(); });
+      openModal('Link this document to something', into);
+    }, 'small'));
+    holder.append(bar);
+  }
+}
+
+// Add content. The palette the reference puts down the left hand side,
+// which is only drawn while writing.
+//
+// Every button is a piece of our own markup, not a widget: what it
+// inserts is text in the section, which is why a document still
+// survives being read as plain words in a diff, an export or a report.
+const PALETTE = [
+  { mark: 'heading', icon: 'text', name: 'Heading', detail: 'A stage of the job' },
+  { mark: 'card', icon: 'card', name: 'Card', detail: 'A panel with a title' },
+  { mark: 'fold', icon: 'fold', name: 'Expandable', detail: 'A card that starts closed' },
+  { mark: 'steps', icon: 'steps', name: 'Steps', detail: 'Numbered, in order' },
+  { mark: 'bullet', icon: 'list', name: 'Bullets', detail: 'A plain list' },
+  { mark: 'check', icon: 'checks', name: 'Things to confirm', detail: 'Ticked on a process run' },
+  { mark: 'quote', icon: 'info', name: 'Note', detail: 'Worth knowing' },
+  { mark: 'warn', icon: 'warn', name: 'Watch out', detail: 'This one bites' },
+  { mark: 'table', icon: 'table', name: 'Table', detail: 'Label and value' },
+  { mark: 'code', icon: 'code', name: 'Command', detail: 'Exactly as typed' },
+  { mark: 'link', icon: 'link', name: 'Link', detail: 'Somewhere else' },
+  { mark: 'rule', icon: 'rule', name: 'Divider', detail: 'A line across' },
+];
+
+function documentPalette(live) {
+  const palette = document.createElement('aside');
+  palette.className = 'doc-palette';
+  palette.append(text('h3', 'Add content'));
+  palette.append(text('p',
+    'Click into a section first, then pick one.',
+    'muted doc-palette-why'));
+
+  for (const item of PALETTE) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'palette-item';
+    button.append(docIcon(item.icon, 'doc-icon'));
+    const words = document.createElement('span');
+    words.className = 'palette-words';
+    words.append(text('span', item.name, 'palette-name'));
+    words.append(text('span', item.detail, 'palette-detail'));
+    button.append(words);
+    // Pressed before the textarea loses focus, or there is nothing to
+    // act on by the time the click lands.
+    button.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      const area = live.focus;
+      if (!area) {
+        toast('Click into the section you want to add to first', 'bad');
+        return;
+      }
+      const out = applyMark(area.value, area.selectionStart, area.selectionEnd, item.mark);
+      area.value = out.text;
+      area.focus();
+      area.setSelectionRange(out.start, out.end);
+      area.dispatchEvent(new Event('input'));
+    });
+    palette.append(button);
+  }
+
+  // The one that is not markup: a file, because not every screenshot
+  // is on the clipboard.
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.accept = 'image/png,image/jpeg,image/gif,image/webp';
+  picker.hidden = true;
+  const imageButton = document.createElement('button');
+  imageButton.type = 'button';
+  imageButton.className = 'palette-item';
+  imageButton.append(docIcon('image', 'doc-icon'));
+  const imageWords = document.createElement('span');
+  imageWords.className = 'palette-words';
+  imageWords.append(text('span', 'Image', 'palette-name'));
+  imageWords.append(text('span', 'Or paste one straight in', 'palette-detail'));
+  imageButton.append(imageWords);
+  imageButton.addEventListener('mousedown', (event) => {
+    event.preventDefault();
+    if (!live.focus) {
+      toast('Click into the section the image belongs in first', 'bad');
+      return;
+    }
+    live.pickInto = live.focus;
+    picker.click();
+  });
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    picker.value = '';
+    if (!file || !live.pickInto) return;
+    live.pickInto.dispatchEvent(new CustomEvent('v4-image', { detail: file }));
+  });
+  palette.append(imageButton, picker);
+
+  return palette;
+}
+
+// How long the job takes, typed by somebody who has done it.
+//
+// In the rail while writing, next to the rest of the filing. Not
+// derived from anything: there is no word count that knows a firewall
+// swap takes two hours.
+function minutesField(doc, live, reopen) {
+  const wrap = document.createElement('div');
+  wrap.append(text('label', 'How long it takes, in minutes', 'field-label'));
+  const field = document.createElement('input');
+  field.type = 'number';
+  field.min = '1';
+  field.max = '480';
+  field.placeholder = 'nobody has said';
+  field.value = doc.body?.minutes ?? '';
+  field.addEventListener('change', async () => {
+    try {
+      const payload = await api(`/api/documents/${doc.id}/minutes`, {
+        method: 'PATCH',
+        body: { minutes: field.value === '' ? null : Number(field.value), version: live.version },
+      });
+      live.version = payload.document.version;
+      doc.body = payload.document.body;
+      await reopen();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  wrap.append(field);
+  return wrap;
+}
+
 async function openDocument(id, options = {}) {
   // Going back means the list, so the open document is forgotten
   // first. Without that, refreshing the section reopens the document
@@ -10948,7 +11580,6 @@ async function openDocument(id, options = {}) {
 
   await ensureDocKinds();
   const doc = result.document;
-  const reopen = () => openDocument(id, options);
 
   // A document is a place, so the address bar says which one. Refresh
   // on a runbook and the runbook comes back; send somebody the address
@@ -10963,29 +11594,63 @@ async function openDocument(id, options = {}) {
   readingWidth(true);
   if (paneId === 'knowledge-pane') knowledgeChrome(false);
 
+  const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
+
+  // Reading or writing. A document with nothing written in it opens in
+  // writing, because there is nothing to read and that is the only
+  // reason anybody is here.
+  const nothingWritten = !sections.some((s) => s.text);
+  const mode = options.mode ?? (nothingWritten ? 'write' : docMode());
+  const editing = mode === 'write';
+  const reopen = () => openDocument(id, { ...options, mode });
+  const again = (next) => openDocument(id, { ...options, mode: next });
+
   // The version moves with every save, and a save made after another
   // one has to use the number the first save produced.
   const live = { version: doc.version, focus: null };
 
-  // Where you were, and what can be done to the document as a whole.
-  // Above the sheet, because none of it is part of what the document
-  // says.
+  // Where you were, which way round the screen is, and what can be
+  // done to the document as a whole. Above the sheet, because none of
+  // it is part of what the document says.
   const crumb = document.createElement('div');
   crumb.className = 'doc-crumb';
   crumb.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
+
+  // Two states, not a Save button. The reference has Draft, Save and
+  // Preview; a section here saves itself two seconds after you stop
+  // typing and every save is a version with a name on it, so a Save
+  // button would claim to do what has already happened.
+  const toggle = document.createElement('div');
+  toggle.className = 'doc-mode';
+  for (const [key, label, icon] of [['read', 'Reading', 'read'], ['write', 'Writing', 'pencil']]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    if (mode === key) button.className = 'is-on';
+    button.append(docIcon(icon, 'doc-icon sm'), text('span', label));
+    button.addEventListener('click', () => {
+      if (mode === key) return;
+      setDocMode(key);
+      again(key);
+    });
+    toggle.append(button);
+  }
+  crumb.append(toggle);
+
   const spacer = document.createElement('span');
   spacer.className = 'spacer';
   crumb.append(spacer);
-  crumb.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
+
+  if (editing) crumb.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
 
   // Glyn, 02/12/2026: "The review should be a button called review
   // document." It sits with the other things done to the document as a
   // whole, not in the rail, because it is the act the document exists
   // to be put through rather than a field about it.
   //
-  // Drawn for everybody. Hiding is not access control, the server
-  // refuses either way, and a button that is simply missing teaches
-  // nobody that reviewing is a thing somebody has to do.
+  // Drawn in both states and for everybody. Hiding is not access
+  // control, the server refuses either way, and a button that is
+  // simply missing teaches nobody that reviewing is a thing somebody
+  // has to do.
   const reviewBtn = cpButton('Review document',
     () => reviewDocument(doc, result, reopen, live), 'primary');
   if (!result.review?.canReview) {
@@ -11001,191 +11666,34 @@ async function openDocument(id, options = {}) {
     result.versionCount ? `History (${result.versionCount})` : 'History',
     () => openDocumentHistory(doc, reopen),
   ));
-  crumb.append(cpButton('Delete', () => deleteDocument(doc), 'small danger'));
+  if (editing) crumb.append(cpButton('Delete', () => deleteDocument(doc), 'small danger'));
   pane.append(crumb);
 
   const page = document.createElement('div');
-  page.className = 'doc-page';
+  page.className = editing ? 'doc-page is-writing' : 'doc-page';
   pane.append(page);
+
+  // Glyn, 02/12/2026: "see how this has been designed with the editors
+  // on the left and the content on the [right]." The palette is only
+  // drawn while writing, because a column of things to insert is noise
+  // to somebody reading the finished thing.
+  if (editing) page.append(documentPalette(live));
 
   const sheet = document.createElement('div');
   sheet.className = 'doc-sheet';
   page.append(sheet);
 
-  // Glyn, 27/11/2026: "nah needs to be almost like pills per section
-  // if that makes sense."
-  //
-  // So the one sheet becomes a stack of them. What the document is
-  // called and what is wrong with it is the first card; every section
-  // is one of its own after it. The bar across the top of each is what
-  // it was, it is just the top of a card now instead of a rule across
-  // a page.
-  const head = document.createElement('div');
-  head.className = 'doc-card doc-top';
-  sheet.append(head);
+  sheet.append(documentHero(doc, result, live, editing));
 
-  // The title is the field. Renaming used to be a dialog containing
-  // one box, which is a trip and two clicks for something already on
-  // the screen. The naming convention is still enforced by the
-  // server, so a title that breaks it comes back as an error rather
-  // than being quietly accepted here.
-  // A textarea rather than a text field, because "How to replace a
-  // failed UniFi access point at a site with two uplinks" is a real
-  // title and a one line field shows the first forty characters of
-  // it. It grows to the words instead of hiding them.
-  const name = document.createElement('textarea');
-  name.rows = 1;
-  name.className = 'doc-name';
-  name.value = doc.title;
-  name.setAttribute('aria-label', 'Document title');
-  const growName = () => {
-    name.style.height = 'auto';
-    name.style.height = `${name.scrollHeight}px`;
-  };
-  name.addEventListener('input', growName);
-  name.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === 'Escape') {
-      event.preventDefault();
-      if (event.key === 'Escape') name.value = doc.title;
-      name.blur();
-    }
-  });
-  name.addEventListener('blur', async () => {
-    const wanted = name.value.trim();
-    if (!wanted || wanted === doc.title) {
-      name.value = doc.title;
-      return;
-    }
-    try {
-      const payload = await api(`/api/documents/${doc.id}`, {
-        method: 'PATCH', body: { title: wanted, version: live.version },
-      });
-      doc.title = payload.document.title;
-      live.version = payload.document.version;
-      name.value = doc.title;
-      growName();
-      toast('Renamed', 'ok');
-    } catch (err) {
-      name.value = doc.title;
-      growName();
-      toast(err.message, 'bad');
-    }
-  });
-  head.append(name);
-  requestAnimationFrame(growName);
+  const flags = documentFlags(doc, result);
+  if (flags) sheet.append(flags);
 
-  // The one line that shows in the list, typed under the title where
-  // it is read. It was in the rename dialog, which meant the sentence
-  // somebody sees before they open the document was edited somewhere
-  // they could not see it.
-  const lede = document.createElement('textarea');
-  lede.rows = 1;
-  lede.className = 'doc-lede';
-  lede.value = doc.summary ?? '';
-  lede.placeholder = 'One line saying what this is for. It shows in the documents list.';
-  lede.setAttribute('aria-label', 'One line saying what this is for');
-  const growLede = () => {
-    lede.style.height = 'auto';
-    lede.style.height = `${lede.scrollHeight}px`;
-  };
-  lede.addEventListener('input', growLede);
-  lede.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' || event.key === 'Escape') {
-      event.preventDefault();
-      if (event.key === 'Escape') lede.value = doc.summary ?? '';
-      lede.blur();
-    }
-  });
-  lede.addEventListener('blur', async () => {
-    const wanted = lede.value.trim();
-    if (wanted === (doc.summary ?? '')) return;
-    try {
-      const payload = await api(`/api/documents/${doc.id}`, {
-        method: 'PATCH', body: { summary: wanted || null, version: live.version },
-      });
-      doc.summary = payload.document.summary;
-      live.version = payload.document.version;
-      lede.value = doc.summary ?? '';
-      growLede();
-    } catch (err) {
-      lede.value = doc.summary ?? '';
-      growLede();
-      toast(err.message, 'bad');
-    }
-  });
-  head.append(lede);
-  requestAnimationFrame(growLede);
+  sheet.append(purposeBubble(doc, live, editing));
   regrowOnResize(sheet);
 
-  // One line of small print instead of four paragraphs of it: what
-  // kind of document this is, what state it is in, and where it came
-  // from. The system of record is named on screen every time it is
-  // read, which is the rule; it does not need a paragraph to do it.
-  const line = document.createElement('div');
-  line.className = 'doc-line';
-  for (const chip of documentChips({ ...doc, state: result.state })) line.append(chip);
-  const said = [];
-  if (!result.state.origin.stale) said.push(result.state.origin.label);
-  if (result.state.review.state === 'ok') said.push(result.state.review.label);
-  // Never reviewed and reviewed clean are opposite facts, so the line
-  // says which rather than staying quiet about both.
-  if (result.review?.verdict) said.push(result.review.verdict.detail);
-  for (const bit of said) {
-    line.append(text('span', '·', 'dot'));
-    line.append(text('span', bit));
-  }
-  head.append(line);
-
-  // What is wrong with it, if anything. A coloured edge on a line,
-  // not a filled banner: three stacked banners above a document is
-  // what made the last one shout.
-  const flags = document.createElement('div');
-  flags.className = 'doc-flags';
-
-  if (result.state.origin.stale) {
-    flags.append(text('p',
-      `${result.state.origin.label}. ${result.state.origin.detail ?? ''}`.trim(),
-      'doc-flag warn'));
-  }
-
-  if (result.state.review.state !== 'ok') {
-    flags.append(text('p',
-      `${result.state.review.label}. ${result.state.review.detail ?? ''}`.trim(),
-      result.state.review.state === 'overdue' ? 'doc-flag bad' : 'doc-flag warn'));
-  }
-
-  if (result.review?.verdict?.state === 'rewrite') {
-    flags.append(text('p',
-      `${result.review.verdict.label}. ${result.review.verdict.detail}` + (result.review.latest?.note ? ` They said: “${result.review.latest.note}”` : ''),
-      'doc-flag warn'));
-  }
-
-  // A review is of a version. Saying "reviewed" about a document that
-  // has been rewritten since is the kind of quiet lie this product is
-  // supposed to be the opposite of.
-  if (result.review?.stale) {
-    flags.append(text('p',
-      `Reviewed at v${result.review.latest.documentVersion}, and it is on v${doc.version} now. The review is about what it used to say.`,
-      'doc-flag'));
-  }
-
-  if (!inConventionHere(doc)) {
-    flags.append(text('p',
-      `Named before the convention. A ${kindName(doc.kind)} document is called "${kindPrefix(doc.kind) ?? 'the thing it is about'}". Nothing has been renamed: that is yours to do, or to leave.`,
-      'doc-flag'));
-  }
-
-  if (flags.childElementCount) head.append(flags);
-
-  // What you need before you start, directly under the title, which is
-  // where somebody about to do the thing is looking.
-  sheet.append(prerequisiteCard(doc, result, reopen, live));
-
-  // The writing. The toolbar is no longer up here: Glyn, 27/11/2026,
-  // "I would also look to have the editor show under each section. As
-  // I have to scroll to the top to add a heading etc." So each section
-  // carries its own, under its heading, in the card you are typing in.
-  const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
+  // What you need before you start, directly under the banner, which
+  // is where somebody about to do the thing is looking.
+  sheet.append(prerequisiteCard(doc, result, reopen, live, editing));
 
   const surface = document.createElement('div');
   surface.className = 'doc-surface';
@@ -11199,43 +11707,45 @@ async function openDocument(id, options = {}) {
   }
 
   // A document with nothing in it opens with the cursor in the first
-  // section, because the first thing anybody does with one is write
-  // in it. Only the first: four open boxes is the form again, and
-  // four things calling focus is three of them losing.
-  const nothingWritten = !sections.some((s) => s.text);
+  // section, because the first thing anybody does with one is write in
+  // it. Only the first: four open boxes is the form again, and four
+  // things calling focus is three of them losing.
   sections.forEach((section, index) => {
     surface.append(documentBlock(doc, section, live, reopen, {
-      editing: nothingWritten && index === 0,
+      editing,
+      open: editing && nothingWritten && index === 0,
     }));
   });
 
-  const add = document.createElement('div');
-  add.className = 'toolbar doc-add';
-  add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
-  sheet.append(add);
+  if (editing) {
+    const add = document.createElement('div');
+    add.className = 'toolbar doc-add';
+    add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
+    sheet.append(add);
+  }
 
-  // Beside the sheet: what is known about the document, what it is
-  // the evidence for, and the process it is the how-to for. None of
-  // it is the document, so none of it is on the paper.
+  // Beside the sheet: how to get around it, what is known about it,
+  // and what it relates to. None of it is the document, so none of it
+  // is on the paper.
   const rail = document.createElement('div');
   rail.className = 'doc-rail';
   page.append(rail);
 
-  rail.append(await documentAside(doc, result, reopen, live));
+  const toc = onThisPage(doc, sections);
+  if (toc) rail.append(toc);
 
-  // Being filed under a technology domain says roughly what this is
-  // about. This says what it supports, and it is the half that makes
-  // a standard checkable from the other end.
-  const links = cpCard('What this supports');
-  rail.append(links);
-  const holder = document.createElement('div');
-  links.append(holder);
-  drawLinks(holder, 'document', doc.id, {
-    intro: 'The standard or the process this document is the how-to for.',
-    empty: cpEmpty('Not linked to anything',
-      'A technology domain says what this is about. It does not say what it is the evidence for.'),
-  });
+  // Reading gets the facts said plainly. Writing gets the same facts
+  // as fields, plus how long the job takes, which is typed and never
+  // counted.
+  if (editing) {
+    const aside = await documentAside(doc, result, reopen, live);
+    aside.append(minutesField(doc, live, reopen));
+    rail.append(aside);
+  } else {
+    rail.append(quickInfo(doc, result));
+  }
 
+  await documentRelated(rail, doc, editing);
   await drawRunThis(rail, doc);
 }
 
@@ -11384,12 +11894,15 @@ async function saveSection(doc, section, live, patch) {
 // needed; a run of the process records who confirmed it, when, and at
 // which client. A box you could tick here would be one answer for 64
 // clients.
-function prerequisiteCard(doc, result, reopen, live) {
+function prerequisiteCard(doc, result, reopen, live, editing = true) {
   const card = document.createElement('div');
   card.className = 'doc-card doc-prereq';
 
   const head = document.createElement('div');
   head.className = 'doc-prereq-head';
+  // Glyn, 02/12/2026: "Love the icon for pre-requistites and how it
+  // displays."
+  head.append(docIcon('checks', 'doc-icon doc-prereq-icon'));
   head.append(text('h2', 'Before you start'));
   card.append(head);
   card.append(text('p',
@@ -11410,11 +11923,51 @@ function prerequisiteCard(doc, result, reopen, live) {
 
   for (const item of items) {
     const row = document.createElement('li');
+    // Squares, not checkboxes. The tick belongs to a process run, not
+    // a document: a document says what is needed, and a run records
+    // who confirmed it, when, and at which client. A box you could
+    // tick here would be one answer for 64 clients.
+    row.append(docIcon('checks', 'doc-icon prereq-mark'));
     row.append(text('span', item.text, 'prereq-text'));
-    const drop = cpButton('Remove', async () => {
+    if (editing) {
+      const drop = cpButton('Remove', async () => {
+        try {
+          const payload = await api(`/api/documents/${doc.id}/prerequisites/${encodeURIComponent(item.key)}`, {
+            method: 'DELETE', body: { version: live.version },
+          });
+          live.version = payload.document.version;
+          doc.body = payload.document.body;
+          reopen();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      }, 'small quiet');
+      drop.title = `Take "${item.text}" off the list`;
+      row.append(drop);
+    }
+    list.append(row);
+  }
+
+  // One line, typed and entered. Not a dialog: adding four things you
+  // need before you start should be four lines of typing, not four
+  // trips through a modal.
+  if (editing) {
+    const add = document.createElement('form');
+    add.className = 'prereq-add';
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.placeholder = 'Something you need before you can finish this, then Enter';
+    field.setAttribute('aria-label', 'Add something needed before this job can be finished');
+    add.append(field);
+    add.append(cpButton('Add', null, 'small'));
+    add.querySelector('button').type = 'submit';
+    add.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const wanted = field.value.trim();
+      if (!wanted) return;
       try {
-        const payload = await api(`/api/documents/${doc.id}/prerequisites/${encodeURIComponent(item.key)}`, {
-          method: 'DELETE', body: { version: live.version },
+        const payload = await api(`/api/documents/${doc.id}/prerequisites`, {
+          method: 'POST', body: { text: wanted, version: live.version },
         });
         live.version = payload.document.version;
         doc.body = payload.document.body;
@@ -11422,40 +11975,9 @@ function prerequisiteCard(doc, result, reopen, live) {
       } catch (err) {
         toast(err.message, 'bad');
       }
-    }, 'small quiet');
-    drop.title = `Take "${item.text}" off the list`;
-    row.append(drop);
-    list.append(row);
+    });
+    card.append(add);
   }
-
-  // One line, typed and entered. Not a dialog: adding four things you
-  // need before you start should be four lines of typing, not four
-  // trips through a modal.
-  const add = document.createElement('form');
-  add.className = 'prereq-add';
-  const field = document.createElement('input');
-  field.type = 'text';
-  field.placeholder = 'Something you need before you can finish this, then Enter';
-  field.setAttribute('aria-label', 'Add something needed before this job can be finished');
-  add.append(field);
-  add.append(cpButton('Add', null, 'small'));
-  add.querySelector('button').type = 'submit';
-  add.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const wanted = field.value.trim();
-    if (!wanted) return;
-    try {
-      const payload = await api(`/api/documents/${doc.id}/prerequisites`, {
-        method: 'POST', body: { text: wanted, version: live.version },
-      });
-      live.version = payload.document.version;
-      doc.body = payload.document.body;
-      reopen();
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  });
-  card.append(add);
 
   if (items.length) {
     card.append(text('p',
@@ -11466,9 +11988,13 @@ function prerequisiteCard(doc, result, reopen, live) {
   return card;
 }
 
-function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
+function documentBlock(doc, section, live, reopen, { editing = true, open = false } = {}) {
   const block = document.createElement('section');
   block.className = 'doc-card doc-block';
+  // Named, so On this page can jump to it. Scoped by document id
+  // because a knowledge pane and a client pane can both be in the page
+  // at once and two sections called "steps" would collide.
+  block.id = `sec-${doc.id}-${section.key}`;
   if (isInternal(section)) block.classList.add('is-internal');
 
   const current = { title: section.title, text: section.text ?? '' };
@@ -11476,6 +12002,42 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
 
   const head = document.createElement('div');
   head.className = 'doc-block-head';
+  head.append(docIcon(sectionIconName(section.title), 'doc-icon doc-block-icon'));
+
+  const read = document.createElement('div');
+  read.className = 'md doc-read';
+
+  const draw = () => {
+    read.replaceChildren();
+    if (current.text) {
+      read.append(renderMarkdown(current.text));
+      if (read.querySelector('.md-checks')) {
+        read.append(text('p',
+          'Things to confirm. Ticking them off against a client happens on a run of the process this supports, which records who did it and when.',
+          'muted doc-note'));
+      }
+    } else {
+      // Unwritten and empty are opposite facts, and while writing this
+      // one is also an invitation.
+      read.append(text('p',
+        editing ? 'Nothing written here yet. Click to start.' : 'Nothing written here yet.',
+        'unwritten'));
+    }
+  };
+
+  // Reading: the heading, the icon and the words. Nothing on this
+  // screen can be typed into, so nothing on it needs a border.
+  if (!editing) {
+    head.append(text('h2', current.title, 'doc-block-title-read'));
+    if (isInternal(section)) {
+      head.append(text('span', 'not for the client', 'chip warn'));
+    }
+    block.append(head);
+    block.append(read);
+    draw();
+    return block;
+  }
+
   // A textarea, for the same reason the document title is one: "Step 1:
   // approve overtime, time in lieu and leave requests" is a real
   // heading and a one line field shows the first half of it. It wraps
@@ -11507,8 +12069,6 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   const tools = documentToolbar(doc, live);
   block.append(tools);
 
-  const read = document.createElement('div');
-  read.className = 'md doc-read';
   const write = document.createElement('textarea');
   write.className = 'doc-write';
   write.value = current.text;
@@ -11519,22 +12079,6 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   const grow = () => {
     write.style.height = 'auto';
     write.style.height = `${Math.max(72, write.scrollHeight + 2)}px`;
-  };
-
-  const draw = () => {
-    read.replaceChildren();
-    if (current.text) {
-      read.append(renderMarkdown(current.text));
-      if (read.querySelector('.md-checks')) {
-        read.append(text('p',
-          'Things to confirm. Ticking them off against a client happens on a run of the process this supports, which records who did it and when.',
-          'muted doc-note'));
-      }
-    } else {
-      // Unwritten and empty are opposite facts, and this one is also
-      // an invitation.
-      read.append(text('p', 'Nothing written here yet. Click to start.', 'unwritten'));
-    }
   };
 
   let timer = null;
@@ -11689,7 +12233,7 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   }
 
   draw();
-  if (editing) requestAnimationFrame(() => setEditing(true));
+  if (open) requestAnimationFrame(() => setEditing(true));
   return block;
 }
 

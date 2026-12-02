@@ -16,7 +16,7 @@ import { ensureSelf } from '../provisioning/provisionService.js';
 import {
   KINDS, STATUSES, summarise, describedness, coverage, fileByDomain,
   bodyForStorage, addSection, removeSection, setSection, describeChange,
-  addPrerequisite, removePrerequisite,
+  addPrerequisite, removePrerequisite, setMinutes, minutesInWords,
   titleForKind, normaliseTags, startingBody, inConvention,
   reviewMonthsFor, reviewDueFrom, normaliseReviewMonths, DEFAULT_REVIEW_MONTHS,
   planReview, reviewVerdict, reviewIsStale,
@@ -474,6 +474,10 @@ router.get('/:id', async (req, res, next) => {
       state: summarise(document, { systemName: document.systemName }),
       content: describedness(document.body),
       versionCount: history.length,
+      // Said in words here rather than on the screen, so "about 1.5
+      // hours" is written once and every place that shows it agrees.
+      // Null when nobody has said, which the screen draws as absent.
+      minutesLabel: minutesInWords(document.body?.minutes),
       review: {
         tenantMonths,
         months: reviewMonthsFor(document, tenantMonths),
@@ -595,6 +599,16 @@ async function saveBody(req, res, nextBody) {
   });
   return document;
 }
+
+// How long it takes, typed by somebody who has done it.
+router.patch('/:id/minutes', async (req, res, next) => {
+  try {
+    const document = await saveBody(req, res, (body) => setMinutes(body, req.body?.minutes));
+    return document ? res.json({ document }) : undefined;
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
 
 router.post('/:id/sections', async (req, res, next) => {
   try {

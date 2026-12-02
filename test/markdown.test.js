@@ -188,3 +188,34 @@ describe('images', () => {
     assert.ok(!pieces.some((p) => p.type === 'text' && p.text.includes('!')));
   });
 });
+
+// --- the two blocks the redesign added ----------------------------------------
+
+test('a quote that opens with ! is a warning, not a note', () => {
+  const [note] = parseBlocks('> Worth knowing.');
+  assert.equal(note.type, 'quote');
+  assert.equal(note.tone, 'note');
+  assert.equal(note.text, 'Worth knowing.');
+
+  const [warn] = parseBlocks('> !This one bites.');
+  assert.equal(warn.type, 'quote');
+  assert.equal(warn.tone, 'warn');
+  // The marker is not part of what it says.
+  assert.equal(warn.text, 'This one bites.');
+});
+
+test('four hashes is a heading of its own, not three', () => {
+  const blocks = parseBlocks('## Stage\n### Card\n#### Closed');
+  assert.deepEqual(blocks.map((b) => b.level), [2, 3, 4]);
+  assert.equal(blocks[2].text, 'Closed');
+});
+
+test('the toolbar can put the new marks on and take the old ones off', () => {
+  assert.equal(applyMark('plain', 0, 0, 'warn').text, '> !plain');
+  assert.equal(applyMark('plain', 0, 0, 'fold').text, '#### plain');
+  assert.equal(applyMark('plain', 0, 0, 'card').text, '### plain');
+  // One line mark replaces another rather than stacking up.
+  assert.equal(applyMark('> !careful', 0, 0, 'quote').text, '> careful');
+  assert.equal(applyMark('#### closed', 0, 0, 'heading').text, '## closed');
+  assert.equal(applyMark('', 0, 0, 'rule').text, '\n---\n');
+});

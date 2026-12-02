@@ -2057,7 +2057,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
  * get it out of. The sheet takes the width it is given. */
 .doc-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 296px;
   gap: 28px;
   align-items: start;
 }
@@ -2130,8 +2130,6 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   padding: 22px var(--sheet-pad) 26px;
 }
 
-.doc-top { padding-top: 26px; }
-
 @media (max-width: 760px) {
   .doc-sheet { --sheet-pad: 18px; gap: 12px; }
   .doc-card { border-radius: 10px; padding: 16px var(--sheet-pad) 20px; }
@@ -2190,23 +2188,10 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   outline: none;
 }
 
-/* What would otherwise be four lines of small print under the title, on
-   one line with dots between. */
-.doc-line {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--ink-faint);
-}
-.doc-line .dot { color: var(--border-strong); }
-.doc-line .chip { font-size: 11px; }
-
 /* Anything wrong with the document: stale, overdue, misnamed. A line
    with a coloured edge rather than a filled panel, because three filled
    panels above a document is the banner problem again. */
-.doc-flags { margin: 16px 0 0; display: grid; gap: 6px; }
+.doc-flags { margin: 0; display: grid; gap: 6px; padding: 0 var(--sheet-pad); }
 .doc-flag {
   margin: 0;
   padding: 2px 0 2px 12px;
@@ -2672,3 +2657,418 @@ button.quiet:hover { color: var(--bad); }
 }
 .check-row > span { display: grid; gap: 2px; min-width: 0; }
 .check-row .muted { font-size: 12.5px; }
+
+/* --- the document screen, redrawn ------------------------------------------
+ *
+ * Glyn, 02/12/2026, with a reference design beside it: "I really like
+ * this design ... Love the icon for pre-requistites and how it
+ * displays. Purpose should be a small bubble like that. the icons etc.
+ * I love everything about that. Small metda data like total time, if
+ * it is how to etc at top."
+ *
+ * The reference is drawn in Microsoft blue. Everything here is the
+ * same shape in Lindentech green, which is the only colour this file
+ * knows: the banner is the brand green mixed down towards the ink
+ * until small white text on it is readable, rather than a second dark
+ * colour invented for the occasion. */
+
+:root {
+  /* Dark in both themes on purpose, like the logo tile above, and so
+     not redefined under the dark palette: the banner is a dark green
+     object, not a surface that follows the page. */
+  --hero-from: color-mix(in srgb, var(--brand-dark) 52%, var(--on-brand));
+  --hero-to: color-mix(in srgb, var(--brand-dark) 15%, var(--on-brand));
+  --hero-ink: #f4f8ee;
+  --hero-ink-soft: #c6d9b0;
+}
+
+/* Reading: the writing and a rail. Writing: a palette down the left as
+   well, which is the half of the reference that is an editor. */
+.doc-page.is-writing {
+  grid-template-columns: 228px minmax(0, 1fr) 296px;
+  gap: 22px;
+}
+
+@media (max-width: 1320px) {
+  /* Not enough room for three columns, so the palette lies down across
+     the top rather than disappearing. A tool you cannot reach is worse
+     than a tool in the wrong place. */
+  .doc-page.is-writing { grid-template-columns: minmax(0, 1fr) 296px; }
+  .doc-page.is-writing .doc-palette {
+    grid-column: 1 / -1;
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .doc-palette .palette-detail { display: none; }
+  .doc-palette h3, .doc-palette .doc-palette-why { width: 100%; margin: 0 0 2px; }
+}
+
+@media (max-width: 1040px) {
+  .doc-page.is-writing { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Reading and writing, as two states of one screen rather than two
+   screens. No Save button: a section saves itself two seconds after
+   you stop typing, and a button claiming to do that would be a lie
+   with a border round it. */
+.doc-mode {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  padding: 2px;
+  margin-left: 4px;
+}
+.doc-crumb .doc-mode button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  color: var(--ink-faint);
+  background: none;
+}
+.doc-crumb .doc-mode button:hover { color: var(--ink); background: var(--surface-sunk); }
+.doc-crumb .doc-mode button.is-on {
+  background: var(--brand-dark);
+  color: var(--on-brand);
+}
+.doc-crumb .doc-mode button.is-on:hover { background: var(--brand-dark); color: var(--on-brand); }
+
+/* The banner. */
+.doc-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 26px var(--sheet-pad) 24px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
+  color: var(--hero-ink);
+  box-shadow: var(--shadow);
+}
+.doc-hero-badge {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--hero-ink);
+}
+.doc-hero-body { flex: 1 1 auto; min-width: 0; }
+.doc-hero .doc-name-read {
+  margin: 0 0 10px;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: var(--hero-ink);
+}
+.doc-hero textarea.doc-name {
+  color: var(--hero-ink);
+  margin-bottom: 10px;
+}
+.doc-hero textarea.doc-name:hover { border-color: rgba(255, 255, 255, 0.3); }
+.doc-hero textarea.doc-name:focus {
+  border-color: var(--brand);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+/* What kind of thing this is, how long it takes, when it was last
+   touched, and whether anybody has said it is still right. */
+.doc-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12.5px;
+  color: var(--hero-ink-soft);
+}
+.doc-meta-bit { display: inline-flex; align-items: center; gap: 6px; }
+/* Absent is not empty. A fact nobody has supplied says so, in the same
+   row as the facts that are there, rather than leaving a gap that
+   reads as "no time needed". */
+.doc-meta-bit.is-absent { font-style: italic; opacity: 0.75; }
+.doc-meta-bit.is-status { color: var(--hero-ink); font-weight: 600; }
+
+.doc-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--hero-ink);
+}
+.doc-verdict.is-current { background: var(--brand); color: var(--on-brand); }
+.doc-verdict.is-rewrite,
+.doc-verdict.is-never { background: rgba(255, 255, 255, 0.2); color: var(--hero-ink); }
+
+/* Purpose, as a bubble under the banner rather than a field in a
+   form. */
+.doc-purpose {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px 20px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--surface));
+  background: color-mix(in srgb, var(--brand) 13%, var(--surface));
+}
+.doc-purpose .purpose-icon { flex: none; width: 20px; height: 20px; color: var(--brand-text); margin-top: 1px; }
+.doc-purpose-body { flex: 1 1 auto; min-width: 0; }
+.doc-purpose-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brand-text);
+  margin-bottom: 2px;
+}
+.doc-purpose-body p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink); }
+.doc-purpose-body .unwritten { color: var(--ink-faint); font-style: italic; }
+.doc-purpose textarea.doc-lede { margin: 0 0 0 -6px; font-size: 15px; color: var(--ink); }
+
+/* Icons. One size, drawn in the colour of whatever they sit in. */
+.doc-icon { width: 18px; height: 18px; flex: none; }
+.doc-icon.sm { width: 14px; height: 14px; }
+.doc-icon.lg { width: 26px; height: 26px; }
+
+/* Before you start. */
+.doc-prereq-head { align-items: center; }
+.doc-prereq-icon { width: 20px; height: 20px; color: var(--brand-text); }
+.prereq-list li::before { content: none; }
+.prereq-mark {
+  width: 17px;
+  height: 17px;
+  color: var(--brand-text);
+}
+
+/* One section: an icon beside its heading, so the shape of the page is
+   readable before a word of it is. */
+.doc-block-icon { margin-top: 3px; color: var(--brand-text); }
+.doc-block-head { align-items: flex-start; }
+.doc-block .doc-block-title-read {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+/* Steps, as the numbered circles the reference draws rather than
+   numbers in the margin. */
+.doc-sheet .md ol.md-list {
+  list-style: none;
+  counter-reset: v4step;
+  padding-left: 0;
+  display: grid;
+  gap: 10px;
+}
+.doc-sheet .md ol.md-list li {
+  counter-increment: v4step;
+  position: relative;
+  padding-left: 42px;
+  margin: 0;
+  min-height: 28px;
+}
+.doc-sheet .md ol.md-list li::before {
+  content: counter(v4step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-dark);
+  color: var(--on-brand);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A note, and a note that bites. The icon is part of the callout
+   rather than a character typed into it, so it cannot be deleted by
+   accident and it is the same icon everywhere. */
+.md .md-quote {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border-left: 3px solid var(--brand);
+  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  border-radius: 0 10px 10px 0;
+  padding: 12px 16px;
+  margin: 0 0 14px;
+  font-style: normal;
+  color: var(--ink);
+}
+.md .md-quote-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--brand-text); }
+.md .md-quote-text { flex: 1 1 auto; min-width: 0; line-height: 1.6; white-space: pre-wrap; }
+.md .md-quote.is-warn {
+  border-left-color: var(--warn);
+  background: var(--warn-bg);
+}
+.md .md-quote.is-warn .md-quote-icon { color: var(--warn); }
+
+/* A card that starts closed, for the long caveat that matters twice a
+   year and would otherwise be left out to keep the page readable. */
+.md .md-fold {
+  border: 1px solid var(--brand-line, var(--border));
+  border-radius: 10px;
+  margin: 0 0 14px;
+  background: var(--surface);
+}
+.md .md-fold > summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 10px 16px;
+  font-weight: 600;
+  color: var(--brand-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.md .md-fold > summary::-webkit-details-marker { display: none; }
+.md .md-fold > summary::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.md .md-fold[open] > summary::before { transform: rotate(45deg); }
+.md .md-fold > :not(summary) { margin-left: 16px; margin-right: 16px; }
+.md .md-fold > :last-child { margin-bottom: 14px; }
+
+/* Add content: the palette down the left while writing. */
+.doc-palette {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.doc-palette h3 {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+.doc-palette .doc-palette-why { margin: 0 0 8px; font-size: 12px; }
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+}
+.palette-item:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+.palette-item .doc-icon { color: var(--brand-text); }
+.palette-words { display: grid; min-width: 0; }
+.palette-name { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.palette-detail { font-size: 11.5px; color: var(--ink-faint); line-height: 1.3; }
+
+/* On this page. Derived from the sections, so it cannot disagree with
+   them: there is no second place where the shape is written down. */
+.doc-toc .toc-list { display: grid; gap: 1px; }
+.toc-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 8px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.toc-link:hover { background: var(--surface-sunk); color: var(--ink); }
+.toc-link .doc-icon { color: var(--brand-text); }
+
+/* Quick info, and what else this is about. */
+.doc-quick .facts { gap: 8px 14px; }
+.doc-tagrow { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+
+.doc-related { display: contents; }
+.doc-relcard h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.doc-relcard h3 .doc-icon { color: var(--brand-text); }
+.rel-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 0;
+  font-size: 12.5px;
+  border-top: 1px solid var(--border);
+}
+.rel-row:first-of-type { border-top: 0; }
+.rel-name { font-weight: 600; color: var(--ink); }
+.rel-row .quiet { opacity: 0; transition: opacity 120ms ease; }
+.rel-row:hover .quiet, .rel-row:focus-within .quiet { opacity: 1; }
+
+@media (max-width: 760px) {
+  .doc-hero { padding: 18px var(--sheet-pad) 18px; border-radius: 10px; gap: 12px; }
+  .doc-hero .doc-name-read, .doc-hero textarea.doc-name { font-size: 24px; }
+  .doc-hero-badge { width: 38px; height: 38px; }
+  .doc-purpose { border-radius: 10px; padding: 12px 16px; }
+}
+
+/* button.primary is width:100% for the one in a modal's action row.
+   In the crumb it is one of six, and a full width button forced its
+   own line and took the row to three. Found by looking at it. */
+.doc-crumb button.primary {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+.doc-crumb button.primary:hover {
+  background: var(--brand-text);
+  border-color: var(--brand-text);
+  color: var(--on-brand);
+}
+
+/* Lying down, the items have to stop being full width rows or the
+   "strip" is the same tall column with a different parent. Found by
+   measuring it at 1200px: the sheet started 584px down the page. */
+@media (max-width: 1320px) {
+  .doc-page.is-writing .palette-item { width: auto; }
+}

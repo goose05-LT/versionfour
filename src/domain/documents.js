@@ -213,7 +213,42 @@ export function normaliseBody(body) {
     sections.push({ key, title, text: cleanProse(section.text) });
   }
 
-  return { sections, prerequisites: normalisePrerequisites(raw.prerequisites) };
+  return {
+    sections,
+    prerequisites: normalisePrerequisites(raw.prerequisites),
+    minutes: normaliseMinutes(raw.minutes),
+  };
+}
+
+// Eight hours. Longer than that and it is a project, not a document.
+export const MAX_MINUTES = 480;
+
+// How long the job takes, in minutes, as somebody typed it.
+//
+// Not a read time and not derived from the word count. The "~ 5 min"
+// next to a how-to means how long the work takes, which no amount of
+// counting words can tell you. So it is typed or it is absent, and
+// absent is drawn as absent rather than guessed at.
+export function normaliseMinutes(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  const whole = Math.round(n);
+  if (whole < 1) return null;
+  return Math.min(whole, MAX_MINUTES);
+}
+
+// Said the way a person would say it, because "90 minutes" is a number
+// and "about an hour and a half" is an answer.
+export function minutesInWords(minutes) {
+  const n = normaliseMinutes(minutes);
+  if (n === null) return null;
+  if (n < 60) return `about ${n} min`;
+  const hours = Math.floor(n / 60);
+  const rest = n % 60;
+  if (!rest) return `about ${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  if (rest === 30) return `about ${hours}.5 hours`;
+  return `about ${hours}h ${rest}m`;
 }
 
 // What you need before you start. Glyn, 27/11/2026: "I think we need to
@@ -243,13 +278,14 @@ function normalisePrerequisites(given) {
 }
 
 export function bodyForStorage(body) {
-  const { sections, prerequisites } = normaliseBody(body);
+  const { sections, prerequisites, minutes } = normaliseBody(body);
   // Empty sections are kept. Somebody who adds a heading and comes back
   // tomorrow to fill it in has to find it still there, and an empty heading
   // on the screen is a visible question rather than a silent absence.
   return {
     sections: sections.map((s) => ({ key: s.key, title: s.title, text: s.text })),
     prerequisites: prerequisites.map((p) => ({ key: p.key, text: p.text })),
+    minutes,
   };
 }
 
@@ -260,7 +296,8 @@ export function addPrerequisite(body, text) {
     err.status = 400;
     throw err;
   }
-  const { sections, prerequisites } = normaliseBody(body);
+  const parts = normaliseBody(body);
+  const { prerequisites } = parts;
   if (prerequisites.length >= MAX_PREREQUISITES) {
     const err = new Error('that is as many prerequisites as one document can hold');
     err.status = 400;
@@ -272,17 +309,20 @@ export function addPrerequisite(body, text) {
     err.status = 409;
     throw err;
   }
-  return bodyForStorage({ sections, prerequisites: [...prerequisites, { key, text: clean }] });
+  return bodyForStorage({ ...parts, prerequisites: [...prerequisites, { key, text: clean }] });
 }
 
 export function removePrerequisite(body, key) {
-  const { sections, prerequisites } = normaliseBody(body);
-  if (!prerequisites.some((p) => p.key === key)) {
+  const parts = normaliseBody(body);
+  if (!parts.prerequisites.some((p) => p.key === key)) {
     const err = new Error('no such prerequisite');
     err.status = 404;
     throw err;
   }
-  return bodyForStorage({ sections, prerequisites: prerequisites.filter((p) => p.key !== key) });
+  return bodyForStorage({
+    ...parts,
+    prerequisites: parts.prerequisites.filter((p) => p.key !== key),
+  });
 }
 
 export function addSection(body, title) {
@@ -292,7 +332,8 @@ export function addSection(body, title) {
     err.status = 400;
     throw err;
   }
-  const { sections } = normaliseBody(body);
+  const parts = normaliseBody(body);
+  const { sections } = parts;
   if (sections.length >= MAX_SECTIONS) {
     const err = new Error('that is as many sections as one document can hold');
     err.status = 400;
@@ -304,34 +345,38 @@ export function addSection(body, title) {
     err.status = 409;
     throw err;
   }
-  return bodyForStorage({
-    sections: [...sections, { key, title: clean, text: null }],
-    prerequisites: normaliseBody(body).prerequisites,
-  });
+  return bodyForStorage({ ...parts, sections: [...sections, { key, title: clean, text: null }] });
 }
 
 export function removeSection(body, key) {
-  const { sections } = normaliseBody(body);
-  if (!sections.some((s) => s.key === key)) {
+  const parts = normaliseBody(body);
+  if (!parts.sections.some((s) => s.key === key)) {
     const err = new Error('no such section');
     err.status = 404;
     throw err;
   }
-  return bodyForStorage({
-    sections: sections.filter((s) => s.key !== key),
-    prerequisites: normaliseBody(body).prerequisites,
-  });
+  return bodyForStorage({ ...parts, sections: parts.sections.filter((s) => s.key !== key) });
+}
+
+// How long the job takes. Its own mutator rather than a field on the
+// document PATCH, so saving it goes through the same version check as
+// writing a section and cannot quietly replace a body somebody else is
+// halfway through editing.
+export function setMinutes(body, minutes) {
+  const parts = normaliseBody(body);
+  return bodyForStorage({ ...parts, minutes: normaliseMinutes(minutes) });
 }
 
 export function setSection(body, key, { title, text } = {}) {
-  const { sections, prerequisites } = normaliseBody(body);
+  const parts = normaliseBody(body);
+  const { sections } = parts;
   if (!sections.some((s) => s.key === key)) {
     const err = new Error('no such section');
     err.status = 404;
     throw err;
   }
   return bodyForStorage({
-    prerequisites,
+    ...parts,
     sections: sections.map((section) => (section.key === key
       ? {
         ...section,
@@ -648,6 +693,25 @@ export function changedFields(before, after) {
   }
   for (const [key, section] of wasByKey) {
     if (!nowByKey.has(key)) changes.push(`Removed ${section.title}`);
+  }
+
+  const wasNeeded = normaliseBody(before?.body).prerequisites;
+  const nowNeeded = normaliseBody(after?.body).prerequisites;
+  const neededKeys = new Set(wasNeeded.map((p) => p.key));
+  for (const item of nowNeeded) {
+    if (!neededKeys.has(item.key)) changes.push(`Needs ${item.text} first`);
+  }
+  const nowKeys = new Set(nowNeeded.map((p) => p.key));
+  for (const item of wasNeeded) {
+    if (!nowKeys.has(item.key)) changes.push(`No longer needs ${item.text} first`);
+  }
+
+  const wasMinutes = normaliseBody(before?.body).minutes;
+  const nowMinutes = normaliseBody(after?.body).minutes;
+  if (wasMinutes !== nowMinutes) {
+    changes.push(nowMinutes === null
+      ? 'How long it takes, taken off'
+      : `How long it takes, ${minutesInWords(nowMinutes)}`);
   }
 
   return changes;

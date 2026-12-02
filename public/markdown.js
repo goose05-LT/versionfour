@@ -31,7 +31,7 @@
 
 // --- blocks ------------------------------------------------------------------
 
-const HEADING = /^(#{1,3})\s+(.*)$/;
+const HEADING = /^(#{1,4})\s+(.*)$/;
 const BULLET = /^[-*]\s+(?!\[[ xX]\]\s)(.*)$/;
 const CHECK = /^[-*]\s+\[([ xX])\]\s+(.*)$/;
 const NUMBER = /^(\d+)[.)]\s+(.*)$/;
@@ -87,7 +87,16 @@ export function parseBlocks(text) {
         body.push(QUOTE.exec(lines[i])[1]);
         i += 1;
       }
-      blocks.push({ type: 'quote', text: body.join('\n').trim() });
+      const said = body.join('\n').trim();
+      // A quote that opens with ! is a warning rather than a note. One
+      // character, no new syntax family, and it is the difference
+      // between "by the way" and "this one bites".
+      const warn = said.startsWith('!');
+      blocks.push({
+        type: 'quote',
+        tone: warn ? 'warn' : 'note',
+        text: (warn ? said.slice(1) : said).trim(),
+      });
       continue;
     }
 
@@ -310,13 +319,50 @@ function inlineInto(node, text) {
 //        boxes somebody can find again
 //
 // So a document gets the lab's shape by being written normally.
+// Inline SVG, because the content security policy is script-src
+// 'self': an icon font from a CDN is not an option, and vendoring one
+// would mean a build step this project does not have.
+const CALLOUT_ICONS = {
+  note: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1',
+  warn: 'M10 2.8 2.2 16.4h15.6zM10 8v3.6M10 13.8v.1',
+};
+
+function calloutIcon(tone) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('class', 'md-quote-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', CALLOUT_ICONS[tone] ?? CALLOUT_ICONS.note);
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.5');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+  svg.append(path);
+  return svg;
+}
+
 export function renderMarkdown(text) {
   const frag = document.createDocumentFragment();
   // Where the next block goes: the document, or the open card.
   let target = frag;
 
   for (const block of parseBlocks(text)) {
-    if (block.type === 'heading' && block.level >= 3) {
+    // Four hashes: a card that starts closed. The long caveat that
+    // matters twice a year goes here, instead of being left out of the
+    // document because it made the page too long to read.
+    if (block.type === 'heading' && block.level >= 4) {
+      const fold = document.createElement('details');
+      fold.className = 'md-fold';
+      const summary = document.createElement('summary');
+      inlineInto(summary, block.text);
+      fold.append(summary);
+      frag.append(fold);
+      target = fold;
+      continue;
+    }
+    if (block.type === 'heading' && block.level === 3) {
       const card = document.createElement('div');
       card.className = 'md-card';
       const title = document.createElement('div');
@@ -373,8 +419,12 @@ export function renderMarkdown(text) {
       target.append(el);
     } else if (block.type === 'quote') {
       const el = document.createElement('blockquote');
-      el.className = 'md-quote';
-      inlineInto(el, block.text);
+      el.className = block.tone === 'warn' ? 'md-quote is-warn' : 'md-quote';
+      el.append(calloutIcon(block.tone === 'warn' ? 'warn' : 'note'));
+      const said = document.createElement('div');
+      said.className = 'md-quote-text';
+      inlineInto(said, block.text);
+      el.append(said);
       target.append(el);
     } else if (block.type === 'code') {
       const pre = document.createElement('pre');
@@ -439,7 +489,7 @@ export function applyMark(text, selectionStart, selectionEnd, mark) {
     const lineEnd = value.indexOf('\n', end) === -1 ? value.length : value.indexOf('\n', end);
     const chunk = value.slice(lineStart, lineEnd) || '';
     const marked = chunk.split('\n').map((line, n) => {
-      const body = line.replace(/^(#{1,3}\s+|[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+|>\s?)/, '');
+      const body = line.replace(/^(#{1,4}\s+|[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+|>\s?!?\s?)/, '');
       return typeof prefix === 'function' ? prefix(body, n) : prefix + body;
     }).join('\n');
     const next = value.slice(0, lineStart) + marked + value.slice(lineEnd);
@@ -456,6 +506,17 @@ export function applyMark(text, selectionStart, selectionEnd, mark) {
     case 'steps': return perLine((body, n) => `${n + 1}. ${body}`);
     case 'check': return perLine('- [ ] ');
     case 'quote': return perLine('> ');
+    case 'warn': return perLine('> !');
+    case 'card': return perLine('### ');
+    case 'fold': return perLine('#### ');
+    case 'rule': {
+      const rule = '\n---\n';
+      return {
+        text: value.slice(0, end) + rule + value.slice(end),
+        start: end + rule.length,
+        end: end + rule.length,
+      };
+    }
     case 'table': {
       const table = '\n| Thing | Value |\n| --- | --- |\n|  |  |\n';
       return {

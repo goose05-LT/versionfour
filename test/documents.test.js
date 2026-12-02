@@ -16,6 +16,9 @@ import {
   describeChange,
   fileByDomain,
   coverage,
+  normaliseMinutes,
+  minutesInWords,
+  setMinutes,
 } from '../src/domain/documents.js';
 
 const NOW = new Date('2026-11-22T10:00:00Z');
@@ -30,7 +33,7 @@ const RUNBOOK = {
 
 test('a body that is null, a string or an array still comes back as sections', () => {
   for (const rubbish of [null, undefined, 'hello', [1, 2], 42]) {
-    assert.deepEqual(normaliseBody(rubbish), { sections: [], prerequisites: [] });
+    assert.deepEqual(normaliseBody(rubbish), { sections: [], prerequisites: [], minutes: null });
   }
 });
 
@@ -480,4 +483,81 @@ test('a review of an older version is not a review of what is on screen', async 
   // Nothing to compare is not the same as "it has moved on".
   assert.equal(reviewIsStale(null, { version: 11 }), false);
   assert.equal(reviewIsStale({ documentVersion: null }, { version: 11 }), false);
+});
+
+// --- how long the job takes ---------------------------------------------------
+//
+// Typed, never counted. The reference design's "~ 5 min" on a how-to
+// means how long the work takes, and no amount of reading the words
+// can tell you that.
+
+test('how long it takes is a whole number of minutes or nothing at all', () => {
+  assert.equal(normaliseMinutes(null), null);
+  assert.equal(normaliseMinutes(''), null);
+  assert.equal(normaliseMinutes('nope'), null);
+  assert.equal(normaliseMinutes(0), null);
+  assert.equal(normaliseMinutes(-5), null);
+  assert.equal(normaliseMinutes('25'), 25);
+  assert.equal(normaliseMinutes(25.4), 25);
+  // Longer than a working day and it is a project, not a document.
+  assert.equal(normaliseMinutes(5000), 480);
+});
+
+test('how long it takes is said the way a person would say it', () => {
+  assert.equal(minutesInWords(null), null);
+  assert.equal(minutesInWords(5), 'about 5 min');
+  assert.equal(minutesInWords(59), 'about 59 min');
+  assert.equal(minutesInWords(60), 'about 1 hour');
+  assert.equal(minutesInWords(120), 'about 2 hours');
+  assert.equal(minutesInWords(90), 'about 1.5 hours');
+  assert.equal(minutesInWords(100), 'about 1h 40m');
+});
+
+test('writing a section does not throw away how long the job takes', () => {
+  // The mutators used to rebuild the body from two named parts, so
+  // anything else on it vanished on the next keystroke. Found by
+  // adding a third part.
+  let body = bodyForStorage({
+    sections: [{ key: 'steps', title: 'Steps', text: 'One.' }],
+    prerequisites: [{ key: 'xero', text: 'Xero access' }],
+    minutes: 45,
+  });
+  assert.equal(body.minutes, 45);
+
+  body = setSection(body, 'steps', { text: 'One. Two.' });
+  assert.equal(body.minutes, 45, 'editing a section kept it');
+
+  body = addSection(body, 'If it fails');
+  assert.equal(body.minutes, 45, 'adding a section kept it');
+  assert.equal(body.prerequisites.length, 1, 'adding a section kept the prerequisites');
+
+  body = addPrerequisite(body, 'A spare switch');
+  assert.equal(body.minutes, 45, 'adding a prerequisite kept it');
+  assert.equal(body.sections.length, 2, 'adding a prerequisite kept the sections');
+
+  body = removePrerequisite(body, body.prerequisites[0].key);
+  assert.equal(body.minutes, 45, 'removing a prerequisite kept it');
+
+  body = removeSection(body, 'if-it-fails');
+  assert.equal(body.minutes, 45, 'removing a section kept it');
+
+  body = setMinutes(body, null);
+  assert.equal(body.minutes, null, 'and it can be taken off deliberately');
+  assert.equal(body.sections.length, 1, 'without taking the sections with it');
+});
+
+test('the history says a prerequisite and a duration changed, not "no changes"', () => {
+  const before = { body: bodyForStorage({ sections: [], prerequisites: [], minutes: null }) };
+
+  const added = { body: addPrerequisite(before.body, 'Xero access') };
+  assert.deepEqual(changedFields(before, added), ['Needs Xero access first']);
+
+  const timed = { body: setMinutes(added.body, 90) };
+  assert.deepEqual(changedFields(added, timed), ['How long it takes, about 1.5 hours']);
+
+  const untimed = { body: setMinutes(timed.body, null) };
+  assert.deepEqual(changedFields(timed, untimed), ['How long it takes, taken off']);
+
+  const dropped = { body: removePrerequisite(untimed.body, untimed.body.prerequisites[0].key) };
+  assert.deepEqual(changedFields(untimed, dropped), ['No longer needs Xero access first']);
 });
