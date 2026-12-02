@@ -1699,17 +1699,6 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: var(--ink-faint);
 }
 
-/* The integration a group of imports belongs to. A heading rather than a
-   choice, because you do not open Halo, you open what it reads. */
-.nav-group {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  padding: 10px 10px 4px;
-}
-.nav-group:first-child { padding-top: 4px; }
-
 /* A group on the client rail, which is a heading you can also close.
    Two attempts at this. The first only changed the colour, and Glyn
    still could not see the sections in either theme, which is the clue:
@@ -1739,9 +1728,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-top: 10px;
   padding: 7px 9px;
   color: var(--ink);
-  /* Repeated because .client-nav button sets 14px and sits ahead of the
-     plain .nav-group rule on specificity. */
   font-size: 11px;
+  /* These two were inherited from a plain .nav-group rule written for
+     the Import rail, which stopped using it. The heading looked the
+     same either way, so nothing said the rule had become load bearing
+     for a screen it was never about. */
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   font-weight: 700;
   cursor: pointer;
   text-align: left;
@@ -1955,21 +1948,6 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    separate the blocks at a glance without drawing an approximation of
    somebody else's trademark, and a real logo file can replace it later
    without the layout moving. */
-
-.nav-category {
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  padding: 14px 10px 2px;
-  border-top: 1px solid var(--border);
-  margin-top: 8px;
-}
-.nav-category:first-child { border-top: none; margin-top: 0; padding-top: 4px; }
-
-/* The heading carries the mark and labels the block. It is not a
-   button: everything you can open is a child of it. */
-.nav-group { display: flex; align-items: center; gap: 8px; }
 
 .integ-mark {
   display: inline-grid;
@@ -2264,11 +2242,6 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
 .md code { font-family: var(--mono); font-size: 0.92em; }
 
 .md .md-table { width: 100%; margin: 0 0 12px; }
-.md .md-table th {
-  text-align: left;
-  background: var(--surface-sunk);
-  border-bottom: 1px solid var(--border-strong);
-}
 .md .md-table th, .md .md-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
 
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
@@ -2747,6 +2720,7 @@ button.quiet:hover { color: var(--bad); }
    pale #F8FAFC head instead; that is a document-screen decision, not a
    token one, so it waits for that phase. */
 .md .md-table th {
+  text-align: left;
   background: var(--accent-strong);
   color: var(--on-accent);
   font-size: 12px;
