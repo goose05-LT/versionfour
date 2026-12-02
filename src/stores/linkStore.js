@@ -88,7 +88,36 @@ export async function countsForType(tenantId, subjectType) {
   return new Map(rows.map((row) => [String(row.subject_id), row.n]));
 }
 
+// What a link is allowed to point at, and the table each one lives in.
+// The reads are scoped to the tenant; so is the write, and this is the
+// write half. A uuid in a request body is whatever the sender typed,
+// and the foreign key only asks whether the row exists somewhere, not
+// whether it is ours.
+const TARGETS = [
+  ['processTemplateId', 'process_templates', 'that process'],
+  ['standardId', 'standards', 'that standard'],
+  ['documentId', 'documents', 'that document'],
+  ['systemId', 'systems', 'that system'],
+];
+
+// Reads the same as a target that is not there at all, on purpose. A
+// link to another tenant's document must not be distinguishable from a
+// link to nothing: one of them tells the sender that a uuid they
+// guessed is real.
+async function ours(tenantId, link) {
+  for (const [field, table, name] of TARGETS) {
+    const id = link[field];
+    if (!id) continue;
+    const { rows } = await query(
+      `SELECT 1 FROM ${table} WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+      [tenantId, id],
+    );
+    if (!rows[0]) throw new NotFoundError(`${name} was not found`);
+  }
+}
+
 export async function add(tenantId, link, { createdBy = null } = {}) {
+  await ours(tenantId, link);
   try {
     const { rows } = await query(
       `INSERT INTO subject_links
