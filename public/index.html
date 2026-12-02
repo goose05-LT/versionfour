@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>VersionFour</title>
+  <!-- The two subsets an ordinary screen actually uses, asked for at the
+       same time as the stylesheet rather than after the browser has
+       parsed it and found the @font-face. The latin-ext pair is not
+       preloaded: it is only fetched when a name with an unusual letter
+       turns up, which is rare, and preloading a file nobody needs is
+       the same mistake in the other direction. -->
+  <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/styles.css">
   <!-- Synchronous and before the body, so the page never paints in one
        theme and then corrects itself. -->
