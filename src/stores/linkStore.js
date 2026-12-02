@@ -10,28 +10,48 @@ import { query, camelKeys, NotFoundError, ConflictError } from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, subject_type, subject_id, kind, label, url,
-  process_template_id, standard_id, document_id, position,
+  process_template_id, standard_id, document_id, system_id, position,
   created_by, created_at, updated_at, deleted_at
 `;
 
 // The target's own name comes back with every read, so a screen never has
 // to go and fetch three lists to draw one line.
+//
+// Every join is scoped to the link's own tenant as well as its id. A
+// uuid from somewhere else would otherwise resolve to a name, and a
+// title is the one thing a link is allowed to say about a thing the
+// reader may not be entitled to see. Single tenant today; the whole
+// point of putting tenant_id in from the first migration is not having
+// to remember this on the afternoon that stops being true.
+//
+// The system's address comes back as well as its name, so a link can
+// offer the system's current address rather than a copy taken on the
+// day somebody wrote the link.
 const RESOLVED = `
   SELECT l.id, l.subject_type, l.subject_id, l.kind, l.label, l.url,
-         l.process_template_id, l.standard_id, l.document_id, l.position,
-         l.created_at, l.deleted_at,
+         l.process_template_id, l.standard_id, l.document_id, l.system_id,
+         l.position, l.created_at, l.deleted_at,
          p.name AS process_name,
          s.title AS standard_title,
          d.title AS document_title,
-         dom.name AS standard_domain
+         dom.name AS standard_domain,
+         sys.name AS system_name,
+         sys.url AS system_url,
+         sys.retired_at AS system_retired_at
     FROM subject_links l
     LEFT JOIN process_templates p
-      ON p.id = l.process_template_id AND p.deleted_at IS NULL
+      ON p.id = l.process_template_id AND p.tenant_id = l.tenant_id
+     AND p.deleted_at IS NULL
     LEFT JOIN standards s
-      ON s.id = l.standard_id AND s.deleted_at IS NULL
+      ON s.id = l.standard_id AND s.tenant_id = l.tenant_id
+     AND s.deleted_at IS NULL
     LEFT JOIN technology_domains dom ON dom.id = s.domain_id
     LEFT JOIN documents d
-      ON d.id = l.document_id AND d.deleted_at IS NULL
+      ON d.id = l.document_id AND d.tenant_id = l.tenant_id
+     AND d.deleted_at IS NULL
+    LEFT JOIN systems sys
+      ON sys.id = l.system_id AND sys.tenant_id = l.tenant_id
+     AND sys.deleted_at IS NULL
 `;
 
 export async function listFor(tenantId, subjectType, subjectId) {
@@ -73,13 +93,14 @@ export async function add(tenantId, link, { createdBy = null } = {}) {
     const { rows } = await query(
       `INSERT INTO subject_links
          (tenant_id, subject_type, subject_id, kind, label, url,
-          process_template_id, standard_id, document_id, position, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+          process_template_id, standard_id, document_id, system_id,
+          position, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING ${COLUMNS}`,
       [
         tenantId, link.subjectType, link.subjectId, link.kind, link.label,
         link.url ?? null, link.processTemplateId ?? null, link.standardId ?? null,
-        link.documentId ?? null, link.position ?? 0, createdBy,
+        link.documentId ?? null, link.systemId ?? null, link.position ?? 0, createdBy,
       ],
     );
     return camelKeys(rows[0]);

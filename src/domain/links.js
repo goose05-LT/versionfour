@@ -29,7 +29,10 @@ export const KINDS = [
   { key: 'standard', label: 'A standard here', needs: 'standardId' },
   { key: 'document', label: 'A document here', needs: 'documentId', orUrl: true },
   { key: 'kb', label: 'A Halo KB article', needs: 'url' },
-  { key: 'system', label: 'A system, by address', needs: 'url' },
+  // Like a document: a system in here, or an address for one that is
+  // not in the list. It was address only until 02/12/2026, because
+  // subject_links had no system_id to point with.
+  { key: 'system', label: 'A system here', needs: 'systemId', orUrl: true },
   { key: 'url', label: 'Somewhere else', needs: 'url' },
 ];
 
@@ -93,6 +96,7 @@ export function validateLink(subjectType, data = {}) {
     processTemplateId: spec.key === 'process' ? (data.processTemplateId ?? null) : null,
     standardId: spec.key === 'standard' ? (data.standardId ?? null) : null,
     documentId: spec.key === 'document' ? (data.documentId ?? null) : null,
+    systemId: spec.key === 'system' ? (data.systemId ?? null) : null,
     position: Number.isFinite(Number(data.position)) ? Number(data.position) : 0,
   };
 
@@ -108,6 +112,9 @@ export function validateLink(subjectType, data = {}) {
   if (spec.needs === 'documentId' && !link.documentId && !link.url) {
     return { ok: false, error: 'choose the document it points at, or give an address' };
   }
+  if (spec.needs === 'systemId' && !link.systemId && !link.url) {
+    return { ok: false, error: 'choose the system it points at, or give an address' };
+  }
 
   return { ok: true, link };
 }
@@ -116,7 +123,8 @@ export function validateLink(subjectType, data = {}) {
 // bare url: a list of six identical addresses answers nothing.
 export function describeLink(link) {
   if (!link) return '';
-  const where = link.processName ?? link.standardTitle ?? link.documentTitle;
+  const where = link.processName ?? link.standardTitle ?? link.documentTitle
+    ?? link.systemName;
   if (where) return `${link.label} (${where})`;
   if (link.url) return `${link.label} (${link.url.replace(/^https?:\/\//, '').split('/')[0]})`;
   return link.label;
@@ -139,6 +147,7 @@ export function describeCoverage(links = []) {
   const live = groupLinks(links);
   if (!live.length) return 'Nothing says how, or where it is written down';
   const kinds = new Set(live.map((l) => l.kind));
-  const inside = live.filter((l) => l.kind === 'process' || l.kind === 'standard' || l.documentId).length;
+  const inside = live.filter((l) => l.kind === 'process' || l.kind === 'standard'
+    || l.documentId || l.systemId).length;
   return `${live.length} link${live.length === 1 ? '' : 's'}, ${inside} of them to something in here, across ${kinds.size} kind${kinds.size === 1 ? '' : 's'}`;
 }

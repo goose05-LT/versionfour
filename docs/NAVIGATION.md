@@ -511,7 +511,7 @@ Six kinds, in the order the picker offers them:
 | A standard here | points at a `standards` row |
 | A document here | a document, or an address |
 | A Halo KB article | an address |
-| A system, by address | an address |
+| A system here | a `systems` row, or an address |
 | Somewhere else | an address |
 
 **The two that stay inside VersionFour come first**, because a link that
@@ -519,7 +519,34 @@ cannot rot beats one that can.
 
 **A label in our words, not the target's.** "How we onboard a Ninja agent"
 beats the title of whatever article it points at today, and the title is
-the thing that changes.
+the thing that changes. The picker never fills the label in from the
+target, for the same reason.
+
+### The pickers
+
+Added 02/12/2026. Four of the six kinds point at a row in here, and until
+this date only two of them could be chosen: a document and a system both
+fell through to a bare address field, so "Related documents" on a
+document could hold anything except a document.
+
+- **A system was "by address"** because `subject_links` had no
+  `system_id` to point with. It has one now, alongside the three that
+  were already there. Glyn chose the record over a copy of the address:
+  the link shows the system's address as the record holds it now, it
+  follows when that changes, and a system with no address at all can
+  still be linked, which eleven of Lindentech's twelve are.
+- **A retired system is not offered** for a new link. The links already
+  on it keep working and say `retired`, because a link to a system we
+  have stopped using is a different fact from a link to one we are in
+  every day.
+- **Documents are offered by scope.** From a client's document: that
+  client's own documentation and the universal guides, in two groups
+  that are never run together. From a standard, a system or a process,
+  which belong to nobody in particular: the universal ones only. Never
+  another client's, in either direction.
+- **The lists are read when the kind is chosen**, not when the form
+  opens. Reading a client's documents is an audited event, and opening
+  this form to paste a Halo article should not write one.
 
 **Only http and https.** `javascript:` in a link label is the oldest trick
 there is, and this one is clicked by a technician who assumes the

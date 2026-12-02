@@ -9375,21 +9375,29 @@ async function drawLinks(holder, subjectType, subjectId, {
 
     // A link into VersionFour opens the thing. A link out is an anchor, so
     // the address is visible before it is clicked.
-    const target = link.processName ?? link.standardTitle ?? link.documentTitle;
-    if (link.url && !target) {
-      const a = document.createElement('a');
-      a.href = link.url;
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      a.textContent = link.label;
-      row.append(a);
-      row.append(text('span', link.url.replace(/^https?:\/\//, ''), 'muted mono'));
+    //
+    // A system is both. It names the system, and it carries that
+    // system's address as the record holds it now rather than a copy
+    // taken on the day somebody wrote the link.
+    const target = link.processName ?? link.standardTitle ?? link.documentTitle
+      ?? link.systemName;
+    const href = link.url ?? link.systemUrl ?? null;
+    if (href && !target) {
+      row.append(outLink(href, link.label));
+      row.append(text('span', href.replace(/^https?:\/\//, ''), 'muted mono'));
     } else {
       row.append(text('span', link.label));
       // Named rather than left as an id, and said plainly when the thing it
       // pointed at has since gone.
-      row.append(text('span', target ?? 'points at something that no longer exists',
-        target ? 'muted' : 'unwritten'));
+      if (target && href) row.append(outLink(href, target, 'muted'));
+      else {
+        row.append(text('span', target ?? 'points at something that no longer exists',
+          target ? 'muted' : 'unwritten'));
+      }
+      // A system Lindentech has stopped using still says so, because a
+      // link to a retired system is a different fact from a link to one
+      // we are still in every day.
+      if (link.systemRetiredAt) row.append(text('span', 'retired', 'chip'));
     }
 
     if (admin) {
@@ -9419,12 +9427,84 @@ async function drawLinks(holder, subjectType, subjectId, {
   }
 }
 
-async function addLinkForm(holder, subjectType, subjectId, done) {
-  const [kinds, processes, standards] = await Promise.all([
-    api('/api/links/kinds').then((r) => r.kinds).catch(() => []),
-    api('/api/processes/templates').then((r) => r.templates ?? []).catch(() => []),
-    api('/api/standards').then((r) => r.standards ?? []).catch(() => []),
-  ]);
+// What a picker can offer, for each kind that points at something in
+// here. Fetched when the kind is chosen rather than all of them when
+// the form opens: reading a client's documents is an audited event, and
+// opening this form to paste a Halo article should not write one.
+//
+// Groups, not one flat list, because the document list is two facts that
+// must not be run together: what somebody wrote about this client, and
+// how we do a thing everywhere.
+async function linkTargets(kind, clientId) {
+  if (kind === 'process') {
+    const rows = (await api('/api/processes/templates')).templates ?? [];
+    return [{ label: null, rows: rows.map((r) => ({ id: r.id, name: r.name })) }];
+  }
+
+  if (kind === 'standard') {
+    const rows = (await api('/api/standards')).standards ?? [];
+    return [{ label: null, rows: rows.map((r) => ({ id: r.id, name: r.title })) }];
+  }
+
+  if (kind === 'system') {
+    const rows = (await api('/api/accountability/systems')).systems ?? [];
+    // A retired system keeps its record and the links already on it, and
+    // is not offered for a new one. That is what retiring is for.
+    return [{
+      label: null,
+      rows: rows.filter((r) => !r.retiredAt).map((r) => ({
+        id: r.id, name: r.vendor ? `${r.name} (${r.vendor})` : r.name,
+      })),
+    }];
+  }
+
+  if (kind === 'document') {
+    // Glyn, 02/12/2026: this client's documents plus the universal ones,
+    // and never another client's. A standard or a system belongs to
+    // nobody in particular, so from there it is the universal ones only.
+    if (!clientId) {
+      const rows = (await api('/api/documents/universal')).documents ?? [];
+      return [{ label: null, rows: rows.map((r) => ({ id: r.id, name: r.title })) }];
+    }
+    const got = await api(`/api/documents/clients/${clientId}`);
+    return [
+      {
+        label: got.client?.name ?? 'This client',
+        rows: (got.documents ?? []).map((r) => ({ id: r.id, name: r.title })),
+      },
+      {
+        label: 'How we do it everywhere',
+        rows: (got.universal ?? []).map((r) => ({ id: r.id, name: r.title })),
+      },
+    ].filter((group) => group.rows.length);
+  }
+
+  return [];
+}
+
+// What the label is asking for, which is not the same question for a
+// process as for a system. Never filled in from the target's own title:
+// the title is the thing that changes, and a link called "Ninja agent
+// deployment v4 (final)" is a link nobody edits when that page is
+// renamed.
+const LINK_PLACEHOLDER = {
+  process: 'How we onboard a Ninja agent',
+  standard: 'The standard this has to meet',
+  document: 'What this one is to us',
+  kb: 'The article people actually use',
+  system: 'What we use it for',
+  url: 'What is at the other end',
+};
+
+// The last option on a picker that will also take an address. A sentinel
+// rather than an empty string, because an empty string is also what an
+// empty picker holds, and the two mean opposite things.
+const SOMEWHERE_ELSE = 'somewhere-else';
+
+async function addLinkForm(holder, subjectType, subjectId, done, { clientId = null } = {}) {
+  const kinds = await api('/api/links/kinds').then((r) => r.kinds).catch(() => []);
+  const specFor = () => kinds.find((k) => k.key === kind.value)
+    ?? { key: kind.value, needs: 'url' };
 
   const form = document.createElement('div');
   form.className = 'form';
@@ -9443,7 +9523,6 @@ async function addLinkForm(holder, subjectType, subjectId, done) {
   const labelWrap = document.createElement('label');
   labelWrap.append(text('span', 'Call it what it is, in our words'));
   const label = document.createElement('input');
-  label.placeholder = 'How we onboard a Ninja agent';
   labelWrap.append(label);
 
   const urlWrap = document.createElement('label');
@@ -9457,29 +9536,72 @@ async function addLinkForm(holder, subjectType, subjectId, done) {
   const pick = document.createElement('select');
   pickWrap.append(pick);
 
-  const fillPick = () => {
-    pick.replaceChildren();
-    const rows = kind.value === 'process' ? processes : standards;
-    for (const row of rows) {
-      const option = document.createElement('option');
-      option.value = row.id;
-      option.textContent = row.name ?? row.title;
-      pick.append(option);
-    }
-    if (!rows.length) {
-      const none = text('option', kind.value === 'process' ? 'No processes written yet' : 'No standards yet');
-      none.value = '';
-      pick.append(none);
-    }
+  // The address field appears only when there is no record to point at,
+  // so the two are never offered as though either would do.
+  const syncUrl = () => {
+    const spec = specFor();
+    urlWrap.hidden = spec.needs !== 'url' && !(spec.orUrl && pick.value === SOMEWHERE_ELSE);
   };
 
-  const sync = () => {
-    const inside = kind.value === 'process' || kind.value === 'standard';
-    pickWrap.hidden = !inside;
-    urlWrap.hidden = inside;
-    if (inside) fillPick();
+  // A list arriving after the person has moved on would overwrite the one
+  // they are looking at, so each fill carries a number and a late one
+  // throws its own answer away.
+  const cache = new Map();
+  let fill = 0;
+  const fillPick = async (spec) => {
+    const mine = ++fill;
+    const waiting = text('option', 'Reading...');
+    waiting.value = '';
+    pick.replaceChildren(waiting);
+    pick.disabled = true;
+
+    let groups = cache.get(spec.key);
+    if (groups === undefined) {
+      groups = await linkTargets(spec.key, clientId).catch(() => null);
+      cache.set(spec.key, groups);
+    }
+    if (mine !== fill) return;
+
+    pick.replaceChildren();
+    pick.disabled = false;
+
+    const option = (value, said) => {
+      const node = text('option', said);
+      node.value = value;
+      return node;
+    };
+
+    if (groups === null) {
+      // Could not read it. Said, rather than drawn as an empty list:
+      // "there are none" and "we could not ask" are different facts and
+      // only one of them is about the data.
+      pick.append(option('', 'Could not read the list'));
+    } else if (!groups.length) {
+      pick.append(option('', 'Nothing to point at yet'));
+    } else {
+      for (const group of groups) {
+        const into = group.label && groups.length > 1
+          ? Object.assign(document.createElement('optgroup'), { label: group.label })
+          : pick;
+        for (const row of group.rows) into.append(option(row.id, row.name));
+        if (into !== pick) pick.append(into);
+      }
+    }
+
+    if (spec.orUrl) pick.append(option(SOMEWHERE_ELSE, 'Not in here, give an address'));
+    syncUrl();
+  };
+
+  const sync = async () => {
+    const spec = specFor();
+    label.placeholder = LINK_PLACEHOLDER[spec.key] ?? '';
+    const points = spec.needs !== 'url';
+    pickWrap.hidden = !points;
+    if (points) await fillPick(spec);
+    else syncUrl();
   };
   kind.addEventListener('change', sync);
+  pick.addEventListener('change', syncUrl);
   sync();
 
   form.append(kindWrap, labelWrap, pickWrap, urlWrap);
@@ -9489,9 +9611,13 @@ async function addLinkForm(holder, subjectType, subjectId, done) {
   const save = text('button', 'Add it', 'primary');
   save.type = 'button';
   save.addEventListener('click', async () => {
+    const spec = specFor();
+    const chosen = pick.value && pick.value !== SOMEWHERE_ELSE ? pick.value : null;
     const body = { kind: kind.value, label: label.value };
-    if (kind.value === 'process') body.processTemplateId = pick.value || null;
-    else if (kind.value === 'standard') body.standardId = pick.value || null;
+    if (spec.key === 'process') body.processTemplateId = chosen;
+    else if (spec.key === 'standard') body.standardId = chosen;
+    else if (spec.key === 'document' && chosen) body.documentId = chosen;
+    else if (spec.key === 'system' && chosen) body.systemId = chosen;
     else body.url = url.value;
     try {
       await api(`/api/links/${subjectType}/${subjectId}`, { method: 'POST', body });
@@ -9673,17 +9799,25 @@ function cpFacts(rows) {
 // top right, and one per joined system: today Halo, and whatever else
 // gets a client mapping later.
 function psaButton(url, label) {
-  const a = haloLink(url, label);
+  const a = outLink(url, label);
   a.className = 'psa-button';
   return a;
 }
 
-function haloLink(url, label) {
+// An address that leaves VersionFour. Always new tab, always noreferrer,
+// in one place, because getting that wrong on one of seven call sites is
+// the kind of thing nobody notices.
+//
+// It was haloLink. Halo is where most of them point, but nothing about
+// the function was: a system's address and a KB article are the same
+// six lines, and the third copy is where they start to differ.
+function outLink(url, label, className = null) {
   const a = document.createElement('a');
   a.href = url;
   a.target = '_blank';
   a.rel = 'noopener noreferrer';
   a.textContent = label;
+  if (className) a.className = className;
   return a;
 }
 
@@ -10122,7 +10256,7 @@ async function renderClientOverview(pane, data) {
 
   const from = cpCard('Where this client came from');
   from.append(cpFacts([
-    ['Halo', client.haloUrl ? haloLink(client.haloUrl, `Halo ${client.haloId}`) : (client.haloId ? String(client.haloId) : 'not linked'), client.haloId ? 'mono' : 'mono muted'],
+    ['Halo', client.haloUrl ? outLink(client.haloUrl, `Halo ${client.haloId}`) : (client.haloId ? String(client.haloId) : 'not linked'), client.haloId ? 'mono' : 'mono muted'],
     ['Top level', client.topLevelName ?? 'none recorded'],
     ['Customer type', client.customerTypeName ?? 'none recorded'],
     ['Accounts id', client.accountsId ?? 'none recorded', 'mono'],
@@ -11464,20 +11598,21 @@ async function documentRelated(rail, doc, editing) {
     for (const link of mine) {
       const row = document.createElement('div');
       row.className = 'rel-row';
-      const named = link.processName ?? link.standardTitle ?? link.documentTitle;
+      const named = link.processName ?? link.standardTitle ?? link.documentTitle
+        ?? link.systemName;
+      const href = link.url ?? link.systemUrl ?? null;
 
-      if (link.url && !named) {
-        const a = document.createElement('a');
-        a.href = link.url;
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        a.textContent = link.label;
-        row.append(a);
-        row.append(text('span', link.url.replace(/^https?:\/\//, ''), 'muted mono'));
+      if (href && !named) {
+        row.append(outLink(href, link.label));
+        row.append(text('span', href.replace(/^https?:\/\//, ''), 'muted mono'));
       } else {
         row.append(text('span', link.label, 'rel-name'));
-        row.append(text('span', named ?? 'points at something that no longer exists',
-          named ? 'muted' : 'unwritten'));
+        if (named && href) row.append(outLink(href, named, 'muted'));
+        else {
+          row.append(text('span', named ?? 'points at something that no longer exists',
+            named ? 'muted' : 'unwritten'));
+        }
+        if (link.systemRetiredAt) row.append(text('span', 'retired', 'chip'));
       }
 
       if (editing && state.user?.role === 'admin') {
@@ -11502,7 +11637,8 @@ async function documentRelated(rail, doc, editing) {
       const into = document.createElement('div');
       // The form lives in a modal here, so finishing has to close it as
       // well as redraw the rail behind it.
-      addLinkForm(into, 'document', doc.id, () => { closeModal(); redraw(); });
+      addLinkForm(into, 'document', doc.id, () => { closeModal(); redraw(); },
+        { clientId: doc.clientId ?? null });
       openModal('Link this document to something', into);
     }, 'small'));
     holder.append(bar);
@@ -13282,7 +13418,7 @@ async function renderTypedAssets(pane, data, section) {
       }
       tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
       const inHalo = document.createElement('td');
-      if (asset.haloUrl) inHalo.append(haloLink(asset.haloUrl, 'Open in Halo'));
+      if (asset.haloUrl) inHalo.append(outLink(asset.haloUrl, 'Open in Halo'));
       else inHalo.append(text('span', 'not from Halo', 'muted'));
       tr.append(inHalo);
       tbody.append(tr);
@@ -13901,7 +14037,7 @@ async function renderClientAssets(pane, data) {
     tr.append(status);
     tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
     const inHalo = document.createElement('td');
-    if (asset.haloUrl) inHalo.append(haloLink(asset.haloUrl, 'Open in Halo'));
+    if (asset.haloUrl) inHalo.append(outLink(asset.haloUrl, 'Open in Halo'));
     else inHalo.append(text('span', 'not from Halo', 'muted'));
     tr.append(inHalo);
     tbody.append(tr);
@@ -14262,7 +14398,7 @@ async function renderSite(pane, siteId) {
     ['Timezone', site.timezone ?? 'none recorded', site.timezone ? '' : 'none'],
     ['Last synced', when(site.lastSyncedAt) ?? 'never synced', site.lastSyncedAt ? '' : 'none'],
   ];
-  if (site.haloUrl) facts.push(['In Halo', haloLink(site.haloUrl, `Halo ${site.haloId}`)]);
+  if (site.haloUrl) facts.push(['In Halo', outLink(site.haloUrl, `Halo ${site.haloId}`)]);
   head.append(cpFacts(facts));
 
   if (site.addressState !== 'recorded') {
@@ -14641,7 +14777,7 @@ function renderClientSites(pane, data) {
     tr.append(status);
     const fromCell = document.createElement('td');
     fromCell.className = 'mono muted';
-    if (site.haloUrl) fromCell.append(haloLink(site.haloUrl, `Halo ${site.haloId}`));
+    if (site.haloUrl) fromCell.append(outLink(site.haloUrl, `Halo ${site.haloId}`));
     else fromCell.append(text('span', site.haloId ? `Halo ${site.haloId}` : 'hand entered'));
     tr.append(fromCell);
     tbody.append(tr);
