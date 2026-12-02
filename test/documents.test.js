@@ -380,3 +380,104 @@ test('a review done today is due again a whole number of months later', async ()
   // A period nobody set still produces a date rather than nothing.
   assert.equal(reviewDueFrom('2026-11-27', null), '2027-11-27');
 });
+
+// --- reviewing, as an act rather than a date ----------------------------------
+
+test('a review that says it is still current starts the clock again', async () => {
+  const { planReview } = await import('../src/domain/documents.js');
+
+  const plan = planReview(
+    { outcome: 'current', note: null },
+    { months: 12, now: new Date('2026-12-02T00:00:00Z') },
+  );
+  assert.equal(plan.review.outcome, 'current');
+  assert.equal(plan.review.note, null, 'a note is optional when nothing is wrong');
+  assert.equal(plan.document.reviewDue, '2027-12-02');
+  assert.equal(plan.document.status, undefined, 'saying it is fine changes nothing else');
+
+  // The period is the document's, not a constant.
+  const six = planReview({ outcome: 'current' }, { months: 6, now: new Date('2026-12-02T00:00:00Z') });
+  assert.equal(six.document.reviewDue, '2027-06-02');
+});
+
+test('a review that says it needs a rewrite does NOT move the date', async () => {
+  const { planReview } = await import('../src/domain/documents.js');
+
+  const plan = planReview(
+    { outcome: 'rewrite', note: 'Step 4 names a console we retired.' },
+    { months: 12, now: new Date('2026-12-02T00:00:00Z') },
+  );
+  // This is the rule the whole thing hangs on. Saying a document is
+  // wrong must not be the act that makes it look attended to.
+  assert.deepEqual(plan.document, {});
+  assert.equal(plan.review.note, 'Step 4 names a console we retired.');
+
+  // And it cannot be done silently: "this is wrong" with no reason is a
+  // job nobody can pick up.
+  assert.throws(() => planReview({ outcome: 'rewrite' }), /say what is wrong/);
+  assert.throws(() => planReview({ outcome: 'rewrite', note: '   ' }), /say what is wrong/);
+});
+
+test('retiring a document needs a reason and clears the review date', async () => {
+  const { planReview } = await import('../src/domain/documents.js');
+
+  const plan = planReview({ outcome: 'retire', reason: 'not-our-way' }, { months: 12 });
+  assert.equal(plan.document.status, 'superseded');
+  // No next review. A retired document in somebody's overdue list is a
+  // job nobody should do.
+  assert.equal(plan.document.reviewDue, null);
+  assert.equal(plan.review.reason, 'not-our-way');
+
+  assert.throws(() => planReview({ outcome: 'retire' }), /why it is being retired/);
+  assert.throws(
+    () => planReview({ outcome: 'retire', reason: 'because-i-say-so' }),
+    /why it is being retired/,
+  );
+});
+
+test('an outcome that is not one of the three is refused', async () => {
+  const { planReview, REVIEW_OUTCOME_KEYS } = await import('../src/domain/documents.js');
+  assert.deepEqual([...REVIEW_OUTCOME_KEYS], ['current', 'rewrite', 'retire']);
+  assert.throws(() => planReview({}), /still current/);
+  assert.throws(() => planReview({ outcome: 'approved' }), /still current/);
+});
+
+test('never reviewed and reviewed clean do not read the same', async () => {
+  const { reviewVerdict } = await import('../src/domain/documents.js');
+
+  const never = reviewVerdict(null);
+  assert.equal(never.state, 'never');
+  // Absent is not empty, and it is not a failure either.
+  assert.match(never.detail, /Nobody has said/);
+  assert.equal(never.tone, 'quiet');
+
+  const clean = reviewVerdict({
+    outcome: 'current', reviewedByName: 'Glyn Wilks', reviewedAt: '2026-12-02T01:00:00Z',
+  });
+  assert.equal(clean.state, 'current');
+  assert.match(clean.detail, /Glyn Wilks/);
+  assert.match(clean.detail, /2026-12-02/);
+
+  const bad = reviewVerdict({
+    outcome: 'rewrite', reviewedByName: 'Glyn Wilks', reviewedAt: '2026-12-02T01:00:00Z',
+  });
+  assert.equal(bad.state, 'rewrite');
+  assert.equal(bad.tone, 'warn');
+
+  const gone = reviewVerdict({
+    outcome: 'retire', reason: 'obsolete', reviewedByName: 'Glyn Wilks',
+    reviewedAt: '2026-12-02T01:00:00Z',
+  });
+  assert.equal(gone.state, 'retired');
+  assert.match(gone.detail, /the thing it describes is gone/);
+});
+
+test('a review of an older version is not a review of what is on screen', async () => {
+  const { reviewIsStale } = await import('../src/domain/documents.js');
+
+  assert.equal(reviewIsStale({ documentVersion: 8 }, { version: 8 }), false);
+  assert.equal(reviewIsStale({ documentVersion: 8 }, { version: 11 }), true);
+  // Nothing to compare is not the same as "it has moved on".
+  assert.equal(reviewIsStale(null, { version: 11 }), false);
+  assert.equal(reviewIsStale({ documentVersion: null }, { version: 11 }), false);
+});

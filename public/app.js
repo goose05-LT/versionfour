@@ -8623,7 +8623,10 @@ async function renderDocumentSettings() {
   const card = cpCard('How often documentation is read again');
   holder.append(card);
   card.append(text('p',
-    'Every document gets a review date this far ahead when it is created, and this is the period the "read it just now" button on a document uses. One document can be set to its own period, and that one is left alone.',
+    'Every document gets a review date this far ahead when it is created, '
+    + 'and a review that says a document is still current pushes the next '
+    + 'one this far out again. One document can be set to its own period, '
+    + 'and that one is left alone.',
     'muted'));
 
   let current;
@@ -8661,8 +8664,76 @@ async function renderDocumentSettings() {
   }));
 
   card.append(text('p',
-    `Documents already carrying a review date keep it. This changes what a new document is given and what "read it just now" works out, not dates somebody is already working to.`,
+    'Documents already carrying a review date keep it. This changes what a '
+    + 'new document is given and what the next review is worked out from, '
+    + 'not dates somebody is already working to.',
     'muted'));
+
+  // --- who may say a document is still right ---------------------------
+  //
+  // Glyn, 02/12/2026: "should only be able to be reviewed by people with
+  // the role of reviewers etc."
+  //
+  // Picked from the tenant's own roles rather than a role key written
+  // into the code, because which jobs exist at Lindentech is Lindentech's
+  // to type. An administrator always may, so that the morning the only
+  // reviewer leaves is not the morning nothing can be approved.
+  const who = cpCard('Who may review a document');
+  holder.append(who);
+
+  if (!current.roles?.length) {
+    who.append(text('p',
+      'No roles have been typed in yet, so only administrators can review a '
+      + 'document. Add the jobs people hold under Admin, Roles, then come '
+      + 'back and tick the ones that review documentation.',
+      'muted'));
+    return;
+  }
+
+  who.append(text('p',
+    'Anybody holding one of these roles can review a document. '
+    + 'Administrators always can, ticked or not.',
+    'muted'));
+
+  const list = document.createElement('div');
+  list.className = 'check-list';
+  const chosen = new Set(current.roleIds ?? []);
+  for (const role of current.roles) {
+    const row = document.createElement('label');
+    row.className = 'check-row';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = chosen.has(role.id);
+    box.addEventListener('change', () => {
+      if (box.checked) chosen.add(role.id); else chosen.delete(role.id);
+    });
+    row.append(box);
+    const words = document.createElement('span');
+    words.append(text('strong', role.name));
+    if (role.description) words.append(text('span', role.description, 'muted'));
+    row.append(words);
+    list.append(row);
+  }
+  who.append(list);
+
+  who.append(cpButton('Save who may review', async () => {
+    try {
+      await api('/api/documents/settings/review', {
+        method: 'PUT', body: { roleIds: [...chosen] },
+      });
+      toast('Saved', 'ok');
+      renderDocumentSettings();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }));
+
+  if (!chosen.size) {
+    who.append(text('p',
+      'Nothing ticked, so only administrators can review a document. That '
+      + 'is a real setting, not an unfinished one.',
+      'muted'));
+  }
 }
 
 // --- roles --------------------------------------------------------------------
@@ -10621,11 +10692,12 @@ async function documentAside(doc, result, reopen, live) {
   // last review. Now, we should be able to set that in the backend or
   // override at document level."
   //
-  // Three controls, because there are three different decisions: the
-  // date this one is due, how often this one comes round, and "I have
-  // just read it". The third is the one people will actually press,
-  // and it works out its own date on the server from the period, so a
-  // browser with the wrong clock cannot push a review out a year.
+  // Two fields here, not three. "I have just read it" used to be a
+  // button in this rail, and it was wrong: it recorded that somebody
+  // pressed a button, not that anybody read anything. Reviewing is an
+  // act with a verdict and a name on it now, and it lives on the
+  // Review document button above. What is left here is the standard it
+  // is held to: when it is next due, and how often it comes round.
   const period = result?.review ?? { tenantMonths: 12, months: 12, overridden: false };
 
   const review = document.createElement('input');
@@ -10638,11 +10710,9 @@ async function documentAside(doc, result, reopen, live) {
     aside.append(text('p', 'Nobody has said when this should be read again.', 'muted'));
   }
 
-  // save() reopens the page itself, so nothing here does it twice.
-  const didRead = cpButton(`Read it just now, due again in ${period.months} months`,
-    () => save({ reviewedNow: true }), 'small');
-  didRead.className = 'small read-again';
-  aside.append(didRead);
+  if (period.verdict) {
+    aside.append(text('p', period.verdict.detail, `muted review-verdict ${period.verdict.tone}`));
+  }
 
   // How often, for this document. Null is "whatever Admin says", which
   // is a different fact from the same number chosen deliberately: move
@@ -10907,6 +10977,26 @@ async function openDocument(id, options = {}) {
   spacer.className = 'spacer';
   crumb.append(spacer);
   crumb.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
+
+  // Glyn, 02/12/2026: "The review should be a button called review
+  // document." It sits with the other things done to the document as a
+  // whole, not in the rail, because it is the act the document exists
+  // to be put through rather than a field about it.
+  //
+  // Drawn for everybody. Hiding is not access control, the server
+  // refuses either way, and a button that is simply missing teaches
+  // nobody that reviewing is a thing somebody has to do.
+  const reviewBtn = cpButton('Review document',
+    () => reviewDocument(doc, result, reopen, live), 'primary');
+  if (!result.review?.canReview) {
+    reviewBtn.title = 'Reviewing documents is for reviewers. An administrator sets who that is, under Admin, Documents.';
+  }
+  crumb.append(reviewBtn);
+
+  crumb.append(cpButton(
+    result.review?.count ? `Reviews (${result.review.count})` : 'Reviews',
+    () => openDocumentReviews(doc, reopen),
+  ));
   crumb.append(cpButton(
     result.versionCount ? `History (${result.versionCount})` : 'History',
     () => openDocumentHistory(doc, reopen),
@@ -10992,8 +11082,8 @@ async function openDocument(id, options = {}) {
   lede.rows = 1;
   lede.className = 'doc-lede';
   lede.value = doc.summary ?? '';
-  lede.placeholder = 'One line, for the list';
-  lede.setAttribute('aria-label', 'One line, for the list');
+  lede.placeholder = 'One line saying what this is for. It shows in the documents list.';
+  lede.setAttribute('aria-label', 'One line saying what this is for');
   const growLede = () => {
     lede.style.height = 'auto';
     lede.style.height = `${lede.scrollHeight}px`;
@@ -11037,6 +11127,9 @@ async function openDocument(id, options = {}) {
   const said = [];
   if (!result.state.origin.stale) said.push(result.state.origin.label);
   if (result.state.review.state === 'ok') said.push(result.state.review.label);
+  // Never reviewed and reviewed clean are opposite facts, so the line
+  // says which rather than staying quiet about both.
+  if (result.review?.verdict) said.push(result.review.verdict.detail);
   for (const bit of said) {
     line.append(text('span', '·', 'dot'));
     line.append(text('span', bit));
@@ -11059,6 +11152,21 @@ async function openDocument(id, options = {}) {
     flags.append(text('p',
       `${result.state.review.label}. ${result.state.review.detail ?? ''}`.trim(),
       result.state.review.state === 'overdue' ? 'doc-flag bad' : 'doc-flag warn'));
+  }
+
+  if (result.review?.verdict?.state === 'rewrite') {
+    flags.append(text('p',
+      `${result.review.verdict.label}. ${result.review.verdict.detail}` + (result.review.latest?.note ? ` They said: “${result.review.latest.note}”` : ''),
+      'doc-flag warn'));
+  }
+
+  // A review is of a version. Saying "reviewed" about a document that
+  // has been rewritten since is the kind of quiet lie this product is
+  // supposed to be the opposite of.
+  if (result.review?.stale) {
+    flags.append(text('p',
+      `Reviewed at v${result.review.latest.documentVersion}, and it is on v${doc.version} now. The review is about what it used to say.`,
+      'doc-flag'));
   }
 
   if (!inConventionHere(doc)) {
@@ -11284,12 +11392,15 @@ function prerequisiteCard(doc, result, reopen, live) {
   head.className = 'doc-prereq-head';
   head.append(text('h2', 'Before you start'));
   card.append(head);
+  card.append(text('p',
+    'What has to be in place before this job can be finished.',
+    'muted doc-prereq-why'));
 
   const items = Array.isArray(doc.body?.prerequisites) ? doc.body.prerequisites : [];
 
   if (!items.length) {
     card.append(text('p',
-      'Nothing listed. That is not the same as needing nothing: it means nobody has said.',
+      'Nothing listed yet. That is not the same as needing nothing: it means nobody has said what this one needs.',
       'muted doc-prereq-none'));
   }
 
@@ -11324,8 +11435,8 @@ function prerequisiteCard(doc, result, reopen, live) {
   add.className = 'prereq-add';
   const field = document.createElement('input');
   field.type = 'text';
-  field.placeholder = 'Something you need first, then Enter';
-  field.setAttribute('aria-label', 'Add something you need before you start');
+  field.placeholder = 'Something you need before you can finish this, then Enter';
+  field.setAttribute('aria-label', 'Add something needed before this job can be finished');
   add.append(field);
   add.append(cpButton('Add', null, 'small'));
   add.querySelector('button').type = 'submit';
@@ -11718,6 +11829,212 @@ async function deleteDocument(doc) {
   } catch (err) {
     toast(err.message, 'bad');
   }
+}
+
+// Reviewing a document.
+//
+// Glyn, 02/12/2026: "It should pop up with approved or something like is
+// this still current and their note and then save. That should show in
+// the review logs. If not current then it would put into a re-write. Or
+// maybe it needs to be archvied with reason like obsolete. No longer our
+// way etc."
+//
+// So three answers, because "not current" is two facts wearing one word.
+// A document that is wrong and still needed wants rewriting. One that
+// should not be here wants retiring, and why it went is worth keeping.
+function reviewDocument(doc, result, reopen, live) {
+  const review = result?.review ?? {};
+
+  const body = document.createElement('div');
+  body.className = 'form review-form';
+
+  body.append(text('p',
+    `Have a read of it, then say where it stands. Whatever you pick is kept with your name on it and shows in this document's review log.`,
+    'muted'));
+
+  if (!review.canReview) {
+    body.append(text('p',
+      'You are not a reviewer for documents, so this will be refused. An '
+      + 'administrator sets who may review, under Admin, Documents.',
+      'doc-flag warn'));
+  }
+
+  const outcomes = review.outcomes ?? [
+    { key: 'current', name: 'Still current', detail: 'Read it, and it is still right.' },
+    { key: 'rewrite', name: 'Needs a rewrite', detail: 'Read it, and it is wrong or out of date.' },
+    { key: 'retire', name: 'Retire it', detail: 'This should not be here any more.' },
+  ];
+
+  const pick = document.createElement('div');
+  pick.className = 'review-pick';
+  const chosen = { key: outcomes[0].key };
+
+  const retireWrap = document.createElement('label');
+  retireWrap.hidden = true;
+  retireWrap.append(text('span', 'Why it is going'));
+  const reason = document.createElement('select');
+  // A fallback, so an empty list can never be the reason somebody cannot
+  // retire a document. The server is the authority on what it accepts.
+  const reasons = review.retireReasons?.length
+    ? review.retireReasons
+    : Object.entries(RETIRE_REASON_LABELS).map(([key, name]) => ({ key, name }));
+  for (const r of reasons) {
+    const option = document.createElement('option');
+    option.value = r.key;
+    option.textContent = r.name;
+    reason.append(option);
+  }
+  retireWrap.append(reason);
+
+  const noteWrap = document.createElement('label');
+  const noteLabel = text('span', 'A note, if you have one');
+  noteWrap.append(noteLabel);
+  const note = document.createElement('textarea');
+  note.rows = 3;
+  noteWrap.append(note);
+
+  const describe = () => {
+    const spec = outcomes.find((o) => o.key === chosen.key) ?? outcomes[0];
+    retireWrap.hidden = chosen.key !== 'retire';
+    const required = chosen.key === 'rewrite';
+    noteLabel.textContent = required
+      ? 'What is wrong with it. Required, because \u201cthis is wrong\u201d with no reason is a job nobody can pick up'
+      : 'A note, if you have one';
+    note.placeholder = required
+      ? 'Which part, and what it should say'
+      : 'Leave it blank if there is nothing to add. Blank is a real answer.';
+    return spec;
+  };
+
+  for (const o of outcomes) {
+    const row = document.createElement('label');
+    row.className = 'review-option';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'review-outcome';
+    radio.value = o.key;
+    radio.checked = o.key === chosen.key;
+    radio.addEventListener('change', () => {
+      if (!radio.checked) return;
+      chosen.key = o.key;
+      describe();
+    });
+    row.append(radio);
+    const words = document.createElement('span');
+    words.append(text('strong', o.name));
+    if (o.detail) words.append(text('span', o.detail, 'muted'));
+    row.append(words);
+    pick.append(row);
+  }
+
+  body.append(pick, retireWrap, noteWrap);
+  describe();
+
+  if (review.months) {
+    body.append(text('p',
+      `Saying it is still current moves the next review to ${review.months} months from today. The other two do not: a document`
+      + ' nobody has fixed yet should not look attended to.',
+      'muted'));
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save the review');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    const words = note.value.trim();
+    if (chosen.key === 'rewrite' && !words) {
+      return toast('Say what is wrong with it', 'bad');
+    }
+    try {
+      const payload = await api(`/api/documents/${doc.id}/reviews`, {
+        method: 'POST',
+        body: {
+          outcome: chosen.key,
+          reason: chosen.key === 'retire' ? reason.value : null,
+          note: words || null,
+          version: live.version,
+        },
+      });
+      closeModal();
+      toast(payload.verdict?.label ?? 'Review saved', 'ok');
+      reopen();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+    return undefined;
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(`Review: ${doc.title}`, body);
+}
+
+// The log. Every review ever done on this document, newest first, and
+// never editable: a review log somebody can tidy up answers a different
+// question from the one it is asked.
+async function openDocumentReviews(doc, reopen) {
+  try {
+    const payload = await api(`/api/documents/${doc.id}/reviews`);
+    const body = document.createElement('div');
+
+    if (!payload.reviews.length) {
+      body.append(text('p',
+        'Nobody has reviewed this yet. That is not the same as it having '
+        + 'failed a review, and it is not the same as it being wrong. It '
+        + 'means nobody has said.',
+        'muted'));
+    }
+
+    for (const row of payload.reviews) {
+      const card = document.createElement('div');
+      card.className = 'review-row';
+
+      const head = document.createElement('div');
+      head.className = 'review-row-head';
+      const label = row.outcome === 'current' ? 'Still current'
+        : row.outcome === 'rewrite' ? 'Needs a rewrite' : 'Retired';
+      const tone = row.outcome === 'current' ? 'ok'
+        : row.outcome === 'rewrite' ? 'warn' : '';
+      head.append(text('span', label, `chip ${tone}`.trim()));
+      head.append(text('span', row.reviewedByName ?? 'somebody who no longer has an account'));
+      head.append(text('span', '\u00b7', 'dot'));
+      head.append(text('span', when(row.reviewedAt) ?? '', 'when'));
+      if (row.documentVersion !== null && row.documentVersion !== undefined) {
+        head.append(text('span', '\u00b7', 'dot'));
+        head.append(text('span', `v${row.documentVersion}`, 'mono'));
+      }
+      card.append(head);
+
+      if (row.reason) {
+        card.append(text('p', retireReasonLabel(row.reason), 'muted'));
+      }
+      if (row.note) {
+        card.append(text('p', row.note, 'review-note'));
+      }
+      body.append(card);
+    }
+
+    openModal(`Reviews: ${doc.title}`, body, { wide: true });
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+  return reopen;
+}
+
+// The four reasons live on the server. This is the fallback for a log
+// row whose reason the current list no longer holds, so an old review
+// still reads as something rather than as a slug.
+const RETIRE_REASON_LABELS = {
+  obsolete: 'Obsolete: the thing it describes is gone',
+  'not-our-way': 'We do not do it this way any more',
+  replaced: 'Another document covers it now',
+  'never-applied': 'It never applied here',
+};
+
+function retireReasonLabel(key) {
+  return RETIRE_REASON_LABELS[key] ?? key;
 }
 
 async function openDocumentHistory(doc, after) {

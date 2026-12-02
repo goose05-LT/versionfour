@@ -420,6 +420,149 @@ export function reviewDueFrom(from, months) {
   return out.toISOString().slice(0, 10);
 }
 
+// --- reviewing, as an act rather than a date --------------------------------
+//
+// Three outcomes, because "not current" is two facts wearing one word. A
+// document that is wrong and still needed wants rewriting; a document that
+// should not be here wants retiring, and the reason it goes is worth
+// keeping.
+
+export const REVIEW_OUTCOMES = Object.freeze([
+  {
+    key: 'current',
+    name: 'Still current',
+    detail: 'Read it, and it is still right. The clock starts again.',
+    noteRequired: false,
+  },
+  {
+    key: 'rewrite',
+    name: 'Needs a rewrite',
+    detail: 'Read it, and it is wrong or out of date. It stays due until somebody fixes it.',
+    noteRequired: true,
+  },
+  {
+    key: 'retire',
+    name: 'Retire it',
+    detail: 'This should not be here any more. It is kept, marked superseded.',
+    noteRequired: false,
+  },
+]);
+
+export const REVIEW_OUTCOME_KEYS = Object.freeze(REVIEW_OUTCOMES.map((o) => o.key));
+
+// Why a document is being retired. A short list we can count, with the note
+// for everything the list does not say. Glyn's words: "obsolete. No longer
+// our way etc."
+export const RETIRE_REASONS = Object.freeze([
+  { key: 'obsolete', name: 'Obsolete: the thing it describes is gone' },
+  { key: 'not-our-way', name: 'We do not do it this way any more' },
+  { key: 'replaced', name: 'Another document covers it now' },
+  { key: 'never-applied', name: 'It never applied here' },
+]);
+
+export const RETIRE_REASON_KEYS = Object.freeze(RETIRE_REASONS.map((r) => r.key));
+
+export function retireReasonName(key) {
+  return RETIRE_REASONS.find((r) => r.key === key)?.name ?? null;
+}
+
+// What a review is allowed to be, and what it does. Pure, so the rule that
+// a rewrite must not push the date out is testable without a database.
+export function planReview(
+  { outcome, reason = null, note = null } = {},
+  { months = DEFAULT_REVIEW_MONTHS, now = new Date() } = {},
+) {
+  if (!REVIEW_OUTCOME_KEYS.includes(outcome)) {
+    const err = new Error('say whether it is still current');
+    err.status = 400;
+    throw err;
+  }
+
+  const spec = REVIEW_OUTCOMES.find((o) => o.key === outcome);
+  const cleanNote = cleanProse(note, 2000);
+  if (spec.noteRequired && !cleanNote) {
+    const err = new Error('say what is wrong with it');
+    err.status = 400;
+    throw err;
+  }
+
+  if (outcome === 'retire') {
+    if (!RETIRE_REASON_KEYS.includes(reason)) {
+      const err = new Error('say why it is being retired');
+      err.status = 400;
+      throw err;
+    }
+    return {
+      review: { outcome, reason, note: cleanNote },
+      // A retired document has no next review. Leaving a date on it would
+      // put it back in somebody's overdue list for a job nobody should do.
+      document: { reviewDue: null, status: 'superseded' },
+    };
+  }
+
+  if (outcome === 'rewrite') {
+    return {
+      // The date deliberately does not move. Saying a document is wrong
+      // must not be the thing that makes it look attended to.
+      review: { outcome, reason: null, note: cleanNote },
+      document: {},
+    };
+  }
+
+  return {
+    review: { outcome, reason: null, note: cleanNote },
+    document: { reviewDue: reviewDueFrom(now, months) },
+  };
+}
+
+// What the newest review means on screen. A document with no review at all
+// is not a document that failed one, and the two must not read the same.
+export function reviewVerdict(latest) {
+  if (!latest) {
+    return {
+      state: 'never',
+      label: 'Never reviewed',
+      detail: 'Nobody has said whether this is still right.',
+      tone: 'quiet',
+    };
+  }
+  const who = latest.reviewedByName ?? 'somebody';
+  const when = typeof latest.reviewedAt === 'string'
+    ? latest.reviewedAt.slice(0, 10)
+    : toDate(latest.reviewedAt)?.toISOString().slice(0, 10) ?? null;
+  if (latest.outcome === 'rewrite') {
+    return {
+      state: 'rewrite',
+      label: 'Needs a rewrite',
+      detail: `${who} read it${when ? ` on ${when}` : ''} and said it is wrong or out of date.`,
+      tone: 'warn',
+    };
+  }
+  if (latest.outcome === 'retire') {
+    return {
+      state: 'retired',
+      label: 'Retired',
+      detail: `${who} retired it${when ? ` on ${when}` : ''}: ${retireReasonName(latest.reason) ?? 'no reason given'}.`,
+      tone: 'quiet',
+    };
+  }
+  return {
+    state: 'current',
+    label: 'Reviewed',
+    detail: `${who} read it${when ? ` on ${when}` : ''} and said it is still right.`,
+    tone: 'good',
+  };
+}
+
+// A review is of a version. The document can move on afterwards, and when
+// it has, the review is still true about what it read and no longer true
+// about what is on screen.
+export function reviewIsStale(latest, document) {
+  if (!latest || latest.documentVersion === null || latest.documentVersion === undefined) return false;
+  if (typeof document?.version !== 'number') return false;
+  return document.version > latest.documentVersion;
+}
+
 export function reviewState(document, now = new Date()) {
   const due = toDate(document?.reviewDue);
   if (!due) {

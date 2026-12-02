@@ -2089,6 +2089,19 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 }
 .doc-crumb button.danger:hover { color: var(--bad); }
 
+/* Reviewing is the act the document is put through, not another thing in
+ * the row, so it is the one button here drawn as a button. */
+.doc-crumb button.primary {
+  border-color: var(--brand-dark);
+  background: color-mix(in srgb, var(--brand) 16%, var(--surface));
+  color: var(--brand-text);
+}
+.doc-crumb button.primary:hover {
+  background: color-mix(in srgb, var(--brand) 28%, var(--surface));
+  border-color: var(--brand-dark);
+  color: var(--brand-text);
+}
+
 /* Glyn, 27/11/2026: "nah needs to be almost like pills per section if
    that makes sense."
  *
@@ -2567,3 +2580,95 @@ button.quiet:hover { color: var(--bad); }
 
 .doc-prereq-none { margin: 0; font-size: 13.5px; }
 .doc-prereq .doc-note { margin: 12px 0 0; font-size: 12.5px; }
+
+/* --- reviewing a document ---------------------------------------------------
+ *
+ * Glyn, 02/12/2026: "The review should be a button called review document...
+ * It should pop up with approved or something like is this still current and
+ * their note and then save."
+ *
+ * The dialog is three answers stacked as rows you can hit anywhere on, not a
+ * dropdown, because the three are not equivalent and the differences between
+ * them are the whole decision. Each carries the sentence that says what it
+ * does, so nobody has to guess what retiring means before pressing it. */
+
+.doc-prereq-why { margin: -4px 0 12px; font-size: 13px; }
+
+.review-pick { display: grid; gap: 8px; margin: 4px 0 6px; }
+
+.review-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+}
+.review-option:hover { border-color: var(--border-strong); }
+.review-option input {
+  width: auto;
+  margin: 2px 0 0;
+  flex: none;
+}
+.review-option > span { display: grid; gap: 2px; min-width: 0; }
+.review-option strong { font-size: 14.5px; }
+.review-option .muted { font-size: 12.5px; }
+.review-option:has(input:checked) {
+  border-color: var(--brand-dark);
+  background: color-mix(in srgb, var(--brand) 9%, var(--surface));
+}
+
+/* The log. Never editable, so it is laid out to be read rather than to be
+ * worked in: who, when, against which version, and what they said. */
+
+.review-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.review-row:first-child { border-top: 0; padding-top: 0; }
+.review-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+.review-note {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  font-size: 14.5px;
+  color: var(--ink);
+  padding-left: 12px;
+  border-left: 2px solid var(--border);
+}
+
+/* What the newest review said, in the rail. Never reviewed is a quiet grey
+ * sentence and not an alarm: it is an absence, and an absence that shouts
+ * reads as a failure. */
+.review-verdict { margin: 2px 0 0; font-size: 12.5px; }
+.review-verdict.good { color: var(--ok); }
+.review-verdict.warn { color: var(--warn); }
+
+/* --- a list of things to tick ----------------------------------------------- */
+
+.check-list { display: grid; gap: 6px; margin: 10px 0 12px; }
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.check-row:hover { border-color: var(--border-strong); }
+.check-row input {
+  width: auto;
+  margin: 2px 0 0;
+  flex: none;
+}
+.check-row > span { display: grid; gap: 2px; min-width: 0; }
+.check-row .muted { font-size: 12.5px; }

@@ -716,3 +716,78 @@ That only works if the href means something on a cold load, so
 `openDocument` writes its own route. Opening the admin section in a
 second tab while staying on a document is now the ordinary browser
 behaviour rather than something the application has to offer.
+
+## Reviewing, as an act rather than a date, 02/12/2026
+
+Glyn: "The review should be a button called review document which
+should only be able to be reviewed by people with the role of
+reviewers etc. It should pop up with approved or something like is
+this still current and their note and then save. That should show in
+the review logs. If not current then it would put into a re-write. Or
+maybe it needs to be archvied with reason like obsolete. No longer
+our way etc."
+
+### What was wrong with what was there
+
+A review date was a field, and a button in the rail said "read it
+just now" and pushed the date out. That records that somebody pressed
+a button. It does not record that anybody read anything, and it
+cannot answer the question an auditor asks, which is who said this
+was still right and when. The button is gone.
+
+### Three outcomes, because "not current" is two facts
+
+- **Still current.** The clock starts again from today.
+- **Needs a rewrite.** A note is required, and the date deliberately
+  does not move. Saying a document is wrong must not be the act that
+  makes it look attended to.
+- **Retire it.** A reason is required, from four we can count:
+  obsolete, no longer our way, another document covers it, it never
+  applied here. Status goes to superseded and the review date is
+  cleared, because a retired document in somebody's overdue list is a
+  job nobody should do.
+
+Glyn offered the last two as alternatives. They are not alternatives:
+a document that is wrong and still needed wants rewriting, one that
+should not be here wants retiring, and the difference is the whole
+decision. So the reviewer picks.
+
+### The log is the record, the date is derived from it
+
+`document_reviews` has no version column and no `deleted_at`, which
+is the only table here that does not. A review log somebody can edit
+answers a different question from the one it is asked. Correcting a
+review means reviewing again, and both rows stay.
+
+Each row records which version was read. A document reviewed at v8
+and edited to v11 since has been reviewed, but not this, and the
+screen says so rather than showing a tick over a page nobody has
+checked.
+
+The review row is written before the document is touched. If the
+follow-on edit fails, a review that happened is still recorded.
+
+### Who may review
+
+An administrator always may, so that the morning the only reviewer
+leaves is not the morning nothing can be approved. Beyond that it is
+whichever of the tenant's own roles Admin has ticked, under Admin,
+Documents. Not a role key written into the code: which jobs exist at
+Lindentech is Lindentech's to type, and migration 024 emptied that
+list on purpose.
+
+Nothing ticked means administrators only. That is a real setting and
+the screen says so, rather than leaving the card looking unfinished.
+
+The button is drawn for everybody, with a tooltip saying who may use
+it, and the server refuses either way. Hiding is not access control,
+and a button that is simply missing teaches nobody that reviewing is
+a thing somebody has to do. A refused attempt is audited.
+
+### Placeholders that said nothing
+
+Two bits of wording Glyn picked up in the same message. "Before you
+start" now says underneath what it is for: what has to be in place
+before this job can be finished. And the line under the title said
+"One line, for the list", which assumed you knew which list. It says
+what it is for and where it shows.

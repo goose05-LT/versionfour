@@ -8,6 +8,8 @@ import * as documentImageStore from '../stores/documentImageStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as standardStore from '../stores/standardStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
+import * as documentReviewStore from '../stores/documentReviewStore.js';
+import * as accountabilityStore from '../stores/accountabilityStore.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 import { ensureSelf } from '../provisioning/provisionService.js';
@@ -17,6 +19,8 @@ import {
   addPrerequisite, removePrerequisite,
   titleForKind, normaliseTags, startingBody, inConvention,
   reviewMonthsFor, reviewDueFrom, normaliseReviewMonths, DEFAULT_REVIEW_MONTHS,
+  planReview, reviewVerdict, reviewIsStale,
+  REVIEW_OUTCOMES, RETIRE_REASONS,
 } from '../domain/documents.js';
 
 const router = express.Router();
@@ -209,16 +213,50 @@ router.get('/clients/:clientId', async (req, res, next) => {
 // Anybody may read the period, because every document screen has to be
 // able to say what the standard is. Only an administrator may change it.
 
-async function tenantReviewMonths(tenantId) {
+async function reviewSettings(tenantId) {
   const saved = await settingsStore.value(tenantId, settingsStore.Keys.DOCUMENT_REVIEW, null);
-  return normaliseReviewMonths(saved?.months) ?? DEFAULT_REVIEW_MONTHS;
+  const roleIds = Array.isArray(saved?.roleIds)
+    ? saved.roleIds.filter((id) => typeof id === 'string')
+    : [];
+  return {
+    months: normaliseReviewMonths(saved?.months) ?? DEFAULT_REVIEW_MONTHS,
+    roleIds,
+  };
+}
+
+async function tenantReviewMonths(tenantId) {
+  return (await reviewSettings(tenantId)).months;
+}
+
+// Who may say a document is still right.
+//
+// An administrator always may, because somebody has to be able to on the
+// morning the reviewer leaves. Beyond that it is the roles Admin has
+// named, from the tenant's own list, rather than a role key hard coded
+// here: which jobs exist at Lindentech is Lindentech's to type.
+//
+// No roles named means administrators only. That is a real answer, not an
+// empty one, and the Admin screen says so rather than leaving it blank.
+async function mayReview(tenantId, user) {
+  if (!user) return false;
+  if (user.role === 'admin') return true;
+  const { roleIds } = await reviewSettings(tenantId);
+  if (!roleIds.length) return false;
+  const held = await accountabilityStore.listRoleHolders(tenantId, { userId: user.id });
+  return held.some((h) => roleIds.includes(h.roleId));
 }
 
 router.get('/settings/review', async (req, res, next) => {
   try {
+    const { months, roleIds } = await reviewSettings(req.user.tenantId);
     return res.json({
-      months: await tenantReviewMonths(req.user.tenantId),
+      months,
       fallback: DEFAULT_REVIEW_MONTHS,
+      roleIds,
+      roles: await accountabilityStore.listRoles(req.user.tenantId),
+      canReview: await mayReview(req.user.tenantId, req.user),
+      outcomes: REVIEW_OUTCOMES,
+      retireReasons: RETIRE_REASONS,
     });
   } catch (err) {
     return handle(err, res, next);
@@ -227,15 +265,53 @@ router.get('/settings/review', async (req, res, next) => {
 
 router.put('/settings/review', requireAdmin, async (req, res, next) => {
   try {
-    const months = normaliseReviewMonths(req.body?.months);
+    const current = await reviewSettings(req.user.tenantId);
+
+    const months = req.body?.months === undefined
+      ? current.months
+      : normaliseReviewMonths(req.body.months);
     if (!months) return bad(res, 'a review period is a whole number of months, 1 to 120');
-    await settingsStore.put(req.user.tenantId, settingsStore.Keys.DOCUMENT_REVIEW, { months });
-    await req.audit({
-      action: Actions.DOCUMENT_REVIEW_PERIOD_CHANGED, outcome: 'ok',
-      objectType: 'setting', objectId: settingsStore.Keys.DOCUMENT_REVIEW,
-      detail: { months },
+
+    let roleIds = current.roleIds;
+    if (req.body?.roleIds !== undefined) {
+      if (!Array.isArray(req.body.roleIds)) return bad(res, 'who may review is a list of roles');
+      // Checked against the tenant's own roles, so a role id from
+      // somewhere else cannot be written in and quietly grant nothing,
+      // or worse, something.
+      const known = new Set((await accountabilityStore.listRoles(req.user.tenantId)).map((r) => r.id));
+      roleIds = [...new Set(req.body.roleIds.filter((id) => known.has(id)))];
+    }
+
+    await settingsStore.put(
+      req.user.tenantId, settingsStore.Keys.DOCUMENT_REVIEW, { months, roleIds },
+    );
+    if (months !== current.months) {
+      await req.audit({
+        action: Actions.DOCUMENT_REVIEW_PERIOD_CHANGED, outcome: 'ok',
+        objectType: 'setting', objectId: settingsStore.Keys.DOCUMENT_REVIEW,
+        detail: { months, was: current.months },
+      });
+    }
+    // Who may approve documentation is a permission change, so it is its
+    // own line rather than a footnote on the period.
+    if (req.body?.roleIds !== undefined
+      && roleIds.join(',') !== current.roleIds.join(',')) {
+      await req.audit({
+        action: Actions.DOCUMENT_REVIEWERS_CHANGED, outcome: 'ok',
+        objectType: 'setting', objectId: settingsStore.Keys.DOCUMENT_REVIEW,
+        detail: { roleIds, was: current.roleIds },
+      });
+    }
+
+    return res.json({
+      months,
+      fallback: DEFAULT_REVIEW_MONTHS,
+      roleIds,
+      roles: await accountabilityStore.listRoles(req.user.tenantId),
+      canReview: await mayReview(req.user.tenantId, req.user),
+      outcomes: REVIEW_OUTCOMES,
+      retireReasons: RETIRE_REASONS,
     });
-    return res.json({ months, fallback: DEFAULT_REVIEW_MONTHS });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -391,7 +467,8 @@ router.get('/:id', async (req, res, next) => {
     // What the standard period is and what this document uses are two
     // different numbers, and the screen has to be able to say which it
     // is looking at, so both go out.
-    const tenantMonths = await tenantReviewMonths(req.user.tenantId);
+    const { months: tenantMonths } = await reviewSettings(req.user.tenantId);
+    const latest = await documentReviewStore.latestFor(req.user.tenantId, document.id);
     return res.json({
       document,
       state: summarise(document, { systemName: document.systemName }),
@@ -401,6 +478,19 @@ router.get('/:id', async (req, res, next) => {
         tenantMonths,
         months: reviewMonthsFor(document, tenantMonths),
         overridden: normaliseReviewMonths(document.reviewMonths) !== null,
+        // Who may press the button. The button is drawn either way and
+        // the server refuses either way: this only decides what the
+        // screen says about why.
+        canReview: await mayReview(req.user.tenantId, req.user),
+        latest,
+        verdict: reviewVerdict(latest),
+        stale: reviewIsStale(latest, document),
+        count: await documentReviewStore.countFor(req.user.tenantId, document.id),
+        // The three answers and the four reasons, so the dialog is built
+        // from what the server will actually accept rather than from a
+        // list the browser keeps its own copy of and lets drift.
+        outcomes: REVIEW_OUTCOMES,
+        retireReasons: RETIRE_REASONS,
       },
     });
   } catch (err) {
@@ -424,17 +514,10 @@ router.patch('/:id', async (req, res, next) => {
     if (data.reviewMonths !== undefined) {
       data.reviewMonths = normaliseReviewMonths(data.reviewMonths);
     }
-    // "I have just read this." The date it pushes out to is worked out
-    // here from the period, never sent by the browser, because a date
-    // the client computed is a date the client can get wrong.
-    if (req.body?.reviewedNow) {
-      const months = reviewMonthsFor(
-        { reviewMonths: data.reviewMonths ?? before.reviewMonths },
-        await tenantReviewMonths(req.user.tenantId),
-      );
-      data.reviewDue = reviewDueFrom(new Date(), months);
-      delete data.reviewedNow;
-    }
+    // There is no "mark it read" shortcut here any more. A review date
+    // moves because somebody reviewed the document, which is its own
+    // route and leaves a row saying who did it and what they said.
+    delete data.reviewedNow;
 
     // The convention holds on a rename and on a change of kind, which
     // is the moment a "How to" becomes a reference and keeps the wrong
@@ -562,6 +645,105 @@ router.delete('/:id/prerequisites/:key', async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => removePrerequisite(body, req.params.key));
     return document ? res.json({ document }) : undefined;
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- reviewing ----------------------------------------------------------------
+//
+// The log is readable by anybody who can read the document, because "when
+// was this last checked, and by whom" is part of knowing whether to trust
+// it at 2am. Writing one is the restricted act.
+
+router.get('/:id/reviews', async (req, res, next) => {
+  try {
+    const document = await loadDocument(req, res);
+    if (!document) return undefined;
+
+    const reviews = await documentReviewStore.listFor(req.user.tenantId, document.id);
+    await req.audit({
+      action: Actions.DOCUMENT_REVIEWS_READ, outcome: 'ok',
+      objectType: 'document', objectId: document.id, clientId: document.clientId,
+      detail: { reviews: reviews.length },
+    });
+    return res.json({
+      reviews,
+      current: document.version,
+      canReview: await mayReview(req.user.tenantId, req.user),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/:id/reviews', async (req, res, next) => {
+  try {
+    const document = await loadDocument(req, res);
+    if (!document) return undefined;
+
+    if (!(await mayReview(req.user.tenantId, req.user))) {
+      // Refused, and recorded as refused. Somebody trying to approve
+      // documentation they are not a reviewer for is worth a row.
+      await req.audit({
+        action: Actions.DOCUMENT_REVIEWED, outcome: 'denied',
+        objectType: 'document', objectId: document.id, clientId: document.clientId,
+        detail: { reason: 'not a reviewer' },
+      });
+      return res.status(403).json({ error: 'you are not a reviewer for documents' });
+    }
+
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return bad(res, 'version is required');
+    if (version !== document.version) {
+      return res.status(409).json({ error: 'that document changed since you opened it' });
+    }
+
+    const { months } = await reviewSettings(req.user.tenantId);
+    const plan = planReview(req.body ?? {}, {
+      months: reviewMonthsFor(document, months),
+      now: new Date(),
+    });
+
+    // The review row first. If the follow-on edit fails, a review that
+    // happened is still recorded, which is the right way round: the log
+    // is the record, and the document's date is derived from it.
+    const review = await documentReviewStore.record(req.user.tenantId, {
+      documentId: document.id,
+      outcome: plan.review.outcome,
+      reason: plan.review.reason,
+      note: plan.review.note,
+      documentVersion: document.version,
+      reviewedBy: req.user.id,
+    });
+
+    let after = document;
+    if (Object.keys(plan.document).length) {
+      after = await documentStore.update(
+        req.user.tenantId, document.id, plan.document, document.version, req.user.id,
+        `Reviewed: ${plan.review.outcome}`,
+      );
+    }
+
+    await req.audit({
+      action: Actions.DOCUMENT_REVIEWED, outcome: 'ok',
+      objectType: 'document', objectId: document.id, clientId: document.clientId,
+      // The note is somebody's words about a client's documentation and
+      // does not belong in the audit trail. That there is one does.
+      detail: {
+        outcome: plan.review.outcome,
+        reason: plan.review.reason,
+        noted: Boolean(plan.review.note),
+        reviewedVersion: document.version,
+      },
+    });
+
+    return res.status(201).json({
+      review,
+      document: after,
+      verdict: reviewVerdict(review),
+      count: await documentReviewStore.countFor(req.user.tenantId, document.id),
+    });
   } catch (err) {
     return handle(err, res, next);
   }

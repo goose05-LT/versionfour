@@ -153,6 +153,13 @@ export const Actions = {
   // moves the review date of every document that has not overridden
   // it, so it is worth a line of its own.
   DOCUMENT_REVIEW_PERIOD_CHANGED: 'document.review.period.changed',
+  // Who is allowed to say a document is still right. A permission change,
+  // so it is its own line rather than a footnote on the period.
+  DOCUMENT_REVIEWERS_CHANGED: 'document.reviewers.changed',
+  // The act itself. The review log is the record people read; this is the
+  // trail, and it records a refused attempt as well as a done one.
+  DOCUMENT_REVIEWED: 'document.reviewed',
+  DOCUMENT_REVIEWS_READ: 'document.reviews.read',
   NETWORKS_READ: 'network.list.read',
   NETWORK_CHANGED: 'network.changed',
   SEARCH_RUN: 'search.run',
