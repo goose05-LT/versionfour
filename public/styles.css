@@ -2441,7 +2441,26 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
    top of a card now rather than a rule across a page. */
 .doc-card {
   background: var(--surface);
-  border: 1px solid var(--border);
+  /* The strong border, not the soft one, and for the same reason the
+     client rail's group band uses it.
+   *
+   * Glyn, 02/12/2026, with a document open: "In my screen shot it all
+   * shows as one document not differnt pill sections right?" Right,
+   * and the cards were there all along. White on the page is 1.12:1,
+   * the soft border on the page is 1.10:1 and on the card 1.23:1. Three
+   * numbers within a whisker of each other, so the only visible edge a
+   * section had was the blue bar across its top, and a coloured rule
+   * with no container under it reads as a rule across one continuous
+   * document. Which is exactly what he was looking at.
+   *
+   * Dark mode was never the problem: the soft border is already 1.82:1
+   * against the page there. The strong one takes light mode to 1.32:1
+   * against the page and 1.48:1 against the card, and dark to 2.48:1.
+   *
+   * Only here. Elsewhere a card sits alone with its own kind of content
+   * in it; a document is four identical white panels stacked in a
+   * column, and that is the case where the edge has to do the work. */
+  border: 1px solid var(--border-strong);
   border-top: 3px solid var(--accent);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
