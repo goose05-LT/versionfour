@@ -109,12 +109,26 @@
      tile is not. */
   --logo-tile: #ffffff;
 
-  --radius: 10px;
-  --radius-sm: 6px;
+  /* Three radii and a pill. The supplied design system asks for 6 on a
+     control, 8 on a card and 12 on a modal, which is a smaller card and
+     a flatter modal than this file had. Everything that is one of those
+     three things now reads one of these.
+
+     Three shapes keep their own number and are meant to: the 8px
+     progress bar, and the two small checkboxes at 13px and 14px. A 6px
+     radius on a 13px square is not a rounded corner, it is a blob. */
+  --radius-sm: 6px;       /* an input, a button, a chip with square ends */
+  --radius: 8px;          /* a card, a panel, anything with content in it */
+  --radius-lg: 12px;      /* a modal, and the furniture on a document sheet */
+  --radius-pill: 999px;   /* a chip, a toggle, a count */
   --gap: 16px;
   /* Two stops rather than one. A single 1px shadow at 6% on a page that
      was almost the same colour as the card did nothing at all. */
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
+  /* For a surface that is genuinely above the page rather than on it,
+     which is a modal and nothing else. It was typed into the modal rule
+     in black, which is a colour this file does not otherwise use. */
+  --shadow-pop: 0 8px 28px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
 
   /* Inter first, then what was here before it. The fallbacks are not
      decoration: a font file that fails to arrive must not leave the page
@@ -168,6 +182,7 @@
   --d-warn-bg: #2C2109;
   --d-bad-bg: #331618;
   --d-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --d-shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
   --d-brand-ink: #9FCF67;
   /* The fill stays #2563EB in both themes, because white on it is
      5.3:1 either way and a button that changes colour with the theme
@@ -197,6 +212,7 @@
     --warn-bg: var(--d-warn-bg);
     --bad-bg: var(--d-bad-bg);
     --shadow: var(--d-shadow);
+    --shadow-pop: var(--d-shadow-pop);
     --brand-ink: var(--d-brand-ink);
     --accent-text: var(--d-accent-text);
     --accent-tint: var(--d-accent-tint);
@@ -221,6 +237,7 @@
   --warn-bg: var(--d-warn-bg);
   --bad-bg: var(--d-bad-bg);
   --shadow: var(--d-shadow);
+  --shadow-pop: var(--d-shadow-pop);
   --brand-ink: var(--d-brand-ink);
   --accent-text: var(--d-accent-text);
   --accent-tint: var(--d-accent-tint);
@@ -489,7 +506,10 @@ input[type="checkbox"] {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 18, 14, 0.55);
+  /* Slate, not the green tinted black this was. Nothing else in the
+     file carries a hue from the old palette and neither should the
+     thing that covers the whole screen. */
+  background: rgba(15, 23, 42, 0.55);
   display: grid;
   place-items: center;
   padding: 20px;
@@ -500,8 +520,8 @@ input[type="checkbox"] {
 .modal {
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-pop);
   width: min(520px, 100%);
   padding: 20px;
   max-height: calc(100dvh - 40px);
@@ -603,7 +623,7 @@ tr.is-retired td { opacity: 0.6; }
   height: 8px;
   background: var(--surface-sunk);
   border: 1px solid var(--border);
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   overflow: hidden;
   margin-bottom: 12px;
 }
@@ -635,7 +655,7 @@ tr.is-retired td { opacity: 0.6; }
 .chip {
   display: inline-block;
   padding: 1px 8px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--border-strong);
@@ -672,11 +692,15 @@ select {
   margin-bottom: 12px;
 }
 
+/* 2px at 2px offset, the same ring everywhere, in the one blue that
+   lightens for dark mode. --accent-strong would be #1D4ED8 on #0B1120,
+   which is a ring you have to go looking for. */
 input:focus-visible,
 select:focus-visible,
+textarea:focus-visible,
 button:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 
 button {
@@ -730,8 +754,8 @@ button.link[aria-current="true"],
 a.link[aria-current="true"] { color: var(--ink); background: var(--surface-sunk); }
 
 a.link:focus-visible {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 
 button.small { padding: 3px 9px; font-size: 13px; font-weight: 500; }
@@ -1658,7 +1682,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
      shade off the brand text in light mode, 4.26:1, and this is small
      bold text that means something. */
   background: var(--surface);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 1px 6px;
 }
 
@@ -1865,7 +1889,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   width: 100%;
 }
 .app-card.is-open:hover { border-color: var(--border-strong); background: var(--surface-sunk); }
-.app-card.is-open:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.app-card.is-open:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
 /* The mark sits beside the name on the card and in the page heading. */
 .app-head { display: flex; align-items: center; gap: 8px; }
@@ -1958,7 +1982,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   letter-spacing: 0.02em;
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--ink-faint);
   background: var(--surface-sunk);
 }
@@ -2239,14 +2263,14 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
   background: var(--surface);
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   padding: 22px var(--sheet-pad) 26px;
 }
 
 @media (max-width: 760px) {
   .doc-sheet { --sheet-pad: 18px; gap: 12px; }
-  .doc-card { border-radius: 10px; padding: 16px var(--sheet-pad) 20px; }
+  .doc-card { border-radius: var(--radius); padding: 16px var(--sheet-pad) 20px; }
 }
 
 /* The title, at the size a title is read at, typed where it is read.
@@ -2262,7 +2286,7 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
   color: var(--ink);
   background: none;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 3px 6px;
   margin: 0 0 10px -6px;
   resize: none;
@@ -2340,7 +2364,7 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
   margin: 0 0 14px;
   background: var(--surface-sunk);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 .doc-block.is-editing .doc-toolbar { display: flex; }
 
@@ -2835,7 +2859,7 @@ button.quiet:hover { color: var(--bad); }
 .doc-mode {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   padding: 2px;
   margin-left: 4px;
@@ -2845,7 +2869,7 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 4px 12px;
   font-size: 12.5px;
   color: var(--ink-faint);
@@ -2864,7 +2888,7 @@ button.quiet:hover { color: var(--bad); }
   align-items: flex-start;
   gap: 18px;
   padding: 26px var(--sheet-pad) 24px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
   color: var(--hero-ink);
   box-shadow: var(--shadow);
@@ -2875,7 +2899,7 @@ button.quiet:hover { color: var(--bad); }
   height: 46px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.14);
   color: var(--hero-ink);
 }
@@ -2920,7 +2944,7 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
   background: rgba(255, 255, 255, 0.16);
@@ -2937,7 +2961,7 @@ button.quiet:hover { color: var(--bad); }
   gap: 12px;
   align-items: flex-start;
   padding: 14px 20px 16px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--surface));
   background: color-mix(in srgb, var(--accent) 13%, var(--surface));
 }
@@ -3027,7 +3051,7 @@ button.quiet:hover { color: var(--bad); }
   align-items: flex-start;
   border-left: 3px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border-radius: 0 10px 10px 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
   padding: 12px 16px;
   margin: 0 0 14px;
   font-style: normal;
@@ -3045,7 +3069,7 @@ button.quiet:hover { color: var(--bad); }
    year and would otherwise be left out to keep the page readable. */
 .md .md-fold {
   border: 1px solid var(--accent-edge, var(--border));
-  border-radius: 10px;
+  border-radius: var(--radius);
   margin: 0 0 14px;
   background: var(--surface);
 }
@@ -3098,7 +3122,7 @@ button.quiet:hover { color: var(--bad); }
   text-align: left;
   padding: 7px 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: none;
   color: var(--ink);
   cursor: pointer;
@@ -3125,7 +3149,7 @@ button.quiet:hover { color: var(--bad); }
   padding: 5px 8px;
   margin-left: -8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: none;
   color: var(--ink-soft);
   font: inherit;
@@ -3161,10 +3185,10 @@ button.quiet:hover { color: var(--bad); }
 .rel-row:hover .quiet, .rel-row:focus-within .quiet { opacity: 1; }
 
 @media (max-width: 760px) {
-  .doc-hero { padding: 18px var(--sheet-pad) 18px; border-radius: 10px; gap: 12px; }
+  .doc-hero { padding: 18px var(--sheet-pad) 18px; border-radius: var(--radius); gap: 12px; }
   .doc-hero .doc-name-read, .doc-hero textarea.doc-name { font-size: 26px; }
   .doc-hero-badge { width: 38px; height: 38px; }
-  .doc-purpose { border-radius: 10px; padding: 12px 16px; }
+  .doc-purpose { border-radius: var(--radius); padding: 12px 16px; }
 }
 
 /* button.primary is width:100% for the one in a modal's action row.
