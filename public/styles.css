@@ -366,7 +366,11 @@ h2 { font-size: var(--t-subhead); margin: 0 0 8px; font-weight: 600; letter-spac
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  /* No shadow. The page is a deeper slate than the card on it and the
+     card has a border, so a shadow is a third way of saying the same
+     thing and it is the one that makes a screen of cards look soft.
+     --shadow stays for what genuinely floats: the sheet's furniture,
+     and --shadow-pop for the modal. */
   padding: 20px;
   margin-bottom: var(--gap);
 }
@@ -683,12 +687,23 @@ input[type="email"],
 input[type="password"],
 select {
   width: 100%;
-  padding: 8px 10px;
+  /* 36px, the same for both. An input and a select were 38.3 and 35.3,
+     so a filter bar never quite lined up. A min-height rather than
+     padding, because the two controls round their own line boxes
+     differently and no padding makes them agree. */
+  min-height: 36px;
+  padding: 6px 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--ink);
   font: inherit;
+  /* Still here, and it should not be. Spacing between fields belongs to
+     the thing stacking them, not to the control. Taking it off means
+     giving every form in app.js a field wrapper to carry the gap, which
+     is a markup change across a dozen screens and deserves its own
+     commit rather than riding along with a colour and a corner. Glyn,
+     02/12/2026: noted, not done. */
   margin-bottom: 12px;
 }
 
@@ -703,10 +718,27 @@ button:focus-visible {
   outline-offset: 2px;
 }
 
+/* Three heights and nothing in between: 36 is a button, 32 is a button
+   in a toolbar, 28 is a button pretending to be a link. The label is
+   13/500, which is the design system's control size and is smaller and
+   lighter than the 14/600 this was. A control's label is a name, not
+   prose, and it was competing with the text it sat beside.
+
+   The heights come out of padding rather than a min-height, on purpose.
+   A min-height on the bare button element reaches every icon button in
+   the document toolbar, every item in the add-content palette and every
+   link in the top nav, all of which set their own padding and are not
+   36px tall by design. Padding only reaches the buttons that have not
+   said otherwise, which is exactly the set this is about. */
 button {
-  font: inherit;
-  font-weight: 600;
-  padding: 8px 14px;
+  font-family: inherit;
+  font-size: var(--t-button);
+  font-weight: 500;
+  /* A round 20px rather than 1.5, so the three tiers land on 36, 32 and
+     28 exactly instead of near them. 1.5 of 13px is 19.5, which Inter
+     rounds to 18.8, which is how a 36px button turns out 34.8. */
+  line-height: 20px;
+  padding: 7px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--surface);
@@ -725,9 +757,17 @@ button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
+  /* 600 where everything else is 500. A label reversed out of a solid
+     colour loses weight against it, and 500 at 13px on #2563EB reads
+     thin. The exception is deliberate and it is the only one. */
   font-weight: 600;
-  width: 100%;
 }
+
+/* The one place a full width primary is right: a sign in card is a
+   single column with one thing to do at the bottom of it. This used to
+   live on button.primary itself, which made every other primary in the
+   product full width as a side effect. */
+.signin-wrap button.primary { width: 100%; }
 
 button.primary:hover:not(:disabled) {
   background: var(--accent-strong);
@@ -747,6 +787,9 @@ a.link {
   color: var(--ink-soft);
   text-decoration: none;
   cursor: pointer;
+  /* The 28 tier. line-height is set again after the font shorthand,
+     which resets it. */
+  line-height: 20px;
   padding: 4px 8px;
 }
 
@@ -758,7 +801,9 @@ a.link:focus-visible {
   outline-offset: 2px;
 }
 
-button.small { padding: 3px 9px; font-size: 13px; font-weight: 500; }
+/* The 32 tier. It used to say 13px and 500 as well, which the base says
+   now, so all that is left of "small" is that it is smaller. */
+button.small { padding: 5px 10px; }   /* 32 */
 button.danger { color: var(--bad); }
 
 .divider {
@@ -3191,11 +3236,9 @@ button.quiet:hover { color: var(--bad); }
   .doc-purpose { border-radius: var(--radius); padding: 12px 16px; }
 }
 
-/* button.primary is width:100% for the one in a modal's action row.
-   In the crumb it is one of six, and a full width button forced its
-   own line and took the row to three. Found by looking at it. */
+/* The crumb's own primary. The width:auto that used to be here is gone
+   with the width:100% it was undoing. */
 .doc-crumb button.primary {
-  width: auto;
   display: inline-flex;
   align-items: center;
   background: var(--accent-strong);
