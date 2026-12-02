@@ -357,6 +357,24 @@ place to put the screens.
 **Done when:** a client page shows real devices, and a stale page says it
 is stale rather than looking fresh.
 
+**Scoped 02/12/2026: see `docs/INTEGRATIONS_NEXT.md`.** Glyn handed over
+the Cyber-First Onboarding Playbook v2.0 and his wish list for this
+phase: documentation fields that fill themselves from the plan and the
+integrations behind it, plus Access4, Quotory and Otter. That document
+holds the seven states a derived field can be in, the four things it
+would break if built carelessly, a gap analysis of the playbook's
+nineteen-row stack against the six connectors in the catalogue, and the
+five questions still open. **Nothing starts until documentation is
+signed off.**
+
+Three findings worth carrying here. One connector, Microsoft Graph,
+answers seven of the playbook's rows and the whole MSP Core baseline,
+and its authentication decision is the same decision
+`docs/USERS_AND_TEAMS.md` is waiting on. Huntress, already built,
+answers five more. And the systems list, the connector catalogue and
+the playbook stack are three lists that already disagree, so
+`docs/SYSTEMS_AND_INTEGRATIONS.md` comes before any new connector.
+
 ---
 
 ## 9. MCP, reporting, and Claude in the platform
