@@ -3,7 +3,7 @@
 // Scoped by tenant and by client. Nothing is hard deleted. There is no
 // column here for a wifi key, and that is deliberate: see migration 022.
 
-import { query, camelKeys, ConflictError } from '../db.js';
+import { query, camelKeys, noRowError } from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, client_id, site_id, name, kind, vlan_id, cidr, gateway,
@@ -119,7 +119,11 @@ export async function update(tenantId, id, data, version, userId) {
       userId ?? null,
     ],
   );
-  if (!rows[0]) throw new ConflictError('that network changed since you opened it');
+  if (!rows[0]) {
+    throw await noRowError('networks', tenantId, id, {
+      thing: 'network', conflict: 'that network changed since you opened it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -130,6 +134,10 @@ export async function softDelete(tenantId, id, version) {
       RETURNING id`,
     [tenantId, id, version],
   );
-  if (!rows[0]) throw new ConflictError('that network changed since you opened it');
+  if (!rows[0]) {
+    throw await noRowError('networks', tenantId, id, {
+      thing: 'network', conflict: 'that network changed since you opened it',
+    });
+  }
   return true;
 }

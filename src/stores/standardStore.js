@@ -3,7 +3,9 @@
 //
 // Every query is scoped by tenant. Nothing is hard deleted.
 
-import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import {
+  query, tx, camelKeys, said, blankToNull, noRowError, NotFoundError,
+} from '../db.js';
 // Links live in one table for every subject now. These wrappers keep the
 // names the standards routes already use.
 import * as linkStore from './linkStore.js';
@@ -92,15 +94,22 @@ export async function updateDomain(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE technology_domains
         SET name = COALESCE($4, name),
-            description = COALESCE($5, description),
+            description = CASE WHEN $7::boolean THEN $5 ELSE description END,
             position = COALESCE($6, position),
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${DOMAIN_COLUMNS}`,
-    [tenantId, id, version, data.name ?? null, data.description ?? null, data.position ?? null],
+    [
+      tenantId, id, version, data.name ?? null, blankToNull(data.description ?? null),
+      data.position ?? null, said(data, 'description'),
+    ],
   );
-  if (!rows[0]) throw new ConflictError('domain changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('technology_domains', tenantId, id, {
+      thing: 'domain', conflict: 'domain changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -188,14 +197,17 @@ export async function updateStandard(tenantId, id, data, version) {
     `UPDATE standards
         SET domain_id = COALESCE($4, domain_id),
             title = COALESCE($5, title),
-            why = COALESCE($6, why),
-            how_to_assess = COALESCE($7, how_to_assess),
-            evidence_system = COALESCE($8, evidence_system),
+            why = CASE WHEN $16::boolean THEN $6 ELSE why END,
+            how_to_assess = CASE WHEN $17::boolean THEN $7 ELSE how_to_assess END,
+            evidence_system = CASE WHEN $18::boolean THEN $8 ELSE evidence_system END,
             weight = COALESCE($9, weight),
-            satisfactory_descriptor = COALESCE($10, satisfactory_descriptor),
-            needs_attention_descriptor = COALESCE($11, needs_attention_descriptor),
-            at_risk_descriptor = COALESCE($12, at_risk_descriptor),
-            auto_source = COALESCE($13, auto_source),
+            satisfactory_descriptor = CASE WHEN $19::boolean THEN $10
+                                           ELSE satisfactory_descriptor END,
+            needs_attention_descriptor = CASE WHEN $20::boolean THEN $11
+                                              ELSE needs_attention_descriptor END,
+            at_risk_descriptor = CASE WHEN $21::boolean THEN $12
+                                      ELSE at_risk_descriptor END,
+            auto_source = CASE WHEN $22::boolean THEN $13 ELSE auto_source END,
             position = COALESCE($14, position),
             published_at = CASE WHEN $15::boolean IS NULL THEN published_at
                                 WHEN $15::boolean THEN COALESCE(published_at, now())
@@ -206,14 +218,26 @@ export async function updateStandard(tenantId, id, data, version) {
       RETURNING ${STANDARD_COLUMNS}`,
     [
       tenantId, id, version, data.domainId ?? null, data.title ?? null,
-      data.why ?? null, data.howToAssess ?? null, data.evidenceSystem ?? null,
-      data.weight ?? null, data.satisfactoryDescriptor ?? null,
-      data.needsAttentionDescriptor ?? null, data.atRiskDescriptor ?? null,
-      data.autoSource ?? null, data.position ?? null,
+      blankToNull(data.why ?? null), blankToNull(data.howToAssess ?? null),
+      blankToNull(data.evidenceSystem ?? null),
+      data.weight ?? null, blankToNull(data.satisfactoryDescriptor ?? null),
+      blankToNull(data.needsAttentionDescriptor ?? null),
+      blankToNull(data.atRiskDescriptor ?? null),
+      blankToNull(data.autoSource ?? null), data.position ?? null,
       data.published === undefined ? null : Boolean(data.published),
+      // Everything on a standard that can be emptied. Why it is held and
+      // how to assess it are the two that matter: a standard whose "why"
+      // somebody deleted must not quietly keep the old reason.
+      said(data, 'why'), said(data, 'howToAssess'), said(data, 'evidenceSystem'),
+      said(data, 'satisfactoryDescriptor'), said(data, 'needsAttentionDescriptor'),
+      said(data, 'atRiskDescriptor'), said(data, 'autoSource'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('standard changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('standards', tenantId, id, {
+      thing: 'standard', conflict: 'standard changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -420,7 +444,7 @@ export async function rateItem(tenantId, itemId, data, version) {
   const { rows } = await query(
     `UPDATE assessment_items
         SET rating = $4,
-            comment = COALESCE($5, comment),
+            comment = CASE WHEN $8::boolean THEN $5 ELSE comment END,
             source = $6,
             rated_by = $7,
             rated_at = now(),
@@ -429,11 +453,19 @@ export async function rateItem(tenantId, itemId, data, version) {
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${ITEM_COLUMNS}`,
     [
-      tenantId, itemId, version, data.rating ?? null, data.comment ?? null,
+      tenantId, itemId, version, data.rating ?? null, blankToNull(data.comment ?? null),
       data.source ?? 'manual', data.ratedBy ?? null,
+      // Rating again with the note deleted means the note is gone. The
+      // prompt comes up with the old note in it, so clearing it is a
+      // thing somebody did on purpose.
+      said(data, 'comment'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('item changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('assessment_items', tenantId, itemId, {
+      thing: 'item', conflict: 'item changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -483,7 +515,11 @@ export async function publishAssessment(tenantId, id, scores, version) {
       RETURNING ${ASSESSMENT_COLUMNS}`,
     [tenantId, id, version, scores.score ?? null, scores.coverage ?? null],
   );
-  if (!rows[0]) throw new ConflictError('assessment changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('assessments', tenantId, id, {
+      thing: 'assessment', conflict: 'assessment changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -528,22 +564,28 @@ export async function updateInitiative(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE initiatives
         SET title = COALESCE($4, title),
-            summary = COALESCE($5, summary),
-            recommendation = COALESCE($6, recommendation),
+            summary = CASE WHEN $11::boolean THEN $5 ELSE summary END,
+            recommendation = CASE WHEN $12::boolean THEN $6 ELSE recommendation END,
             status = COALESCE($7, status),
             priority = COALESCE($8, priority),
-            estimated_hours = COALESCE($9, estimated_hours),
-            quote_ref = COALESCE($10, quote_ref),
+            estimated_hours = CASE WHEN $13::boolean THEN $9 ELSE estimated_hours END,
+            quote_ref = CASE WHEN $14::boolean THEN $10 ELSE quote_ref END,
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${INITIATIVE_COLUMNS}`,
     [
-      tenantId, id, version, data.title ?? null, data.summary ?? null,
-      data.recommendation ?? null, data.status ?? null, data.priority ?? null,
-      data.estimatedHours ?? null, data.quoteRef ?? null,
+      tenantId, id, version, data.title ?? null, blankToNull(data.summary ?? null),
+      blankToNull(data.recommendation ?? null), data.status ?? null, data.priority ?? null,
+      data.estimatedHours ?? null, blankToNull(data.quoteRef ?? null),
+      said(data, 'summary'), said(data, 'recommendation'),
+      said(data, 'estimatedHours'), said(data, 'quoteRef'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('initiative changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('initiatives', tenantId, id, {
+      thing: 'initiative', conflict: 'initiative changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }

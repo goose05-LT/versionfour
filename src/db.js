@@ -91,6 +91,70 @@ export function camelKeys(row) {
   return out;
 }
 
+// --- saying nothing, and saying nothing is there ----------------------------
+//
+// A PATCH carries the fields somebody changed. Two of those are easy to
+// confuse and must never be:
+//
+//   not in the payload  -> leave this column alone
+//   there, and empty    -> empty this column
+//
+// COALESCE($n, column) cannot tell them apart, because both arrive as
+// null. A store written with it silently ignores every instruction to
+// empty a field: the edit form sends `url: null` for a box somebody has
+// cleared, the old address comes back, and nothing on screen says no.
+// Found on systems on 02/12/2026 and then in nine more places.
+//
+// So each nullable column takes a flag beside it instead:
+//
+//   url = CASE WHEN $5::boolean THEN $6 ELSE url END
+//   ...
+//   said(data, 'url'), blankToNull(data.url ?? null),
+//
+// A column that is NOT NULL, or an ordering position, keeps COALESCE.
+// There is no such thing as emptying those, so there is nothing to tell
+// apart.
+
+// undefined counts as not said, as well as absent. A payload built with
+// `{ ...body, extra }` can carry a key whose value is undefined, and
+// that is a key nobody typed. Clearing a field is done with null or an
+// empty string, both of which somebody meant.
+export function said(data, key) {
+  return Object.prototype.hasOwnProperty.call(data, key) && data[key] !== undefined;
+}
+
+// An empty box is not a value. '' stored where null belongs is the
+// "absent is not empty" rule broken where nobody looks: two rows, one
+// with no address and one with an address of '', read the same on every
+// screen and behave differently in every query.
+export function blankToNull(value) {
+  return typeof value === 'string' && value.trim() === '' ? null : value;
+}
+
+// --- why an update matched nothing ------------------------------------------
+//
+// `UPDATE ... WHERE id = $1 AND version = $2` returning no row has two
+// causes, and they want opposite things from the person:
+//
+//   the version moved on -> somebody else edited it. Reload and redo.
+//   the row is gone      -> stop. There is nothing to reload.
+//
+// Most of the stores answered "changed since you loaded it" for both,
+// which sends somebody to reload a screen for a thing that is not there
+// any more. One extra read, only on the path that has already failed.
+//
+// The table name is interpolated because a parameter cannot carry one.
+// Every caller passes a literal from this codebase, and the shape check
+// is here so that stays true however this is called later.
+export async function noRowError(table, tenantId, id, { thing, conflict }) {
+  if (!/^[a-z_]+$/.test(table)) throw new Error(`not a table name: ${table}`);
+  const { rows } = await query(
+    `SELECT 1 FROM ${table} WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return rows[0] ? new ConflictError(conflict) : new NotFoundError(`${thing} not found`);
+}
+
 export async function ping() {
   const { rows } = await query('SELECT now() AS at');
   return rows[0].at;

@@ -1,7 +1,9 @@
 // clients. The spine: every other table added from here carries a client_id,
 // and entitlement is checked against this table on every read.
 
-import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import {
+  query, tx, camelKeys, noRowError, ConflictError, NotFoundError,
+} from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, halo_id, is_self, name, top_level_id, top_level_name,
@@ -188,7 +190,11 @@ export async function setOwnership(tenantId, id, data, version) {
       Object.prototype.hasOwnProperty.call(data, 'tamUserId'), data.tamUserId ?? null,
     ],
   );
-  if (!rows[0]) throw new ConflictError('client changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('clients', tenantId, id, {
+      thing: 'client', conflict: 'client changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 

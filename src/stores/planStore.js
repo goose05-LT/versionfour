@@ -1,7 +1,9 @@
 // Plans, the feature matrix, and which plans a client holds.
 // The only place with SQL for any of them.
 
-import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import {
+  query, tx, camelKeys, said, blankToNull, noRowError, NotFoundError,
+} from '../db.js';
 // Links live in one table for every subject now.
 import * as linkStore from './linkStore.js';
 
@@ -96,14 +98,21 @@ export async function updatePlanGroup(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE plan_groups
         SET name = COALESCE($4, name),
-            description = COALESCE($5, description),
+            description = CASE WHEN $7::boolean THEN $5 ELSE description END,
             position = COALESCE($6, position),
             version = version + 1, updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${PLAN_GROUP_COLUMNS}`,
-    [tenantId, id, version, data.name ?? null, data.description ?? null, data.position ?? null],
+    [
+      tenantId, id, version, data.name ?? null, blankToNull(data.description ?? null),
+      data.position ?? null, said(data, 'description'),
+    ],
   );
-  if (!rows[0]) throw new ConflictError('plan group changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('plan_groups', tenantId, id, {
+      thing: 'plan group', conflict: 'plan group changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -154,8 +163,8 @@ export async function updatePlan(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE plans
         SET name = COALESCE($4, name),
-            summary = COALESCE($5, summary),
-            audience = COALESCE($6, audience),
+            summary = CASE WHEN $11::boolean THEN $5 ELSE summary END,
+            audience = CASE WHEN $12::boolean THEN $6 ELSE audience END,
             position = COALESCE($7, position),
             retired_at = CASE WHEN $8::boolean IS NULL THEN retired_at
                               WHEN $8::boolean THEN COALESCE(retired_at, now())
@@ -167,16 +176,21 @@ export async function updatePlan(tenantId, id, data, version) {
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${PLAN_COLUMNS}`,
     [
-      tenantId, id, version, data.name ?? null, data.summary ?? null,
-      data.audience ?? null, data.position ?? null,
+      tenantId, id, version, data.name ?? null, blankToNull(data.summary ?? null),
+      blankToNull(data.audience ?? null), data.position ?? null,
       data.retired === undefined ? null : Boolean(data.retired),
       data.planGroupId ?? null,
       // Moving a plan to Ungrouped means setting null on purpose, which
       // COALESCE alone cannot tell from "leave it as it is".
       data.planGroupId === null && Object.prototype.hasOwnProperty.call(data, 'planGroupId'),
+      said(data, 'summary'), said(data, 'audience'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('plan changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('plans', tenantId, id, {
+      thing: 'plan', conflict: 'plan changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -242,19 +256,24 @@ export async function updateGroup(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE plan_feature_groups
         SET name = COALESCE($4, name),
-            description = COALESCE($5, description),
-            domain_id = COALESCE($6, domain_id),
+            description = CASE WHEN $8::boolean THEN $5 ELSE description END,
+            domain_id = CASE WHEN $9::boolean THEN $6 ELSE domain_id END,
             position = COALESCE($7, position),
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${GROUP_COLUMNS}`,
     [
-      tenantId, id, version, data.name ?? null, data.description ?? null,
+      tenantId, id, version, data.name ?? null, blankToNull(data.description ?? null),
       data.domainId ?? null, data.position ?? null,
+      said(data, 'description'), said(data, 'domainId'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('band changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('plan_feature_groups', tenantId, id, {
+      thing: 'band', conflict: 'band changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -330,10 +349,10 @@ export async function updateFeature(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE plan_features
         SET group_id = CASE WHEN $10::boolean THEN $4::uuid ELSE COALESCE($4::uuid, group_id) END,
-            domain_id = COALESCE($5, domain_id),
+            domain_id = CASE WHEN $12::boolean THEN $5 ELSE domain_id END,
             name = COALESCE($6, name),
-            description = COALESCE($7, description),
-            standard_id = COALESCE($8, standard_id),
+            description = CASE WHEN $13::boolean THEN $7 ELSE description END,
+            standard_id = CASE WHEN $14::boolean THEN $8 ELSE standard_id END,
             position = COALESCE($9, position),
             body = COALESCE($11::jsonb, body),
             version = version + 1,
@@ -342,15 +361,20 @@ export async function updateFeature(tenantId, id, data, version) {
       RETURNING ${FEATURE_COLUMNS}`,
     [
       tenantId, id, version, data.groupId ?? null, data.domainId ?? null,
-      data.name ?? null, data.description ?? null, data.standardId ?? null,
+      data.name ?? null, blankToNull(data.description ?? null), data.standardId ?? null,
       data.position ?? null,
       // Moving an inclusion to Ungrouped means setting null on purpose, which
       // COALESCE alone cannot tell apart from "not changing it".
       data.groupId === null && Object.prototype.hasOwnProperty.call(data, 'groupId'),
       data.body ? JSON.stringify(data.body) : null,
+      said(data, 'domainId'), said(data, 'description'), said(data, 'standardId'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('inclusion changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('plan_features', tenantId, id, {
+      thing: 'inclusion', conflict: 'inclusion changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 

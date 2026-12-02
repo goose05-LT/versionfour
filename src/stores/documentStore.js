@@ -5,7 +5,9 @@
 // to exactly one client and that is what access is checked against. Nothing
 // is hard deleted.
 
-import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import {
+  query, tx, camelKeys, noRowError, ConflictError, NotFoundError,
+} from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
@@ -288,7 +290,11 @@ export async function softDelete(tenantId, id, version) {
       RETURNING id`,
     [tenantId, id, version],
   );
-  if (!rows[0]) throw new ConflictError('that document changed since you opened it');
+  if (!rows[0]) {
+    throw await noRowError('documents', tenantId, id, {
+      thing: 'document', conflict: 'that document changed since you opened it',
+    });
+  }
   return true;
 }
 

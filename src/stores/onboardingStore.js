@@ -1,7 +1,9 @@
 // Client onboarding: the roles, the template, and each run.
 // The only place with SQL for any of them.
 
-import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import {
+  query, tx, camelKeys, said, blankToNull, noRowError, NotFoundError,
+} from '../db.js';
 
 const TEAM_COLUMNS = `
   id, tenant_id, key, name, description, position,
@@ -133,30 +135,38 @@ export async function updateTemplateStep(tenantId, id, data, version) {
         SET stage = COALESCE($4, stage),
             position = COALESCE($5, position),
             title = COALESCE($6, title),
-            detail = COALESCE($7, detail),
+            detail = CASE WHEN $16::boolean THEN $7 ELSE detail END,
             required = COALESCE($8, required),
             team_id = CASE WHEN $9::boolean THEN $10 ELSE team_id END,
             role_id = CASE WHEN $11::boolean THEN $12 ELSE role_id END,
-            domain_id = COALESCE($13, domain_id),
-            process_template_id = COALESCE($14, process_template_id),
-            standard_id = COALESCE($15, standard_id),
+            domain_id = CASE WHEN $17::boolean THEN $13 ELSE domain_id END,
+            process_template_id = CASE WHEN $18::boolean THEN $14 ELSE process_template_id END,
+            standard_id = CASE WHEN $19::boolean THEN $15 ELSE standard_id END,
             version = version + 1,
             updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${TEMPLATE_STEP_COLUMNS}`,
     [
       tenantId, id, version, data.stage ?? null, data.position ?? null,
-      data.title ?? null, data.detail ?? null,
+      data.title ?? null, blankToNull(data.detail ?? null),
       data.required === undefined ? null : Boolean(data.required),
       // Whose job it is can be cleared as well as set, and a team and a role
       // are two separate instructions. COALESCE cannot say "make this null".
-      Object.prototype.hasOwnProperty.call(data, 'teamId'), data.teamId ?? null,
-      Object.prototype.hasOwnProperty.call(data, 'roleId'), data.roleId ?? null,
+      said(data, 'teamId'), data.teamId ?? null,
+      said(data, 'roleId'), data.roleId ?? null,
       data.domainId ?? null,
       data.processTemplateId ?? null, data.standardId ?? null,
+      // Everything a step can be emptied of: the note under the title, and
+      // the three things it can point at.
+      said(data, 'detail'), said(data, 'domainId'),
+      said(data, 'processTemplateId'), said(data, 'standardId'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('step changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('onboarding_template_steps', tenantId, id, {
+      thing: 'step', conflict: 'step changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -269,7 +279,7 @@ export async function settleStep(tenantId, stepId, data, version) {
     `UPDATE client_onboarding_steps
         SET state = $4,
             note = $5,
-            assignee_user_id = COALESCE($6, assignee_user_id),
+            assignee_user_id = CASE WHEN $8::boolean THEN $6 ELSE assignee_user_id END,
             settled_by = CASE WHEN $4 IN ('done', 'skipped') THEN $7::uuid ELSE NULL END,
             settled_at = CASE WHEN $4 IN ('done', 'skipped') THEN now() ELSE NULL END,
             version = version + 1,
@@ -279,9 +289,14 @@ export async function settleStep(tenantId, stepId, data, version) {
     [
       tenantId, stepId, version, data.state, data.note ?? null,
       data.assigneeUserId ?? null, data.settledBy ?? null,
+      said(data, 'assigneeUserId'),
     ],
   );
-  if (!rows[0]) throw new ConflictError('step changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('client_onboarding_steps', tenantId, stepId, {
+      thing: 'step', conflict: 'step changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -317,6 +332,10 @@ export async function finishRun(tenantId, id, status, version) {
       RETURNING ${RUN_COLUMNS}`,
     [tenantId, id, version, status],
   );
-  if (!rows[0]) throw new ConflictError('onboarding changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('client_onboardings', tenantId, id, {
+      thing: 'onboarding', conflict: 'onboarding changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }

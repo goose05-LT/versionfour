@@ -4,7 +4,9 @@
 // One store rather than four, because the answer is the same shape against a
 // plan inclusion, a standard, a process and an onboarding step.
 
-import { query, tx, camelKeys, NotFoundError, ConflictError } from '../db.js';
+import {
+  query, tx, camelKeys, said, blankToNull, noRowError, NotFoundError, ConflictError,
+} from '../db.js';
 
 const TEAM_COLUMNS = `
   id, tenant_id, key, name, description, position,
@@ -20,19 +22,6 @@ const SYSTEM_COLUMNS = `
   id, tenant_id, key, name, vendor, purpose, url, position, retired_at,
   version, created_at, updated_at, deleted_at
 `;
-
-// Is the caller saying anything about this field at all. A field that is
-// not in the payload is left alone; a field that is there and null is
-// being cleared. COALESCE cannot tell those apart, which is why half of
-// this file uses a flag beside each nullable column instead.
-const said = (data, key) => Object.prototype.hasOwnProperty.call(data, key);
-
-// An empty box is not a value. Somebody who clears a field and saves
-// means the field is empty, and '' stored where null belongs is the
-// "absent is not empty" rule broken in the one place nobody looks: two
-// systems, one with no address and one with an address of '', read the
-// same on every screen and sort differently in every query.
-const blankToNull = (value) => (typeof value === 'string' && value.trim() === '' ? null : value);
 
 const RESPONSIBILITY_COLUMNS = `
   id, tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id,
@@ -89,7 +78,11 @@ export async function updateTeam(tenantId, id, data, version) {
       data.position ?? null,
     ],
   );
-  if (!rows[0]) throw new ConflictError('team changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('teams', tenantId, id, {
+      thing: 'team', conflict: 'team changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 
@@ -169,8 +162,8 @@ export async function updateRole(tenantId, id, data, version) {
       RETURNING ${ROLE_COLUMNS}`,
     [
       tenantId, id, version, data.name ?? null,
-      Object.prototype.hasOwnProperty.call(data, 'description'),
-      data.description ?? null, data.position ?? null,
+      said(data, 'description'), blankToNull(data.description ?? null),
+      data.position ?? null,
     ],
   );
   if (!rows[0]) {
@@ -388,7 +381,11 @@ export async function updateSystem(tenantId, id, data, version) {
       data.retired === undefined ? null : Boolean(data.retired),
     ],
   );
-  if (!rows[0]) throw new ConflictError('system changed since you loaded it');
+  if (!rows[0]) {
+    throw await noRowError('systems', tenantId, id, {
+      thing: 'system', conflict: 'system changed since you loaded it',
+    });
+  }
   return camelKeys(rows[0]);
 }
 

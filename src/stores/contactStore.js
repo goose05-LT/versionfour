@@ -2,7 +2,9 @@
 //
 // Not `users`. Nothing in here can sign in.
 
-import { query, tx, camelKeys, NotFoundError, ConflictError } from '../db.js';
+import {
+  query, tx, camelKeys, noRowError, NotFoundError, ConflictError,
+} from '../db.js';
 
 const COLUMNS = `
   id, tenant_id, client_id, site_id, halo_id, name, first_name, last_name,
@@ -122,7 +124,11 @@ export async function softDelete(tenantId, id, version) {
       RETURNING id`,
     [tenantId, id, version],
   );
-  if (!rows[0]) throw new ConflictError('Contact was changed or is already deleted');
+  if (!rows[0]) {
+    throw await noRowError('client_contacts', tenantId, id, {
+      thing: 'contact', conflict: 'Contact was changed or is already deleted',
+    });
+  }
   return { ok: true };
 }
 
