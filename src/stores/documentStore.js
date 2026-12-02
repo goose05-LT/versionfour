@@ -13,7 +13,7 @@ const COLUMNS = `
   id, tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
   tags, scope,
   source, source_system_id, external_ref, last_fetched_at, status, review_due,
-  review_months,
+  review_months, instead_of_id,
   created_by, updated_by, version, created_at, updated_at, deleted_at
 `;
 
@@ -36,7 +36,13 @@ const JOINED = `
   -- Who wrote it, not only who touched it last. Glyn asked for the
   -- author, and a document whose only name is the last person to fix a
   -- typo credits the wrong person.
-  a.name AS created_by_name
+  a.name AS created_by_name,
+  -- The universal document this one stands in for, where it does.
+  -- Carried on the row rather than fetched after it, because every
+  -- screen that draws the document has to say so, and a title fetched
+  -- separately is a moment where the document is up without its
+  -- exception showing.
+  io.title AS instead_of_title
 `;
 
 const JOINS = `
@@ -45,6 +51,10 @@ const JOINS = `
   LEFT JOIN systems sys ON sys.id = d.source_system_id AND sys.deleted_at IS NULL
   LEFT JOIN users u ON u.id = d.updated_by
   LEFT JOIN users a ON a.id = d.created_by
+  -- Tenant scoped like every join here. A uuid that arrived in a
+  -- request body must not resolve to somebody else's title.
+  LEFT JOIN documents io
+    ON io.id = d.instead_of_id AND io.tenant_id = d.tenant_id AND io.deleted_at IS NULL
 `;
 
 export async function listForClient(tenantId, clientId, filters = {}) {
@@ -128,6 +138,71 @@ export async function listUniversal(tenantId, filters = {}) {
   return rows.map(camelKeys);
 }
 
+// --- doing it differently ------------------------------------------------
+//
+// Glyn, 02/12/2026, with a client's documents open: "There should only
+// be a link to universal document or a universal document. Any
+// exceptions should be flagged differently."
+//
+// A universal document is how we do a thing at every client. A client
+// that does not do it that way says so on their own document, and both
+// screens have to show it: the client's, so nobody follows a guide
+// that does not apply to them, and the universal one, so nobody edits
+// "how we do backups" without being told it is not how four of them do
+// backups.
+
+// Who does this universal document differently.
+export async function exceptionsTo(tenantId, documentId) {
+  const { rows } = await query(
+    `SELECT d.id, d.title, d.status, d.client_id, c.name AS client_name
+       FROM documents d
+       JOIN clients c
+         ON c.id = d.client_id AND c.tenant_id = d.tenant_id AND c.deleted_at IS NULL
+      WHERE d.tenant_id = $1 AND d.instead_of_id = $2 AND d.deleted_at IS NULL
+      ORDER BY lower(c.name)`,
+    [tenantId, documentId],
+  );
+  return rows.map(camelKeys);
+}
+
+// How many clients do each universal document differently, for the list
+// that shows them all. One query rather than one per row.
+export async function exceptionCounts(tenantId) {
+  const { rows } = await query(
+    `SELECT instead_of_id, count(*)::integer AS n
+       FROM documents
+      WHERE tenant_id = $1 AND instead_of_id IS NOT NULL AND deleted_at IS NULL
+      GROUP BY instead_of_id`,
+    [tenantId],
+  );
+  return new Map(rows.map((row) => [row.instead_of_id, row.n]));
+}
+
+// Which universal documents this one client has an answer of their own
+// for, so their page can draw that answer in place of the guide.
+export async function exceptionsForClient(tenantId, clientId) {
+  const { rows } = await query(
+    `SELECT instead_of_id, id, title, status
+       FROM documents
+      WHERE tenant_id = $1 AND client_id = $2
+        AND instead_of_id IS NOT NULL AND deleted_at IS NULL`,
+    [tenantId, clientId],
+  );
+  return new Map(rows.map((row) => [row.instead_of_id, camelKeys(row)]));
+}
+
+// Is this a universal document of ours. Asked before a document is
+// written down as standing in for it, because the foreign key can say
+// the row exists and cannot say what it is or whose it is.
+export async function isUniversal(tenantId, documentId) {
+  const { rows } = await query(
+    `SELECT title FROM documents
+      WHERE tenant_id = $1 AND id = $2 AND scope = 'universal' AND deleted_at IS NULL`,
+    [tenantId, documentId],
+  );
+  return rows[0] ? { title: rows[0].title } : null;
+}
+
 // Every tag in use and how many documents carry it, so the screen can
 // offer what exists rather than inviting a forty-first spelling of
 // "backup".
@@ -191,11 +266,11 @@ export async function create(tenantId, data, userId) {
        (tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
         tags, scope,
         source, source_system_id, external_ref, last_fetched_at, status,
-        review_due, review_months, created_by, updated_by)
+        review_due, review_months, instead_of_id, created_by, updated_by)
      VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'how-to'), $7, COALESCE($8, '{}'::jsonb),
              COALESCE($9::text[], '{}'::text[]), COALESCE($10::text, 'client'),
              COALESCE($11, 'hand'), $12, $13, $14, COALESCE($15, 'draft'),
-             $16, $17, $18, $18)
+             $16, $17, $18::uuid, $19, $19)
      RETURNING ${COLUMNS}`,
     [
       tenantId, data.clientId, data.domainId ?? null, data.siteId ?? null,
@@ -205,6 +280,10 @@ export async function create(tenantId, data, userId) {
       data.source ?? null, data.sourceSystemId ?? null, data.externalRef ?? null,
       data.lastFetchedAt ?? null, data.status ?? null, data.reviewDue ?? null,
       data.reviewMonths ?? null,
+      // Set at birth as well as later, because the useful moment to say
+      // a client does this differently is while writing the document
+      // that says how they do it.
+      data.insteadOfId ?? null,
       userId ?? null,
     ],
   );
@@ -252,6 +331,7 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
               status = COALESCE($13, status),
               review_due = CASE WHEN $14::boolean THEN $15 ELSE review_due END,
               review_months = CASE WHEN $18::boolean THEN $19 ELSE review_months END,
+              instead_of_id = CASE WHEN $20::boolean THEN $21::uuid ELSE instead_of_id END,
               tags = COALESCE($17::text[], tags),
               updated_by = $16,
               version = version + 1,
@@ -276,6 +356,10 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
         // Null here is "use whatever Admin says", which is a different
         // fact from a period somebody chose, so it carries a flag too.
         data.reviewMonths !== undefined, data.reviewMonths ?? null,
+        // And null here is "this is not an exception to anything", which
+        // is the normal case and has to be reachable from the screen
+        // that set it in the first place.
+        data.insteadOfId !== undefined, data.insteadOfId ?? null,
       ],
     );
     if (!rows[0]) throw new ConflictError('that document changed since you opened it');

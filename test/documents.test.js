@@ -166,6 +166,21 @@ test('a title and a filing change are both tracked', () => {
   assert.deepEqual(changes, ['Title', 'Domain']);
 });
 
+// The history is where somebody goes to find out when this client
+// stopped doing it the usual way, so the note names the document
+// rather than saying a field changed.
+test('standing in for a universal document is recorded by name', () => {
+  const before = { body: RUNBOOK };
+  const after = { body: RUNBOOK, insteadOfId: 'u1', insteadOfTitle: 'How to monitor backups' };
+  assert.deepEqual(changedFields(before, after), ['Instead of How to monitor backups']);
+  assert.deepEqual(changedFields(after, before),
+    ['No longer instead of How to monitor backups']);
+});
+
+test('a document that was never an exception says nothing about it', () => {
+  assert.deepEqual(changedFields({ body: RUNBOOK }, { body: RUNBOOK }), []);
+});
+
 test('saving nothing says so rather than inventing a change', () => {
   assert.equal(describeChange({ body: RUNBOOK }, { body: RUNBOOK }), 'Saved with no changes');
 });

@@ -836,3 +836,46 @@ section, and the save was refused as somebody else's edit. Both now
 send `live.version`. It was on documents as well as sites, and the
 only reason it had not been reported is that most people reload
 between the two.
+
+## Instead of the universal one, 02/12/2026
+
+Glyn, with a client's documentation open: "There should only be a link
+to universal document or a universal document. Any exceptions should
+be flagged differently."
+
+A client's own document can now name the universal one it stands in
+for: `documents.instead_of_id`, migration 047. A nullable column
+rather than a row in `subject_links`, because a link is a loose "this
+is related to that" and this is a statement with consequences on two
+screens and a uniqueness rule behind it.
+
+What the database enforces: the target row exists, the document making
+the exception belongs to a client, and one client has at most one
+answer per universal document. What it cannot say, and what the route
+says instead, is that the target is a **universal** document and that
+it is **ours**. Both are checked in `insteadOf()` in
+`documents/routes.js`, and the refusal is one sentence rather than a
+constraint name.
+
+Where it shows:
+
+- **The client's documentation.** Their own document carries a chip
+  and the line "Instead of X". The universal row stays in Applies
+  everywhere but is struck through, chipped "does not apply here", and
+  links to their answer rather than to the guide. The row is there to
+  say which standard they depart from, not to be followed. A universal
+  guide sitting on their page looking like it applies is the 2am
+  failure this product exists to prevent.
+- **Their document.** A banner at the top naming and linking the
+  universal one, and a Quick info row that says "nothing, this is
+  their own subject" when there is no exception, because absent is not
+  empty.
+- **The universal document.** A banner naming every client that does
+  it differently, with a link to each, so nobody edits "how we do
+  backups" without being told it is not how four of them do backups.
+  The Knowledge list carries the count before you open it.
+- **Deleting a universal document** that clients stand in for is
+  refused with a 409 naming them, rather than leaving their documents
+  pointing at nothing.
+
+Standards and processes are to work the same way. Not built.

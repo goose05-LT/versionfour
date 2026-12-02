@@ -714,6 +714,17 @@ export function changedFields(before, after) {
     if (!nowKeys.has(item.key)) changes.push(`No longer needs ${item.text} first`);
   }
 
+  // Standing in for a universal document, said by name. The history is
+  // where somebody goes to find out when this client stopped doing it
+  // the usual way, and "Instead of, changed" does not answer that.
+  const wasInstead = before?.insteadOfId ?? null;
+  const nowInstead = after?.insteadOfId ?? null;
+  if (wasInstead !== nowInstead) {
+    changes.push(nowInstead === null
+      ? `No longer instead of ${before?.insteadOfTitle ?? 'a universal document'}`
+      : `Instead of ${after?.insteadOfTitle ?? 'a universal document'}`);
+  }
+
   const wasMinutes = normaliseBody(before?.body).minutes;
   const nowMinutes = normaliseBody(after?.body).minutes;
   if (wasMinutes !== nowMinutes) {

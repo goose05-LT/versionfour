@@ -50,6 +50,39 @@ async function loadDocument(req, res) {
   return document;
 }
 
+// Reading "this client does that differently" off a request body.
+//
+// Three things have to be true and none of them is checked by the
+// foreign key: the target exists, it belongs to this tenant, and it is
+// a universal document. A client document standing in for another
+// client's document would be nonsense drawn on two screens.
+//
+// Returns undefined when the caller said nothing about it, which is
+// how the store tells "leave it alone" from "clear it".
+async function insteadOf(tenantId, body, { clientId, selfId = null } = {}) {
+  if (!body || body.insteadOfId === undefined) return undefined;
+  if (body.insteadOfId === null || body.insteadOfId === '') {
+    return { insteadOfId: null, insteadOfTitle: null };
+  }
+  const target = await documentStore.isUniversal(tenantId, body.insteadOfId);
+  // One message for a uuid that is somebody else's and for one that is
+  // nothing at all, so the refusal does not sort guesses into real and
+  // not real.
+  if (!target) return { error: 'that is not a document that applies everywhere' };
+
+  // One answer per client per universal document. The unique index says
+  // the same thing and says it as a constraint name, which is not a
+  // sentence anybody should be shown.
+  const taken = (await documentStore.exceptionsForClient(tenantId, clientId)).get(body.insteadOfId);
+  if (taken && taken.id !== selfId) {
+    return {
+      conflict: `"${taken.title}" is already what this client does instead of that one. Two answers to one question is worse than none, so take that one off first.`,
+    };
+  }
+
+  return { insteadOfId: body.insteadOfId, insteadOfTitle: target.title };
+}
+
 // --- the kinds in use --------------------------------------------------------
 //
 // Before /:id, or "kinds" is read as an id.
@@ -84,7 +117,7 @@ router.get('/kinds', async (req, res, next) => {
 
 router.get('/universal', async (req, res, next) => {
   try {
-    const [documents, domains] = await Promise.all([
+    const [documents, domains, exceptions] = await Promise.all([
       documentStore.listUniversal(req.user.tenantId, {
         domainId: req.query.domainId ?? null,
         kind: req.query.kind ?? null,
@@ -93,6 +126,10 @@ router.get('/universal', async (req, res, next) => {
         includeSuperseded: req.query.includeSuperseded === 'true',
       }),
       standardStore.listDomains(req.user.tenantId),
+      // How many clients do not do it this way. Sent with the list
+      // because somebody about to open and edit one of these should
+      // see that before they open it, not after they have changed it.
+      documentStore.exceptionCounts(req.user.tenantId),
     ]);
 
     await req.audit({
@@ -105,6 +142,7 @@ router.get('/universal', async (req, res, next) => {
       state: summarise(d, { systemName: d.systemName }),
       content: describedness(d.body),
       inConvention: inConvention(d),
+      exceptionCount: exceptions.get(d.id) ?? 0,
     }));
     return res.json({
       documents: shaped,
@@ -157,7 +195,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
 
-    const [documents, universal, domains] = await Promise.all([
+    const [documents, universal, domains, exceptions] = await Promise.all([
       documentStore.listForClient(req.user.tenantId, req.params.clientId, {
         domainId: req.query.domainId ?? null,
         kind: req.query.kind ?? null,
@@ -172,6 +210,10 @@ router.get('/clients/:clientId', async (req, res, next) => {
         kind: req.query.kind ?? null,
       }),
       standardStore.listDomains(req.user.tenantId),
+      // Which of those universal documents this client has an answer of
+      // their own for. Without it the guide sits on their page looking
+      // like it applies, and at 2am somebody follows it.
+      documentStore.exceptionsForClient(req.user.tenantId, req.params.clientId),
     ]);
 
     const now = new Date();
@@ -189,6 +231,10 @@ router.get('/clients/:clientId', async (req, res, next) => {
     const universalWithState = universal.map((document) => ({
       ...document,
       state: summarise(document, { systemName: document.systemName }, now),
+      // Absent is not empty: null here means this client follows the
+      // universal document, which is a different fact from nobody
+      // having looked.
+      exception: exceptions.get(document.id) ?? null,
     }));
 
     return res.json({
@@ -325,8 +371,13 @@ router.post('/clients/:clientId', async (req, res, next) => {
     const named = titleForKind(kind, req.body?.title);
     if (!named.ok) return bad(res, named.error);
 
+    const stands = await insteadOf(req.user.tenantId, req.body, { clientId: client.id });
+    if (stands?.error) return bad(res, stands.error);
+    if (stands?.conflict) return res.status(409).json({ error: stands.conflict });
+
     const document = await documentStore.create(req.user.tenantId, {
       ...req.body,
+      insteadOfId: stands?.insteadOfId ?? null,
       clientId: client.id,
       // Written about this client. Universal ones have their own route,
       // because which it is must be a decision somebody made rather
@@ -469,8 +520,16 @@ router.get('/:id', async (req, res, next) => {
     // is looking at, so both go out.
     const { months: tenantMonths } = await reviewSettings(req.user.tenantId);
     const latest = await documentReviewStore.latestFor(req.user.tenantId, document.id);
+    // Only a universal document can be stood in for, so only a
+    // universal document asks. An empty list and a document nobody has
+    // an exception to are the same thing here, and the screen says so
+    // in words rather than drawing an empty card.
+    const exceptions = document.scope === 'universal'
+      ? await documentStore.exceptionsTo(req.user.tenantId, document.id)
+      : [];
     return res.json({
       document,
+      exceptions,
       state: summarise(document, { systemName: document.systemName }),
       content: describedness(document.body),
       versionCount: history.length,
@@ -536,17 +595,37 @@ router.patch('/:id', async (req, res, next) => {
     // universal one that became a client's would vanish from 64 others.
     delete data.scope;
 
+    // Standing in for a universal document is something only a client's
+    // own document can do. The database says the same thing in a check
+    // constraint; this is the half that can say why.
+    const stands = await insteadOf(req.user.tenantId, req.body, {
+      clientId: before.clientId, selfId: before.id,
+    });
+    if (stands?.error) return bad(res, stands.error);
+    if (stands?.conflict) return res.status(409).json({ error: stands.conflict });
+    if (stands) {
+      if (before.scope !== 'client' && stands.insteadOfId) {
+        return bad(res, 'a document that applies everywhere cannot stand in for another one');
+      }
+      data.insteadOfId = stands.insteadOfId;
+      data.insteadOfTitle = stands.insteadOfTitle;
+    } else {
+      delete data.insteadOfTitle;
+    }
+
+    // Worked out once and used for both records. The history and the
+    // audit log describing the same save differently is how two people
+    // end up reading two accounts of one afternoon.
+    const change = describeChange(before, { ...before, ...data });
+
     const document = await documentStore.update(
-      req.user.tenantId, req.params.id, data, version, req.user.id,
-      // What changed, worked out here so the history says something rather
-      // than listing twelve identical saves.
-      describeChange(before, { ...before, ...data }),
+      req.user.tenantId, req.params.id, data, version, req.user.id, change,
     );
 
     await req.audit({
       action: Actions.DOCUMENT_CHANGED, outcome: 'ok',
       objectType: 'document', objectId: document.id, clientId: document.clientId,
-      detail: { change: describeChange(before, document) },
+      detail: { change },
     });
     return res.json({ document });
   } catch (err) {
@@ -560,6 +639,22 @@ router.delete('/:id', async (req, res, next) => {
     if (!Number.isInteger(version)) return bad(res, 'version is required');
     const document = await loadDocument(req, res);
     if (!document) return undefined;
+
+    // A universal document that clients have written their own answer
+    // to does not go quietly. Deleting it would leave those documents
+    // saying they are instead of something that is no longer there,
+    // which reads on their page as a fact nobody can check.
+    if (document.scope === 'universal') {
+      const standing = await documentStore.exceptionsTo(req.user.tenantId, document.id);
+      if (standing.length) {
+        const who = standing.map((e) => e.clientName).join(', ');
+        return res.status(409).json({
+          error: standing.length === 1
+            ? `${who} has their own answer to this one. Take that away first, or this leaves them pointing at nothing.`
+            : `${standing.length} clients have their own answer to this one: ${who}. Take those away first, or this leaves them pointing at nothing.`,
+        });
+      }
+    }
 
     await documentStore.softDelete(req.user.tenantId, req.params.id, version);
     await req.audit({

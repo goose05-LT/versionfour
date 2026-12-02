@@ -10445,13 +10445,26 @@ async function renderClientDocuments(pane) {
       if (document_.state.review.state === 'overdue') el.classList.add('is-overdue');
       if (document_.status === 'draft') el.classList.add('is-draft');
 
+      if (document_.insteadOfId) el.classList.add('is-exception');
+
       const line = document.createElement('div');
       line.className = 'doc-head';
       line.append(text('span', document_.title, 'doc-title'));
+      // Flagged here too, because this list is where somebody looks
+      // first and a document that replaces the standard way should not
+      // look like one more document.
+      if (document_.insteadOfId) {
+        line.append(text('span', 'instead of the usual way', 'chip'));
+      }
       for (const chip of documentChips(document_)) line.append(chip);
       el.append(line);
 
       if (document_.summary) el.append(text('div', document_.summary, 'muted'));
+      if (document_.insteadOfId) {
+        el.append(text('div',
+          `Instead of ${document_.insteadOfTitle ?? 'a document that applies everywhere'}`,
+          'doc-instead'));
+      }
       const meta = [document_.state.origin.label];
       if (document_.siteName) meta.push(document_.siteName);
       if (document_.updatedByName) meta.push(`last edited by ${document_.updatedByName}`);
@@ -10597,6 +10610,12 @@ async function loadKnowledge() {
       line.append(text('span', kindName(doc.kind), 'chip'));
       if (doc.status === 'draft') line.append(text('span', 'draft', 'chip warn'));
       if (!doc.content?.explained) line.append(text('span', 'nothing written', 'chip warn'));
+      // Before it is opened, not after it is edited.
+      if (doc.exceptionCount) {
+        line.append(text('span',
+          doc.exceptionCount === 1 ? '1 does this differently' : `${doc.exceptionCount} do this differently`,
+          'chip'));
+      }
       for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
       el.append(line);
       if (doc.summary) el.append(text('div', doc.summary, 'muted'));
@@ -10668,12 +10687,38 @@ function drawUniversalGroup(pane, result, client) {
     const line = document.createElement('div');
     line.className = 'doc-head';
     line.append(text('span', doc.title, 'doc-title'));
+
+    // The one that does not apply here.
+    //
+    // Glyn, 02/12/2026: "Any exceptions should be flagged
+    // differently." The row stays, because knowing which standard this
+    // client departs from is the point of it, but the title is struck
+    // through, the flag is plain, and the link goes to the document
+    // that is actually true for them. A universal guide sitting here
+    // looking like it applies is the 2am failure this is for.
+    if (doc.exception) {
+      el.classList.add('is-replaced');
+      line.append(text('span', 'does not apply here', 'chip bad'));
+    }
+
     for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
     el.append(line);
-    if (doc.summary) el.append(text('div', doc.summary, 'muted'));
+    if (doc.exception) {
+      el.append(text('div',
+        `${client?.name ?? 'This client'} does this differently: ${doc.exception.title}`,
+        'doc-instead'));
+    } else if (doc.summary) {
+      el.append(text('div', doc.summary, 'muted'));
+    }
     el.append(text('div', [doc.domainName, `written by ${doc.createdByName ?? 'somebody who has left'}`]
       .filter(Boolean).join(' · '), 'doc-meta'));
-    openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id));
+
+    if (doc.exception) {
+      openable(el, routeHref('clients', client?.id, 'documents', doc.exception.id),
+        () => openDocument(doc.exception.id));
+    } else {
+      openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id));
+    }
     list.append(el);
   }
   card.append(list);
@@ -10887,6 +10932,45 @@ async function documentAside(doc, result, reopen, live) {
       site.addEventListener('change', () => save({ siteId: site.value || null }));
       aside.append(text('label', 'Site, if it is about one', 'field-label'));
       aside.append(site);
+    }
+  }
+
+  // Instead of how we do it everywhere.
+  //
+  // Glyn, 02/12/2026: "Any exceptions should be flagged differently."
+  // Only on a client's own document, because a universal one standing
+  // in for another universal one is not a thing that means anything.
+  // The list is fetched here rather than kept, because a document
+  // written in the last minute has to be in it.
+  if (doc.scope !== 'universal') {
+    let universal = [];
+    try {
+      universal = (await api('/api/documents/universal')).documents ?? [];
+    } catch {
+      universal = [];
+    }
+    aside.append(text('h3', 'Instead of'));
+    if (!universal.length) {
+      aside.append(text('p',
+        'Nothing applies everywhere yet, so there is nothing for this to stand in for.',
+        'muted'));
+    } else {
+      const stands = document.createElement('select');
+      const none = text('option', 'Nothing, this is their own subject');
+      none.value = '';
+      stands.append(none);
+      for (const u of universal) {
+        const option = document.createElement('option');
+        option.value = u.id;
+        option.textContent = u.title;
+        if (doc.insteadOfId === u.id) option.selected = true;
+        stands.append(option);
+      }
+      stands.addEventListener('change', () => save({ insteadOfId: stands.value || null }));
+      aside.append(stands);
+      aside.append(text('p',
+        `Pick the universal document ${doc.clientName ?? 'this client'} does not follow. Theirs is then shown in its place, and that one says who does it differently.`,
+        'muted'));
     }
   }
 
@@ -11338,6 +11422,52 @@ function documentFlags(doc, result) {
       'doc-flag'));
   }
 
+  // This client does it differently, said at the top of their document
+  // and not only in the rail. Somebody who opened this from a search
+  // has to know it is the local answer to a thing we normally do
+  // another way, before they read the steps.
+  if (doc.insteadOfId) {
+    const flag = text('p', '', 'doc-flag');
+    flag.append(text('span', 'Instead of the usual way. '));
+    const link = document.createElement('a');
+    link.className = 'doc-flag-link';
+    openable(link, routeHref('knowledge', doc.insteadOfId),
+      () => openDocument(doc.insteadOfId, {
+        paneId: 'knowledge-pane', back: () => loadKnowledge(),
+      }));
+    link.append(text('span', doc.insteadOfTitle ?? 'the document it stands in for'));
+    flag.append(link);
+    flag.append(text('span', ` is how it is done everywhere else, and it does not apply to ${doc.clientName ?? 'this client'}.`));
+    flags.append(flag);
+  }
+
+  // And the other direction. Editing "how we do backups" without being
+  // told that four clients do not do backups that way is how a change
+  // here quietly becomes wrong over there.
+  const differ = result.exceptions ?? [];
+  if (differ.length) {
+    const flag = text('p', '', 'doc-flag');
+    flag.append(text('span', differ.length === 1
+      ? `${differ[0].clientName} does this differently and has their own document for it: `
+      : `${differ.length} clients do this differently and have their own documents for them: `));
+    differ.forEach((exception, index) => {
+      if (index) flag.append(text('span', ', '));
+      const link = document.createElement('a');
+      link.className = 'doc-flag-link';
+      // Opening the client first, because a client's document is drawn
+      // in the client pane and needs the rail beside it. The same path
+      // the address bar takes.
+      openable(link, routeHref('clients', exception.clientId, 'documents', exception.id),
+        () => openClient(exception.clientId, 'documents', exception.id));
+      link.append(text('span', differ.length === 1
+        ? exception.title
+        : `${exception.clientName}, ${exception.title}`));
+      flag.append(link);
+    });
+    flag.append(text('span', '. Changing this one does not change theirs.'));
+    flags.append(flag);
+  }
+
   return flags.childElementCount ? flags : null;
 }
 
@@ -11525,6 +11655,12 @@ function quickInfo(doc, result) {
   ];
   if (doc.scope !== 'universal') {
     rows.push(['Site', doc.siteName ?? 'the whole client']);
+    // Said either way. "Follows the universal document" is an answer,
+    // and a row that is simply missing when there is no exception
+    // leaves somebody wondering whether anybody looked.
+    rows.push(['Instead of', doc.insteadOfId
+      ? (doc.insteadOfTitle ?? 'a document that applies everywhere')
+      : 'nothing, this is their own subject']);
   }
   rows.push(['Read it again by', doc.reviewDue
     ? new Date(doc.reviewDue).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })

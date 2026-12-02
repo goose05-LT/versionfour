@@ -2071,6 +2071,31 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 /* Applies everywhere, on a client's page. Visibly not that client's. */
 .doc.is-universal { border-left-color: var(--accent-strong); }
 
+/* Doing it differently, and the thing that is no longer done.
+ *
+ * Glyn, 02/12/2026: "Any exceptions should be flagged differently."
+ * Two rows, two meanings, so two treatments. .is-exception is the
+ * client's own answer and is marked, not diminished: it is the true
+ * one. .is-replaced is the universal guide on that client's page, and
+ * its title is struck through, because the row is there to say which
+ * standard they depart from and not to be followed. */
+.doc.is-exception { border-left-color: var(--accent); }
+
+.doc.is-replaced { border-left-color: var(--bad); }
+.doc.is-replaced .doc-title {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  color: var(--ink-faint);
+}
+
+/* What it is instead of, under the title on either row. Not .muted:
+ * this is the most important line on the row, and the soft ink is for
+ * the lines that are not. */
+.doc-instead {
+  font-size: 13px;
+  color: var(--accent-text);
+}
+
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
 
 .tag {
@@ -2539,6 +2564,16 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
 }
 .doc-flag.warn { border-left-color: var(--warn); }
 .doc-flag.bad { border-left-color: var(--bad); }
+
+/* The universal document named inside a flag, as a link, because the
+ * first thing somebody reading "instead of X" wants is X. */
+.doc-flag-link {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+.doc-flag-link:hover { text-decoration: underline; }
 
 /* The editor, inside the section it edits.
  *
