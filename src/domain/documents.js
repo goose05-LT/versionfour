@@ -38,23 +38,31 @@ export const KINDS = Object.freeze([
     name: 'How to',
     prefix: 'How to ',
     hint: 'A task somebody performs. "How to restore a file from the backup".',
-    // No Prerequisites heading. What you need before you start is a
-    // list on the document now, not a section of prose.
-    sections: Object.freeze(['Overview', 'Steps', 'Internal notes']),
+    // No Prerequisites heading and no Overview. Glyn, 02/12/2026:
+    // "the fact i have the purpose bubble and the before you begin we
+    // no longer need the pre req section or overview."
+    //
+    // Both were already on the page above the first heading. Purpose
+    // is the one line saying what this is for, Before you start is the
+    // list of what has to be true first, and an Overview section under
+    // the two of them is where somebody writes the purpose again in a
+    // paragraph. A document that says the same thing twice is a
+    // document where the two copies eventually disagree.
+    sections: Object.freeze(['Steps', 'Internal notes']),
   }),
   Object.freeze({
     key: 'troubleshooting',
     name: 'Troubleshooting',
     prefix: 'Troubleshooting ',
     hint: 'What to do when something is broken. "Troubleshooting Outlook disconnections".',
-    sections: Object.freeze(['Overview', 'Symptoms', 'Checks', 'Fixes', 'Internal notes']),
+    sections: Object.freeze(['Symptoms', 'Checks', 'Fixes', 'Internal notes']),
   }),
   Object.freeze({
     key: 'reference',
     name: 'Reference',
     prefix: null,
     hint: 'What a thing is and how it is set up. Name the thing, not the task: "Backup design".',
-    sections: Object.freeze(['Overview', 'Details', 'Internal notes']),
+    sections: Object.freeze(['Details', 'Internal notes']),
   }),
 ]);
 

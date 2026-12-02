@@ -2342,6 +2342,48 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
 }
 .doc-crumb button { white-space: nowrap; }
 .doc-crumb .spacer { flex: 1 1 auto; }
+
+/* Where this document sits, and the way back up it.
+ *
+ * Glyn, 02/12/2026: "make back to doucments and navigation back to
+ * other sections a bit more obvious." So the steps are the accent and
+ * they are underlined on hover, which is what a link looks like
+ * everywhere else, rather than grey text in a borderless button that
+ * reads as disabled until you put the mouse on it. */
+.doc-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+.doc-trail .trail-step {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
+  padding: 2px 4px;
+  margin: 0 -4px;
+}
+.doc-trail .trail-step:hover {
+  text-decoration: underline;
+  /* The faint one, not the wash. A step is small bold text and 14% of
+     the accent behind it reads as a pressed button rather than a
+     hover. */
+  background: var(--accent-faint);
+}
+.doc-trail .trail-sep { color: var(--ink-faint); }
+/* The last step is where you are, so it is ink rather than a link, and
+   it is the one that gives way when the row runs out of room. */
+.doc-trail .trail-here {
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .doc-crumb button {
   border-color: transparent;
   background: none;
@@ -2375,13 +2417,17 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
  * The page colour shows between them and that gap is the separator. */
 .doc-sheet {
   --sheet-pad: 34px;
-  /* A measure. The column this sits in is as wide as the window allows,
-     which on a 1900px screen is a 1200px line of prose and about 160
-     characters. 880 is roughly 95 characters at the document's 15px,
-     which is wide for a book and right for a runbook with tables and
-     command blocks in it. The rail keeps its own width either way, so
-     the sheet moves left rather than the page growing a second gutter. */
-  max-width: 880px;
+  /* No measure, and no cap. This is the third time: the sheet had a
+     1160px cap, that went, and an 880px one came back dressed up as a
+     reading measure. Glyn, 02/12/2026, with the editor open on a wide
+     screen: "wasted space as you can see on the documentation doesnt
+     fill across."
+     He is right, and the reasoning for a measure was reasoning about a
+     book. This is a runbook with tables, command blocks and
+     screenshots in it, read at a desk with a palette down one side and
+     a rail down the other. Those two are the margins. A third one made
+     of nothing, 380px of it between the cards and the rail, is not a
+     measure, it is a hole. */
   display: grid;
   /* minmax(0, 1fr) rather than the default: a grid track is as wide as
      its widest child wants to be, and one wide table inside one card

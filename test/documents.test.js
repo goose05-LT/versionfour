@@ -277,10 +277,12 @@ test('documents written before the convention are listed, not renamed', async ()
 test('a new document starts with headings and no Why', async () => {
   const { startingBody } = await import('../src/domain/documents.js');
   const how = startingBody('how-to').sections.map((s) => s.title);
-  // Prerequisites is not a heading any more. Glyn, 27/11/2026: "I
-  // think we need to combine the Overview and pre reqs." They are a
-  // list on the document instead.
-  assert.deepEqual(how, ['Overview', 'Steps', 'Internal notes']);
+  // Neither Prerequisites nor Overview is a heading any more. The
+  // first is the Before you start list, 27/11/2026, and the second is
+  // the Purpose line, 02/12/2026: both already sit above the first
+  // heading, so a section for either is the same thing written twice.
+  assert.deepEqual(how, ['Steps', 'Internal notes']);
+  assert.ok(!how.some((t) => /overview|prerequisite/i.test(t)));
   // Glyn: "The why in documentation doesnt make sense, only in
   // standards and process."
   assert.ok(!how.some((t) => /why/i.test(t)));
@@ -288,7 +290,9 @@ test('a new document starts with headings and no Why', async () => {
   // question rather than a silent absence.
   assert.ok(startingBody('how-to').sections.every((s) => s.text === null));
   assert.deepEqual(startingBody('reference').sections.map((s) => s.title),
-    ['Overview', 'Details', 'Internal notes']);
+    ['Details', 'Internal notes']);
+  assert.deepEqual(startingBody('troubleshooting').sections.map((s) => s.title),
+    ['Symptoms', 'Checks', 'Fixes', 'Internal notes']);
   // An unknown kind still gets a page worth typing into.
   assert.ok(startingBody('nonsense').sections.length > 0);
 });

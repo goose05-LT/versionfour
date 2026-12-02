@@ -11823,7 +11823,57 @@ async function openDocument(id, options = {}) {
   // it is part of what the document says.
   const crumb = document.createElement('div');
   crumb.className = 'doc-crumb';
-  crumb.append(cpButton('Back to documents', () => { readingWidth(false); back(); }));
+
+  // Where you are, and every way out of it.
+  //
+  // Glyn, 02/12/2026: "make back to doucments and navigation back to
+  // other sections a bit more obvious."
+  //
+  // There was one grey button saying Back to documents, drawn with no
+  // border and in the soft ink, which is the treatment this row gives
+  // things you are unlikely to want. Going back to the list is the
+  // thing you are most likely to want.
+  //
+  // And the second half of what he asked for is the harder one. While
+  // a document is open the client rail is put away, on purpose, so
+  // getting from a runbook to that client's networks meant finding
+  // the quiet button, then the rail, then the section. A trail answers
+  // both: it says where this document sits, and the client's name in
+  // it goes back to the client with the rail on.
+  //
+  // Real anchors, so middle click still opens a step in a new tab.
+  const trail = document.createElement('nav');
+  trail.className = 'doc-trail';
+  trail.setAttribute('aria-label', 'Where this document is');
+
+  const step = (label, href, go) => {
+    if (trail.children.length) trail.append(text('span', '/', 'trail-sep'));
+    const el = document.createElement('a');
+    el.className = 'trail-step';
+    el.append(text('span', label));
+    openable(el, href, () => { readingWidth(false); go(); });
+    trail.append(el);
+  };
+
+  if (paneId === 'knowledge-pane') {
+    step('Knowledge', routeHref('knowledge'), () => back());
+  } else {
+    // The client's name, where the page knows it. Opening a document
+    // straight from its address has not loaded a client yet, and a
+    // step labelled "undefined" is worse than one step fewer.
+    const clientName = state.client?.data?.client?.name ?? null;
+    if (state.client?.id && clientName) {
+      step(clientName, routeHref('clients', state.client.id),
+        () => openClient(state.client.id));
+    }
+    step('Documents', routeHref('clients', state.client?.id, 'documents'), () => back());
+  }
+
+  // The document itself is the last step and is not a link, because it
+  // is where you already are.
+  if (trail.children.length) trail.append(text('span', '/', 'trail-sep'));
+  trail.append(text('span', doc.title, 'trail-here'));
+  crumb.append(trail);
 
   // Two states, not a Save button. The reference has Draft, Save and
   // Preview; a section here saves itself two seconds after you stop
