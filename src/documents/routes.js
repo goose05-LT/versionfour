@@ -7,13 +7,16 @@ import * as documentStore from '../stores/documentStore.js';
 import * as documentImageStore from '../stores/documentImageStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as standardStore from '../stores/standardStore.js';
-import { requireAuth } from '../auth/guards.js';
+import * as settingsStore from '../stores/settingsStore.js';
+import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 import { ensureSelf } from '../provisioning/provisionService.js';
 import {
   KINDS, STATUSES, summarise, describedness, coverage, fileByDomain,
   bodyForStorage, addSection, removeSection, setSection, describeChange,
+  addPrerequisite, removePrerequisite,
   titleForKind, normaliseTags, startingBody, inConvention,
+  reviewMonthsFor, reviewDueFrom, normaliseReviewMonths, DEFAULT_REVIEW_MONTHS,
 } from '../domain/documents.js';
 
 const router = express.Router();
@@ -201,6 +204,43 @@ router.get('/clients/:clientId', async (req, res, next) => {
   }
 });
 
+// --- how often documentation is read again ------------------------------------
+//
+// Anybody may read the period, because every document screen has to be
+// able to say what the standard is. Only an administrator may change it.
+
+async function tenantReviewMonths(tenantId) {
+  const saved = await settingsStore.value(tenantId, settingsStore.Keys.DOCUMENT_REVIEW, null);
+  return normaliseReviewMonths(saved?.months) ?? DEFAULT_REVIEW_MONTHS;
+}
+
+router.get('/settings/review', async (req, res, next) => {
+  try {
+    return res.json({
+      months: await tenantReviewMonths(req.user.tenantId),
+      fallback: DEFAULT_REVIEW_MONTHS,
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.put('/settings/review', requireAdmin, async (req, res, next) => {
+  try {
+    const months = normaliseReviewMonths(req.body?.months);
+    if (!months) return bad(res, 'a review period is a whole number of months, 1 to 120');
+    await settingsStore.put(req.user.tenantId, settingsStore.Keys.DOCUMENT_REVIEW, { months });
+    await req.audit({
+      action: Actions.DOCUMENT_REVIEW_PERIOD_CHANGED, outcome: 'ok',
+      objectType: 'setting', objectId: settingsStore.Keys.DOCUMENT_REVIEW,
+      detail: { months },
+    });
+    return res.json({ months, fallback: DEFAULT_REVIEW_MONTHS });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.post('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
@@ -225,6 +265,12 @@ router.post('/clients/:clientId', async (req, res, next) => {
       // Anything created through this screen was written by a person. An
       // import sets its own source, and must never claim to be this one.
       source: 'hand',
+      // A document with no review date is a document nobody rereads, so
+      // one is set from the tenant period on the way in rather than
+      // left for somebody to remember.
+      reviewDue: req.body?.reviewDue
+        ?? reviewDueFrom(new Date(), await tenantReviewMonths(req.user.tenantId)),
+      reviewMonths: normaliseReviewMonths(req.body?.reviewMonths),
     }, req.user.id);
 
     await req.audit({
@@ -342,11 +388,20 @@ router.get('/:id', async (req, res, next) => {
       detail: { title: document.title, kind: document.kind },
     });
 
+    // What the standard period is and what this document uses are two
+    // different numbers, and the screen has to be able to say which it
+    // is looking at, so both go out.
+    const tenantMonths = await tenantReviewMonths(req.user.tenantId);
     return res.json({
       document,
       state: summarise(document, { systemName: document.systemName }),
       content: describedness(document.body),
       versionCount: history.length,
+      review: {
+        tenantMonths,
+        months: reviewMonthsFor(document, tenantMonths),
+        overridden: normaliseReviewMonths(document.reviewMonths) !== null,
+      },
     });
   } catch (err) {
     return handle(err, res, next);
@@ -364,6 +419,22 @@ router.patch('/:id', async (req, res, next) => {
     const data = { ...req.body };
     if (data.body) data.body = bodyForStorage(data.body);
     if (data.tags !== undefined) data.tags = normaliseTags(data.tags);
+    // Null is a real instruction here: it puts the document back on
+    // whatever Admin says, which is not the same as twelve months.
+    if (data.reviewMonths !== undefined) {
+      data.reviewMonths = normaliseReviewMonths(data.reviewMonths);
+    }
+    // "I have just read this." The date it pushes out to is worked out
+    // here from the period, never sent by the browser, because a date
+    // the client computed is a date the client can get wrong.
+    if (req.body?.reviewedNow) {
+      const months = reviewMonthsFor(
+        { reviewMonths: data.reviewMonths ?? before.reviewMonths },
+        await tenantReviewMonths(req.user.tenantId),
+      );
+      data.reviewDue = reviewDueFrom(new Date(), months);
+      delete data.reviewedNow;
+    }
 
     // The convention holds on a rename and on a change of kind, which
     // is the moment a "How to" becomes a reference and keeps the wrong
@@ -466,6 +537,30 @@ router.patch('/:id/sections/:key', async (req, res, next) => {
 router.delete('/:id/sections/:key', async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => removeSection(body, req.params.key));
+    return document ? res.json({ document }) : undefined;
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- what you need before you start ------------------------------------------
+//
+// A list rather than a section. The same save path as a section, so it
+// goes through the same optimistic concurrency check and lands in the
+// same version history.
+
+router.post('/:id/prerequisites', async (req, res, next) => {
+  try {
+    const document = await saveBody(req, res, (body) => addPrerequisite(body, req.body?.text));
+    return document ? res.status(201).json({ document }) : undefined;
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/:id/prerequisites/:key', async (req, res, next) => {
+  try {
+    const document = await saveBody(req, res, (body) => removePrerequisite(body, req.params.key));
     return document ? res.json({ document }) : undefined;
   } catch (err) {
     return handle(err, res, next);

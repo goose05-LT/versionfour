@@ -627,3 +627,92 @@ inside one card pushed every card past the edge of the window:
 `grid-template-columns: minmax(0, 1fr)` on both the sheet and the
 section stack. And `.doc-head` was already a class on this screen, a
 flex row used by sites, so the header card is `.doc-top`.
+
+## Before you start, the editor where you are, and when to read
+   it again, 02/12/2026
+
+Glyn, four things at once: "I think we need to combine the Overview
+and pre reqs... Pre reqs would be a list item on the side or sitting
+at the top? Something really easy to see right... I would also look
+to have the editor show under each section. As I have to scroll to
+the top to add a heading etc... Review dates should be set to be 12
+month on last review... we should be able to set that in the backend
+or override at document level... Another thing I want for the whole
+platform is to be able to middle click and open in new tab."
+
+### Prerequisites stop being a section
+
+A how-to now starts with Overview, Steps and Internal notes. The
+fourth one is gone, because a prerequisite is not prose. It is a
+short list of things that must be true before the job starts, and a
+section of free text is the wrong shape for a list somebody has to
+check off at 2am.
+
+They live in a card of their own above Overview, called "Before you
+start", with one line and an Add button. Not in the rail: the rail
+is grey labels about the document, and "you need Xero access" is not
+about the document, it is the first thing the job needs.
+
+They are drawn as empty squares, not checkboxes, and they do not
+tick. The tick belongs to a process run, and that decision has not
+changed; the card says so underneath. An empty card says "Nothing
+listed. That is not the same as needing nothing: it means nobody has
+said", because absent is not empty.
+
+In the body they are `prerequisites: [{ key, text }]` beside
+`sections`, deduped, capped at twenty, and `bodyForStorage` is the
+one place that decides what reaches the column. Two routes,
+`POST /:id/prerequisites` and `DELETE /:id/prerequisites/:key`, so
+adding one is not a whole-document save and cannot lose somebody
+else's paragraph.
+
+Existing documents are not rewritten. "How to replace a failed UniFi
+access point" still carries a hand-written Prerequisites section,
+and it still renders as the section it is. Hand-written beats
+imported, and a template change is not a reason to edit what
+somebody typed.
+
+### The editor sits under the heading it edits
+
+One toolbar at the top of a long page means scrolling back to it to
+make a heading. So the toolbar is inside the section, shown when
+that section is being written in and hidden otherwise, and the focus
+handler closes any other open one so there is never a choice of
+which toolbar is live.
+
+### Three decisions about reviewing, not one field
+
+"Review every twelve months" is three separate facts and they are
+kept separate.
+
+- The tenant period, in `settings` under `document_review`, set in
+  Admin, Documents. One small number, so settings is the right home.
+- The document override, `documents.review_months`, nullable. Null
+  means "use whatever Admin says", which is a different fact from
+  "twelve months, chosen deliberately", and the select shows the
+  difference: blank reads "Every 12 months, as Admin says".
+- The date itself, `review_due`, which is just a date.
+
+"Read it just now" is a button rather than a date picker, and the
+new date is worked out on the server from the server's clock. A
+technician with a wrong machine clock must not be able to push a
+review out a year by pressing a button.
+
+Changing the tenant period moves the review date of every document
+that has not overridden it, so it gets its own audit action,
+`document.review.period.changed`.
+
+### Middle click, everywhere
+
+A `<button>` cannot be opened in a new tab. The nav, the side navs
+and every document row were buttons, so they are anchors now, with a
+real href built by `routeHref(...)` and `openable()` doing the rest:
+left click with no modifier is handled in the page, and ctrl, cmd,
+shift, middle and right click are left alone for the browser.
+
+That only works if the href means something on a cold load, so
+`restoreRoute` learned `#/clients/<id>/documents/<docId>` and
+`#/knowledge/<id>` and opens the document straight off, and
+`openDocument` writes its own route. Opening the admin section in a
+second tab while staying on a document is now the ordinary browser
+behaviour rather than something the application has to offer.

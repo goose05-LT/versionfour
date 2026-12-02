@@ -226,6 +226,39 @@ function setRoute(...parts) {
   }
 }
 
+// The same address setRoute would write, as a string you can put on a
+// link.
+function routeHref(...parts) {
+  const path = parts.filter(Boolean).map(encodeURIComponent).join('/');
+  return path ? `#/${path}` : '#/';
+}
+
+// Anything you can open is a link.
+//
+// Glyn, 27/11/2026: "I want for the whole platform to be able to middle
+// click and open in new tab. So, if I want to stay on document page but
+// open the admin section in new tab, I should be able to use middle
+// click or right click etc."
+//
+// A div with a click handler cannot do that, and no amount of styling
+// makes it. These are real anchors with a real href, so middle click,
+// ctrl click, right click and "open link in new tab" are the browser's
+// again. The one click we take over is the plain left one, because
+// drawing the screen in place beats reloading the whole application.
+function openable(element, href, onOpen) {
+  element.setAttribute('href', href);
+  element.addEventListener('click', (event) => {
+    if (event.defaultPrevented) return;
+    // Every other button, and every modifier, is the browser's way of
+    // saying "not here", so it gets what it asked for.
+    if (event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpen();
+  });
+  return element;
+}
+
 function readRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   if (!raw) return [];
@@ -256,6 +289,19 @@ async function restoreRoute() {
     // of the route is that it says where you are.
     if (state.client.id === second) return;
     showView('clients');
+    return;
+  }
+
+  // One universal document, by its own address.
+  if (first === 'knowledge' && second) {
+    showView('knowledge', { load: false });
+    await openDocument(second, {
+      paneId: 'knowledge-pane', back: () => loadKnowledge(),
+    });
+    // A document that has been deleted, or an id somebody mistyped,
+    // must not leave an empty screen behind: openDocument says so and
+    // returns, and the list is a better place to land than nothing.
+    if (!$('knowledge-pane').querySelector('.doc-sheet')) loadKnowledge();
     return;
   }
 
@@ -295,8 +341,8 @@ function showView(name, { load = true } = {}) {
   if (name !== 'client' && name !== 'admin') setRoute(name);
   // Only the top bar. The client page and the admin section have side navs
   // of their own, and they mark their own current item.
-  for (const button of document.querySelectorAll('header nav button')) {
-    button.setAttribute('aria-current', String(button.dataset.view === name));
+  for (const link of document.querySelectorAll('header nav a[data-view]')) {
+    link.setAttribute('aria-current', String(link.dataset.view === name));
   }
   if (!load) return;
   // The admin sections live inside the admin shell, so showing one of them
@@ -315,8 +361,8 @@ function showView(name, { load = true } = {}) {
   if (name === 'connectors') loadConnectors();
 }
 
-for (const button of document.querySelectorAll('nav button')) {
-  button.addEventListener('click', () => showView(button.dataset.view));
+for (const link of document.querySelectorAll('header nav a[data-view]')) {
+  openable(link, routeHref(link.dataset.view), () => showView(link.dataset.view));
 }
 
 // --- our own company --------------------------------------------------------
@@ -8488,6 +8534,9 @@ const ADMIN_SECTIONS = [
   // What every tenant of VersionFour starts with, and what has not
   // arrived yet. Configuration rather than client data, so Admin.
   { key: 'catalogue', name: 'Catalogue' },
+  // How documentation behaves, tenant wide. One number today, and the
+  // place the next one goes.
+  { key: 'documents', name: 'Documents' },
   // Asset types are configuration, not client data: what VersionFour
   // captures about a thing, and the fields it captures. It sat in the top
   // bar while it still held the type map, and the map has moved to Import.
@@ -8529,12 +8578,11 @@ function drawAdminNav() {
   const nav = $('admin-nav');
   nav.replaceChildren();
   for (const section of ADMIN_SECTIONS) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.setAttribute('aria-current', String(section.key === state.admin.section));
-    button.append(text('span', section.name));
-    button.addEventListener('click', () => showAdminSection(section.key));
-    nav.append(button);
+    const link = document.createElement('a');
+    link.setAttribute('aria-current', String(section.key === state.admin.section));
+    link.append(text('span', section.name));
+    openable(link, routeHref('admin', section.key), () => showAdminSection(section.key));
+    nav.append(link);
   }
 }
 
@@ -8552,9 +8600,69 @@ function showAdminSection(key) {
   if (key === 'roles') renderRoles();
   if (key === 'systems') renderSystems();
   if (key === 'catalogue') renderCatalogue();
+  if (key === 'documents') renderDocumentSettings();
   if (key === 'assets') loadAssets();
   if (key === 'integrations') loadConnectors();
   if (key === 'audit') loadAudit({ reset: true });
+}
+
+// --- how documentation behaves --------------------------------------------------
+//
+// Glyn, 27/11/2026: "review documents every 12 months or period set in
+// admin under document management. Then at document level override."
+//
+// So the standard period lives here and every document follows it
+// unless somebody has said otherwise about that one. Changing it does
+// not reach back and move dates that are already set: a review date
+// somebody is working to is a date, not a derivation, and silently
+// moving it is exactly the kind of thing that makes a date untrusted.
+async function renderDocumentSettings() {
+  const holder = $('admin-documents');
+  holder.replaceChildren();
+
+  const card = cpCard('How often documentation is read again');
+  holder.append(card);
+  card.append(text('p',
+    'Every document gets a review date this far ahead when it is created, and this is the period the "read it just now" button on a document uses. One document can be set to its own period, and that one is left alone.',
+    'muted'));
+
+  let current;
+  try {
+    current = await api('/api/documents/settings/review');
+  } catch (err) {
+    card.append(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const row = document.createElement('div');
+  row.className = 'toolbar';
+  card.append(row);
+
+  const months = document.createElement('select');
+  for (const value of [3, 6, 12, 18, 24, 36]) {
+    const option = document.createElement('option');
+    option.value = String(value);
+    option.textContent = `Every ${value} months`;
+    if (value === current.months) option.selected = true;
+    months.append(option);
+  }
+  row.append(text('label', 'Read it again', 'field-label'));
+  row.append(months);
+  row.append(cpButton('Save', async () => {
+    try {
+      await api('/api/documents/settings/review', {
+        method: 'PUT', body: { months: Number(months.value) },
+      });
+      toast('Saved', 'ok');
+      renderDocumentSettings();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }));
+
+  card.append(text('p',
+    `Documents already carrying a review date keep it. This changes what a new document is given and what "read it just now" works out, not dates somebody is already working to.`,
+    'muted'));
 }
 
 // --- roles --------------------------------------------------------------------
@@ -9675,6 +9783,9 @@ async function openClient(id, section = 'overview', detail = null) {
     // another client's is not reachable this way: the server checks
     // every read, and an id that does not belong here 404s.
     site: section === 'sites' ? detail : null,
+    // And which document. A runbook is the thing people send each
+    // other links to, so it needs an address of its own.
+    document: section === 'documents' ? detail : null,
   };
   // A filter belongs to the client it was set on. Carrying it to the next
   // one shows an empty table for a client that has plenty.
@@ -9821,24 +9932,23 @@ function drawClientNav() {
     if (!expanded) continue;
 
     for (const section of group.sections) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.setAttribute('aria-current', String(section.key === state.client.section));
-      if (section.soon) button.classList.add('is-soon');
-      button.append(text('span', section.name));
+      const link = document.createElement('a');
+      link.setAttribute('aria-current', String(section.key === state.client.section));
+      if (section.soon) link.classList.add('is-soon');
+      link.append(text('span', section.name));
       // A count that has not been established yet is simply absent. Drawing
       // a nought for something nobody has loaded is a claim, not a count.
       const n = state.client.counts[section.key];
-      if (section.soon) button.append(text('span', 'soon', 'n'));
-      else if (n !== undefined) button.append(text('span', String(n), 'n'));
-      button.addEventListener('click', () => {
+      if (section.soon) link.append(text('span', 'soon', 'n'));
+      else if (n !== undefined) link.append(text('span', String(n), 'n'));
+      openable(link, routeHref('clients', state.client.id, section.key), () => {
         // Sites on the rail means the list of them, even when one is
         // open. The open site is reached by its own route or by
         // clicking it, not by the rail quietly remembering.
         if (section.key === 'sites') state.client.site = null;
         showClientSection(section.key);
       });
-      nav.append(button);
+      nav.append(link);
     }
   }
 }
@@ -9865,10 +9975,14 @@ async function showClientSection(key) {
   // from the rail means the list, which is what the word on the rail
   // says: a site is reopened by its route, not by remembering.
   if (key !== 'sites') state.client.site = null;
-  // The open site is part of where you are, so it goes in the address
-  // bar: a refresh on a site comes back to that site.
+  if (key !== 'documents') state.client.document = null;
+  // The open site, or the open document, is part of where you are, so
+  // it goes in the address bar: a refresh comes back to it, and a link
+  // to it opens it.
   setRoute('clients', state.client.data?.client?.id, key,
-    key === 'sites' ? state.client.site : null);
+    (key === 'sites' && state.client.site)
+    || (key === 'documents' && state.client.document)
+    || null);
   drawClientNav();
   const pane = $('cp-pane');
   pane.replaceChildren();
@@ -9886,7 +10000,11 @@ async function showClientSection(key) {
     case 'users': return renderClientContacts(pane, data);
     case 'plan': return openClientPlan(data.client.id, pane);
     case 'standards': return openClientAlignment(data.client.id, pane);
-    case 'documents': return renderClientDocuments(pane);
+    case 'documents': return state.client.document
+      ? openDocument(state.client.document, {
+        back: () => { state.client.document = null; return refreshClientSection(); },
+      })
+      : renderClientDocuments(pane);
     case 'networks': return renderClientNetworks(pane);
     case 'processes': return renderClientProcesses(pane, data);
     case 'assets': return renderClientAssets(pane, data);
@@ -10114,7 +10232,8 @@ async function renderClientDocuments(pane) {
     const list = document.createElement('div');
     list.className = 'doc-list';
     for (const document_ of group.documents) {
-      const el = document.createElement('div');
+      // An anchor, so middle click opens it in a tab like any link.
+      const el = document.createElement('a');
       el.className = 'doc clickable';
       if (!document_.state.content.explained) el.classList.add('is-empty');
       if (document_.state.review.state === 'overdue') el.classList.add('is-overdue');
@@ -10133,7 +10252,8 @@ async function renderClientDocuments(pane) {
       meta.push(when(document_.updatedAt) ?? '');
       el.append(text('div', meta.filter(Boolean).join(' · '), 'doc-meta'));
 
-      el.addEventListener('click', () => openDocument(document_.id));
+      openable(el, routeHref('clients', state.client.id, 'documents', document_.id),
+        () => openDocument(document_.id));
       list.append(el);
     }
     card_.append(list);
@@ -10167,6 +10287,9 @@ function knowledgeChrome(show) {
 async function loadKnowledge() {
   const pane = $('knowledge-pane');
   knowledgeChrome(true);
+  // The list is #/knowledge, whichever way we got back to it, or the
+  // address bar goes on claiming to be on the document you just left.
+  setRoute('knowledge');
   pane.replaceChildren(text('p', 'Reading...', 'muted'));
   await ensureDocKinds();
 
@@ -10258,7 +10381,7 @@ async function loadKnowledge() {
     const list = document.createElement('div');
     list.className = 'doc-list';
     for (const doc of group.docs) {
-      const el = document.createElement('div');
+      const el = document.createElement('a');
       el.className = 'doc clickable is-universal';
       if (!doc.content?.explained) el.classList.add('is-empty');
       if (doc.status === 'draft') el.classList.add('is-draft');
@@ -10276,7 +10399,7 @@ async function loadKnowledge() {
         doc.reviewDue ? `read again by ${String(doc.reviewDue).slice(0, 10)}` : null,
         when(doc.updatedAt),
       ].filter(Boolean).join(' · '), 'doc-meta'));
-      el.addEventListener('click', () => openDocument(doc.id, {
+      openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id, {
         paneId: 'knowledge-pane', back: () => loadKnowledge(),
       }));
       list.append(el);
@@ -10334,7 +10457,7 @@ function drawUniversalGroup(pane, result, client) {
   const list = document.createElement('div');
   list.className = 'doc-list';
   for (const doc of universal) {
-    const el = document.createElement('div');
+    const el = document.createElement('a');
     el.className = 'doc clickable is-universal';
     const line = document.createElement('div');
     line.className = 'doc-head';
@@ -10344,7 +10467,7 @@ function drawUniversalGroup(pane, result, client) {
     if (doc.summary) el.append(text('div', doc.summary, 'muted'));
     el.append(text('div', [doc.domainName, `written by ${doc.createdByName ?? 'somebody who has left'}`]
       .filter(Boolean).join(' · '), 'doc-meta'));
-    el.addEventListener('click', () => openDocument(doc.id));
+    openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id));
     list.append(el);
   }
   card.append(list);
@@ -10492,6 +10615,19 @@ async function documentAside(doc, result, reopen, live) {
   aside.append(text('label', 'Tags', 'field-label'));
   aside.append(tags);
 
+  // When it is read again, and how often.
+  //
+  // Glyn, 27/11/2026: "Review dates should be set to be 12 month on
+  // last review. Now, we should be able to set that in the backend or
+  // override at document level."
+  //
+  // Three controls, because there are three different decisions: the
+  // date this one is due, how often this one comes round, and "I have
+  // just read it". The third is the one people will actually press,
+  // and it works out its own date on the server from the period, so a
+  // browser with the wrong clock cannot push a review out a year.
+  const period = result?.review ?? { tenantMonths: 12, months: 12, overridden: false };
+
   const review = document.createElement('input');
   review.type = 'date';
   review.value = doc.reviewDue ? String(doc.reviewDue).slice(0, 10) : '';
@@ -10501,6 +10637,33 @@ async function documentAside(doc, result, reopen, live) {
   if (!doc.reviewDue) {
     aside.append(text('p', 'Nobody has said when this should be read again.', 'muted'));
   }
+
+  // save() reopens the page itself, so nothing here does it twice.
+  const didRead = cpButton(`Read it just now, due again in ${period.months} months`,
+    () => save({ reviewedNow: true }), 'small');
+  didRead.className = 'small read-again';
+  aside.append(didRead);
+
+  // How often, for this document. Null is "whatever Admin says", which
+  // is a different fact from the same number chosen deliberately: move
+  // the standard period and this one moves with it.
+  const every = document.createElement('select');
+  const standard = document.createElement('option');
+  standard.value = '';
+  standard.textContent = `Every ${period.tenantMonths} months, as Admin says`;
+  every.append(standard);
+  for (const months of [3, 6, 12, 24, 36]) {
+    const option = document.createElement('option');
+    option.value = String(months);
+    option.textContent = `Every ${months} months, just this one`;
+    if (period.overridden && period.months === months) option.selected = true;
+    every.append(option);
+  }
+  every.addEventListener('change', () => save({
+    reviewMonths: every.value ? Number(every.value) : null,
+  }));
+  aside.append(text('label', 'How often', 'field-label'));
+  aside.append(every);
 
   if (doc.scope !== 'universal') {
     const sites = state.client?.data?.sites ?? [];
@@ -10697,7 +10860,13 @@ function regrowOnResize(sheet) {
 }
 
 async function openDocument(id, options = {}) {
-  const { paneId = 'cp-pane', back = () => refreshClientSection() } = options;
+  // Going back means the list, so the open document is forgotten
+  // first. Without that, refreshing the section reopens the document
+  // the rail just closed.
+  const { paneId = 'cp-pane', back = () => {
+    state.client.document = null;
+    return refreshClientSection();
+  } } = options;
   const pane = $(paneId);
   let result;
   try {
@@ -10710,6 +10879,16 @@ async function openDocument(id, options = {}) {
   await ensureDocKinds();
   const doc = result.document;
   const reopen = () => openDocument(id, options);
+
+  // A document is a place, so the address bar says which one. Refresh
+  // on a runbook and the runbook comes back; send somebody the address
+  // and they land on it rather than on a list.
+  if (paneId === 'knowledge-pane') {
+    setRoute('knowledge', doc.id);
+  } else if (state.client.id) {
+    state.client.document = doc.id;
+    setRoute('clients', state.client.id, 'documents', doc.id);
+  }
   pane.replaceChildren();
   readingWidth(true);
   if (paneId === 'knowledge-pane') knowledgeChrome(false);
@@ -10890,12 +11069,15 @@ async function openDocument(id, options = {}) {
 
   if (flags.childElementCount) head.append(flags);
 
-  // The writing. One toolbar above the cards acting on whichever
-  // section has the cursor, then the sections, then one way to add
-  // another. There was a rule across the page here to separate the
-  // filing from the writing; the gap between two cards does that now.
+  // What you need before you start, directly under the title, which is
+  // where somebody about to do the thing is looking.
+  sheet.append(prerequisiteCard(doc, result, reopen, live));
+
+  // The writing. The toolbar is no longer up here: Glyn, 27/11/2026,
+  // "I would also look to have the editor show under each section. As
+  // I have to scroll to the top to add a heading etc." So each section
+  // carries its own, under its heading, in the card you are typing in.
   const sections = Array.isArray(doc.body?.sections) ? doc.body.sections : [];
-  sheet.append(documentToolbar(doc, live));
 
   const surface = document.createElement('div');
   surface.className = 'doc-surface';
@@ -11076,6 +11258,103 @@ async function saveSection(doc, section, live, patch) {
 // editing state is deliberately not a box: same font, same size, same
 // line height, no border, so the words do not move when you click
 // them.
+// What you need before you start.
+//
+// Glyn, 27/11/2026: "I think we need to combine the Overview and pre
+// reqs. Maybe pre reqs are an add which adds it as a checkable item on
+// the overview section, or on the side? ... Pre reqs would be a list
+// item on the side or sitting at the top? Something really easy to see
+// right."
+//
+// At the top, not the side. The rail is 280px of small grey labels
+// about the document; "you need Xero access before you start" is not
+// about the document, it is the first thing the job needs, and a
+// person about to do the job is looking at the middle of the screen.
+//
+// Squares, not checkboxes. Glyn settled this one already: the tick
+// belongs to a process run, not a document. A document says what is
+// needed; a run of the process records who confirmed it, when, and at
+// which client. A box you could tick here would be one answer for 64
+// clients.
+function prerequisiteCard(doc, result, reopen, live) {
+  const card = document.createElement('div');
+  card.className = 'doc-card doc-prereq';
+
+  const head = document.createElement('div');
+  head.className = 'doc-prereq-head';
+  head.append(text('h2', 'Before you start'));
+  card.append(head);
+
+  const items = Array.isArray(doc.body?.prerequisites) ? doc.body.prerequisites : [];
+
+  if (!items.length) {
+    card.append(text('p',
+      'Nothing listed. That is not the same as needing nothing: it means nobody has said.',
+      'muted doc-prereq-none'));
+  }
+
+  const list = document.createElement('ul');
+  list.className = 'prereq-list';
+  card.append(list);
+
+  for (const item of items) {
+    const row = document.createElement('li');
+    row.append(text('span', item.text, 'prereq-text'));
+    const drop = cpButton('Remove', async () => {
+      try {
+        const payload = await api(`/api/documents/${doc.id}/prerequisites/${encodeURIComponent(item.key)}`, {
+          method: 'DELETE', body: { version: live.version },
+        });
+        live.version = payload.document.version;
+        doc.body = payload.document.body;
+        reopen();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    }, 'small quiet');
+    drop.title = `Take "${item.text}" off the list`;
+    row.append(drop);
+    list.append(row);
+  }
+
+  // One line, typed and entered. Not a dialog: adding four things you
+  // need before you start should be four lines of typing, not four
+  // trips through a modal.
+  const add = document.createElement('form');
+  add.className = 'prereq-add';
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.placeholder = 'Something you need first, then Enter';
+  field.setAttribute('aria-label', 'Add something you need before you start');
+  add.append(field);
+  add.append(cpButton('Add', null, 'small'));
+  add.querySelector('button').type = 'submit';
+  add.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const wanted = field.value.trim();
+    if (!wanted) return;
+    try {
+      const payload = await api(`/api/documents/${doc.id}/prerequisites`, {
+        method: 'POST', body: { text: wanted, version: live.version },
+      });
+      live.version = payload.document.version;
+      doc.body = payload.document.body;
+      reopen();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  card.append(add);
+
+  if (items.length) {
+    card.append(text('p',
+      'Confirming these against a client happens on a run of the process this supports, which records who did it and when.',
+      'muted doc-note'));
+  }
+
+  return card;
+}
+
 function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   const block = document.createElement('section');
   block.className = 'doc-card doc-block';
@@ -11108,6 +11387,14 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   remove.title = `Remove the ${section.title} section`;
   head.append(remove);
   block.append(head);
+
+  // The editor belongs to the section, not to the page. There was one
+  // strip stuck to the top of the screen, which meant scrolling back
+  // up to make a heading in the section you were already typing in.
+  // This one is in the card, under the heading, and it is only drawn
+  // out when that card is the one being written in.
+  const tools = documentToolbar(doc, live);
+  block.append(tools);
 
   const read = document.createElement('div');
   read.className = 'md doc-read';
@@ -11191,6 +11478,12 @@ function documentBlock(doc, section, live, reopen, { editing = false } = {}) {
   read.addEventListener('click', () => setEditing(true));
   write.addEventListener('focus', () => {
     live.focus = write;
+    // One editor at a time. Blur normally closes the last one, but a
+    // window that never had focus never fires it, and two open
+    // toolbars is the form this was getting away from.
+    for (const other of block.parentElement?.querySelectorAll('.doc-block.is-editing') ?? []) {
+      if (other !== block) other.classList.remove('is-editing');
+    }
     block.classList.add('is-editing');
   });
   write.addEventListener('input', () => { grow(); touched(); });

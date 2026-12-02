@@ -6,6 +6,8 @@ import {
   bodyForStorage,
   addSection,
   removeSection,
+  addPrerequisite,
+  removePrerequisite,
   setSection,
   describedness,
   reviewState,
@@ -28,7 +30,7 @@ const RUNBOOK = {
 
 test('a body that is null, a string or an array still comes back as sections', () => {
   for (const rubbish of [null, undefined, 'hello', [1, 2], 42]) {
-    assert.deepEqual(normaliseBody(rubbish), { sections: [] });
+    assert.deepEqual(normaliseBody(rubbish), { sections: [], prerequisites: [] });
   }
 });
 
@@ -272,7 +274,10 @@ test('documents written before the convention are listed, not renamed', async ()
 test('a new document starts with headings and no Why', async () => {
   const { startingBody } = await import('../src/domain/documents.js');
   const how = startingBody('how-to').sections.map((s) => s.title);
-  assert.deepEqual(how, ['Overview', 'Prerequisites', 'Steps', 'Internal notes']);
+  // Prerequisites is not a heading any more. Glyn, 27/11/2026: "I
+  // think we need to combine the Overview and pre reqs." They are a
+  // list on the document instead.
+  assert.deepEqual(how, ['Overview', 'Steps', 'Internal notes']);
   // Glyn: "The why in documentation doesnt make sense, only in
   // standards and process."
   assert.ok(!how.some((t) => /why/i.test(t)));
@@ -300,4 +305,78 @@ test('the kinds say what shape a document is, never what it is about', async () 
   // "backup" was a kind, a technology domain and a tag at once.
   assert.deepEqual(KINDS.map((k) => k.key), ['how-to', 'troubleshooting', 'reference']);
   assert.ok(!KINDS.some((k) => ['backup', 'access', 'licensing'].includes(k.key)));
+});
+
+// --- what you need before you start ------------------------------------------
+
+test('a prerequisite is an item on the document, not a heading full of prose', () => {
+  let body = bodyForStorage({ sections: [{ title: 'Steps', text: 'Do it.' }] });
+  assert.deepEqual(body.prerequisites, []);
+
+  body = addPrerequisite(body, '  Employment Hero Payroll access  ');
+  body = addPrerequisite(body, 'Xero access');
+  assert.deepEqual(body.prerequisites.map((p) => p.text),
+    ['Employment Hero Payroll access', 'Xero access']);
+  // Keys are slugs, so removing one is not a guess about position.
+  assert.deepEqual(body.prerequisites.map((p) => p.key),
+    ['employment-hero-payroll-access', 'xero-access']);
+  // Adding one leaves the writing alone.
+  assert.equal(body.sections[0].text, 'Do it.');
+
+  body = removePrerequisite(body, 'xero-access');
+  assert.deepEqual(body.prerequisites.map((p) => p.text), ['Employment Hero Payroll access']);
+});
+
+test('a prerequisite with no words, or one already on the list, is refused', () => {
+  const body = addPrerequisite(bodyForStorage({}), 'Xero access');
+  assert.throws(() => addPrerequisite(body, '   '), /needs some words/);
+  assert.throws(() => addPrerequisite(body, 'Xero access'), /already on the list/);
+  assert.throws(() => removePrerequisite(body, 'nope'), /no such prerequisite/);
+});
+
+test('the prerequisites survive every other edit to the body', () => {
+  let body = addPrerequisite(bodyForStorage({ sections: [{ title: 'Steps' }] }), 'Xero access');
+  body = addSection(body, 'Internal notes');
+  assert.equal(body.prerequisites.length, 1, 'adding a section kept them');
+  body = setSection(body, 'steps', { text: 'One.' });
+  assert.equal(body.prerequisites.length, 1, 'writing in a section kept them');
+  body = removeSection(body, 'internal-notes');
+  assert.equal(body.prerequisites.length, 1, 'removing a section kept them');
+});
+
+// --- how often it is read again -----------------------------------------------
+
+test('the review period is the document, then Admin, then twelve months', async () => {
+  const { reviewMonthsFor, normaliseReviewMonths, DEFAULT_REVIEW_MONTHS } =
+    await import('../src/domain/documents.js');
+
+  assert.equal(DEFAULT_REVIEW_MONTHS, 12);
+  // Nobody has said anything anywhere.
+  assert.equal(reviewMonthsFor({}, null), 12);
+  // Admin has.
+  assert.equal(reviewMonthsFor({}, 6), 6);
+  // And this document says otherwise, which is the whole point of the
+  // override.
+  assert.equal(reviewMonthsFor({ reviewMonths: 24 }, 6), 24);
+
+  // Null is "use whatever Admin says", and rubbish is treated the same
+  // way rather than being honoured as a period.
+  assert.equal(normaliseReviewMonths(null), null);
+  assert.equal(normaliseReviewMonths(''), null);
+  assert.equal(normaliseReviewMonths(0), null);
+  assert.equal(normaliseReviewMonths(-3), null);
+  assert.equal(normaliseReviewMonths(1.5), null);
+  assert.equal(normaliseReviewMonths(999), null);
+  assert.equal(normaliseReviewMonths('18'), 18);
+});
+
+test('a review done today is due again a whole number of months later', async () => {
+  const { reviewDueFrom } = await import('../src/domain/documents.js');
+  assert.equal(reviewDueFrom('2026-11-27', 12), '2027-11-27');
+  assert.equal(reviewDueFrom('2026-11-27', 6), '2027-05-27');
+  // Months, not 365 days, so the date of the month holds year on year
+  // rather than drifting a day at a time.
+  assert.equal(reviewDueFrom('2028-02-29', 12), '2029-03-01');
+  // A period nobody set still produces a date rather than nothing.
+  assert.equal(reviewDueFrom('2026-11-27', null), '2027-11-27');
 });

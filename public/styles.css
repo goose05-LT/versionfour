@@ -597,14 +597,29 @@ button.primary:hover:not(:disabled) {
   border-color: var(--brand-dark);
 }
 
-button.link {
+/* Navigation is anchors, not buttons, so middle click and "open in a
+   new tab" are the browser's job again. They are drawn as the buttons
+   they replaced, which is what the extra three lines are for. */
+button.link,
+a.link {
+  font: inherit;
+  font-weight: 600;
   border: none;
+  border-radius: var(--radius-sm);
   background: none;
   color: var(--ink-soft);
+  text-decoration: none;
+  cursor: pointer;
   padding: 4px 8px;
 }
 
-button.link[aria-current="true"] { color: var(--ink); background: var(--surface-sunk); }
+button.link[aria-current="true"],
+a.link[aria-current="true"] { color: var(--ink); background: var(--surface-sunk); }
+
+a.link:focus-visible {
+  outline: 2px solid var(--brand-dark);
+  outline-offset: 1px;
+}
 
 button.small { padding: 3px 9px; font-size: 13px; font-weight: 500; }
 button.danger { color: var(--bad); }
@@ -1404,7 +1419,10 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   box-shadow: var(--shadow);
 }
 
-.client-nav button {
+.client-nav button,
+.client-nav a {
+  font: inherit;
+  text-decoration: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1419,8 +1437,10 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 14px;
   cursor: pointer;
 }
-.client-nav button:hover { background: var(--surface-sunk); color: var(--ink); }
-.client-nav button[aria-current="true"] {
+.client-nav button:hover,
+.client-nav a:hover { background: var(--surface-sunk); color: var(--ink); }
+.client-nav button[aria-current="true"],
+.client-nav a[aria-current="true"] {
   background: var(--surface-sunk);
   color: var(--ink);
   font-weight: 600;
@@ -1505,7 +1525,8 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* The children of an open group, indented so the band above them reads
    as what they belong to. */
 .client-nav .nav-group[aria-expanded="true"] + button { margin-top: 2px; }
-.client-nav button:not(.nav-group) { margin-left: 10px; width: calc(100% - 10px); }
+.client-nav button:not(.nav-group),
+.client-nav a:not(.nav-group) { margin-left: 10px; width: calc(100% - 10px); }
 .client-nav .nav-group .chev {
   font-size: 10px;
   color: var(--ink-faint);
@@ -1601,7 +1622,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 .doc-list { display: grid; gap: 8px; }
 
+/* A document row is an anchor, because opening one in a new tab is
+   the most ordinary thing somebody wants to do with a list of
+   documents. It is drawn exactly as the div it replaced. */
 .doc {
+  color: inherit;
+  text-decoration: none;
   display: grid;
   gap: 4px;
   border: 1px solid var(--border);
@@ -2179,27 +2205,32 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-flag.warn { border-left-color: var(--warn); }
 .doc-flag.bad { border-left-color: var(--bad); }
 
-/* One strip, sticky inside the sheet, acting on whichever section has
-   the cursor. A pill rather than a bar: it is a tool that belongs to
-   the person, not chrome that belongs to the page, and it stays quiet
-   until the sheet is being used. */
+/* The editor, inside the section it edits.
+ *
+ * Glyn, 27/11/2026: "I would also look to have the editor show under
+ * each section. As I have to scroll to the top to add a heading etc.
+ * The editor is a bit small and discrete."
+ *
+ * It was one pill stuck to the top of the screen, which meant leaving
+ * the paragraph you were typing in to reach the button that changes
+ * it. Now there is one per section, under the heading, and it is drawn
+ * only on the card being written in: a toolbar on four cards at once
+ * is the form again.
+ *
+ * Bigger, and not hiding. It sits on the sunk colour with a border, so
+ * it reads as a thing you press rather than four grey smudges. */
 .doc-toolbar {
-  position: sticky;
-  top: 8px;
-  z-index: 3;
-  display: flex;
+  display: none;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
-  width: max-content;
-  max-width: 100%;
-  padding: 4px 8px;
-  margin: 0;
-  background: var(--surface);
+  padding: 6px 10px;
+  margin: 0 0 14px;
+  background: var(--surface-sunk);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  box-shadow: var(--shadow);
+  border-radius: 10px;
 }
+.doc-block.is-editing .doc-toolbar { display: flex; }
 
 .tool-group { display: flex; gap: 2px; }
 .tool-group + .tool-group {
@@ -2211,22 +2242,19 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 26px;
+  width: 34px;
+  height: 32px;
   padding: 0;
   border: 1px solid transparent;
   background: none;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   border-radius: var(--radius-sm);
-  transition: color 140ms ease;
+  transition: color 140ms ease, background 140ms ease;
 }
-/* The strip is opaque, because it is sticky and a see through pill
-   scrolling over a heading is worse than a loud one. It is the icons
-   that are quiet, and they come up when the sheet is in use. */
-.doc-sheet:hover .tool,
-.doc-sheet:focus-within .tool { color: var(--ink-soft); }
-.tool svg { width: 17px; height: 17px; }
-.tool:hover { background: var(--surface-sunk); color: var(--brand-text); }
+/* No more hiding. The toolbar only appears on the section being
+   written in, so by the time it is on the screen it is wanted. */
+.tool svg { width: 19px; height: 19px; }
+.tool:hover { background: var(--surface); border-color: var(--border); color: var(--brand-text); }
 .tool:active { background: var(--border); }
 
 /* The sheet's own gap only reaches its children, and the sections are
@@ -2496,3 +2524,46 @@ button.quiet:hover { color: var(--bad); }
 /* The line under a list of things to confirm, saying where they get
    confirmed. */
 .doc-note { margin-top: 8px; font-size: 13px; }
+
+/* --- before you start --------------------------------------------------------
+ * The prerequisites, as a list on the document rather than a heading
+ * full of prose. Directly under the title, because somebody about to
+ * do the job is looking at the middle of the screen, not at a 280px
+ * rail of grey labels.
+ *
+ * Squares, not checkboxes. The tick belongs to a process run: a
+ * document says what is needed, a run records who confirmed it and
+ * when. A box ticked here would be one answer for 64 clients. */
+
+.doc-prereq-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+.doc-prereq-head h2 { font-size: 15px; margin: 0; }
+
+.prereq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.prereq-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 15px;
+  color: var(--ink);
+  border-top: 1px solid var(--border);
+}
+.prereq-list li:first-child { border-top: 0; }
+.prereq-list li::before {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 3px;
+}
+.prereq-text { flex: 1 1 auto; min-width: 0; }
+.prereq-list .quiet { opacity: 0; transition: opacity 120ms ease; }
+.prereq-list li:hover .quiet,
+.prereq-list li:focus-within .quiet { opacity: 1; }
+
+.prereq-add { display: flex; gap: 8px; margin-top: 12px; }
+.prereq-add input { flex: 1 1 auto; min-width: 0; margin: 0; }
+
+.doc-prereq-none { margin: 0; font-size: 13.5px; }
+.doc-prereq .doc-note { margin: 12px 0 0; font-size: 12.5px; }

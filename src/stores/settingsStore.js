@@ -47,4 +47,7 @@ export async function put(tenantId, key, newValue, { version = null } = {}) {
 
 export const Keys = {
   CLIENT_IMPORT: 'client_import',
+  // How often documentation is read again, tenant wide. One small
+  // number, which is exactly what this table is for.
+  DOCUMENT_REVIEW: 'document_review',
 };

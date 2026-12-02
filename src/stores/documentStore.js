@@ -11,6 +11,7 @@ const COLUMNS = `
   id, tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
   tags, scope,
   source, source_system_id, external_ref, last_fetched_at, status, review_due,
+  review_months,
   created_by, updated_by, version, created_at, updated_at, deleted_at
 `;
 
@@ -188,11 +189,11 @@ export async function create(tenantId, data, userId) {
        (tenant_id, client_id, domain_id, site_id, title, kind, summary, body,
         tags, scope,
         source, source_system_id, external_ref, last_fetched_at, status,
-        review_due, created_by, updated_by)
+        review_due, review_months, created_by, updated_by)
      VALUES ($1, $2, $3, $4, $5, COALESCE($6, 'how-to'), $7, COALESCE($8, '{}'::jsonb),
              COALESCE($9::text[], '{}'::text[]), COALESCE($10::text, 'client'),
              COALESCE($11, 'hand'), $12, $13, $14, COALESCE($15, 'draft'),
-             $16, $17, $17)
+             $16, $17, $18, $18)
      RETURNING ${COLUMNS}`,
     [
       tenantId, data.clientId, data.domainId ?? null, data.siteId ?? null,
@@ -201,6 +202,7 @@ export async function create(tenantId, data, userId) {
       data.tags ?? null, data.scope ?? null,
       data.source ?? null, data.sourceSystemId ?? null, data.externalRef ?? null,
       data.lastFetchedAt ?? null, data.status ?? null, data.reviewDue ?? null,
+      data.reviewMonths ?? null,
       userId ?? null,
     ],
   );
@@ -247,6 +249,7 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
               site_id = CASE WHEN $11::boolean THEN $12 ELSE site_id END,
               status = COALESCE($13, status),
               review_due = CASE WHEN $14::boolean THEN $15 ELSE review_due END,
+              review_months = CASE WHEN $18::boolean THEN $19 ELSE review_months END,
               tags = COALESCE($17::text[], tags),
               updated_by = $16,
               version = version + 1,
@@ -268,6 +271,9 @@ export async function update(tenantId, id, data, version, userId, changeNote = n
         // Tags come as a whole list or not at all: there is no editing
         // one tag, only saying what the tags now are.
         data.tags ?? null,
+        // Null here is "use whatever Admin says", which is a different
+        // fact from a period somebody chose, so it carries a flag too.
+        data.reviewMonths !== undefined, data.reviewMonths ?? null,
       ],
     );
     if (!rows[0]) throw new ConflictError('that document changed since you opened it');

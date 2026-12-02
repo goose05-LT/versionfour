@@ -149,6 +149,10 @@ export const Actions = {
   DOCUMENT_READ: 'document.read',
   DOCUMENT_CHANGED: 'document.changed',
   DOCUMENT_HISTORY_READ: 'document.history.read',
+  // How often documentation is read again, tenant wide. Changing it
+  // moves the review date of every document that has not overridden
+  // it, so it is worth a line of its own.
+  DOCUMENT_REVIEW_PERIOD_CHANGED: 'document.review.period.changed',
   NETWORKS_READ: 'network.list.read',
   NETWORK_CHANGED: 'network.changed',
   SEARCH_RUN: 'search.run',

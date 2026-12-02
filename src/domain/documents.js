@@ -38,7 +38,9 @@ export const KINDS = Object.freeze([
     name: 'How to',
     prefix: 'How to ',
     hint: 'A task somebody performs. "How to restore a file from the backup".',
-    sections: Object.freeze(['Overview', 'Prerequisites', 'Steps', 'Internal notes']),
+    // No Prerequisites heading. What you need before you start is a
+    // list on the document now, not a section of prose.
+    sections: Object.freeze(['Overview', 'Steps', 'Internal notes']),
   }),
   Object.freeze({
     key: 'troubleshooting',
@@ -159,6 +161,7 @@ export function normaliseScope(scope) {
 export const STATUSES = ['draft', 'current', 'superseded'];
 
 const MAX_SECTIONS = 40;
+const MAX_PREREQUISITES = 20;
 const MAX_SECTION_TEXT = 20000;
 const MAX_TITLE = 200;
 
@@ -210,15 +213,76 @@ export function normaliseBody(body) {
     sections.push({ key, title, text: cleanProse(section.text) });
   }
 
-  return { sections };
+  return { sections, prerequisites: normalisePrerequisites(raw.prerequisites) };
+}
+
+// What you need before you start. Glyn, 27/11/2026: "I think we need to
+// combine the Overview and pre reqs. Maybe pre reqs are an add which
+// adds it as a checkable item."
+//
+// So they stop being a section. A section is prose, and "Xero access"
+// is not prose, it is an item: something you either have or do not, and
+// the answer is different at every client. As a heading full of bullets
+// it could not be counted, shown at the top, or checked off on a run.
+// As a list it can.
+function normalisePrerequisites(given) {
+  if (!Array.isArray(given)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of given) {
+    if (out.length >= MAX_PREREQUISITES) break;
+    const text = cleanLine(typeof item === 'string' ? item : item?.text, 200);
+    if (!text) continue;
+    let key = cleanLine(typeof item === 'object' ? item?.key : null, 60)
+      ?? keyFor(text, out.length);
+    while (seen.has(key)) key = `${key}-2`;
+    seen.add(key);
+    out.push({ key, text });
+  }
+  return out;
 }
 
 export function bodyForStorage(body) {
-  const { sections } = normaliseBody(body);
+  const { sections, prerequisites } = normaliseBody(body);
   // Empty sections are kept. Somebody who adds a heading and comes back
   // tomorrow to fill it in has to find it still there, and an empty heading
   // on the screen is a visible question rather than a silent absence.
-  return { sections: sections.map((s) => ({ key: s.key, title: s.title, text: s.text })) };
+  return {
+    sections: sections.map((s) => ({ key: s.key, title: s.title, text: s.text })),
+    prerequisites: prerequisites.map((p) => ({ key: p.key, text: p.text })),
+  };
+}
+
+export function addPrerequisite(body, text) {
+  const clean = cleanLine(text, 200);
+  if (!clean) {
+    const err = new Error('a prerequisite needs some words');
+    err.status = 400;
+    throw err;
+  }
+  const { sections, prerequisites } = normaliseBody(body);
+  if (prerequisites.length >= MAX_PREREQUISITES) {
+    const err = new Error('that is as many prerequisites as one document can hold');
+    err.status = 400;
+    throw err;
+  }
+  const key = keyFor(clean, prerequisites.length);
+  if (prerequisites.some((p) => p.key === key)) {
+    const err = new Error('that is already on the list');
+    err.status = 409;
+    throw err;
+  }
+  return bodyForStorage({ sections, prerequisites: [...prerequisites, { key, text: clean }] });
+}
+
+export function removePrerequisite(body, key) {
+  const { sections, prerequisites } = normaliseBody(body);
+  if (!prerequisites.some((p) => p.key === key)) {
+    const err = new Error('no such prerequisite');
+    err.status = 404;
+    throw err;
+  }
+  return bodyForStorage({ sections, prerequisites: prerequisites.filter((p) => p.key !== key) });
 }
 
 export function addSection(body, title) {
@@ -240,7 +304,10 @@ export function addSection(body, title) {
     err.status = 409;
     throw err;
   }
-  return bodyForStorage({ sections: [...sections, { key, title: clean, text: null }] });
+  return bodyForStorage({
+    sections: [...sections, { key, title: clean, text: null }],
+    prerequisites: normaliseBody(body).prerequisites,
+  });
 }
 
 export function removeSection(body, key) {
@@ -250,17 +317,21 @@ export function removeSection(body, key) {
     err.status = 404;
     throw err;
   }
-  return bodyForStorage({ sections: sections.filter((s) => s.key !== key) });
+  return bodyForStorage({
+    sections: sections.filter((s) => s.key !== key),
+    prerequisites: normaliseBody(body).prerequisites,
+  });
 }
 
 export function setSection(body, key, { title, text } = {}) {
-  const { sections } = normaliseBody(body);
+  const { sections, prerequisites } = normaliseBody(body);
   if (!sections.some((s) => s.key === key)) {
     const err = new Error('no such section');
     err.status = 404;
     throw err;
   }
   return bodyForStorage({
+    prerequisites,
     sections: sections.map((section) => (section.key === key
       ? {
         ...section,
@@ -306,6 +377,47 @@ function toDate(value) {
 
 function daysBetween(a, b) {
   return Math.round((a.getTime() - b.getTime()) / (24 * 60 * 60 * 1000));
+}
+
+// How long a document is good for, and when it is next due.
+//
+// Glyn, 27/11/2026: "Review dates should be set to be 12 month on last
+// review. Now, we should be able to set that in the backend or override
+// at document level. I.e. review documents every 12 months or period
+// set in admin under document management. Then at document level
+// override."
+//
+// Two numbers, one of them usually absent. The tenant period is what
+// Admin says; the document period is null unless somebody has decided
+// this one is different. Null is not twelve: "nobody has thought about
+// it" and "twelve months, deliberately" are different facts, and the
+// screen says which.
+export const DEFAULT_REVIEW_MONTHS = 12;
+const MAX_REVIEW_MONTHS = 120;
+
+export function normaliseReviewMonths(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const months = Number(value);
+  if (!Number.isInteger(months) || months < 1 || months > MAX_REVIEW_MONTHS) return null;
+  return months;
+}
+
+export function reviewMonthsFor(document, tenantMonths) {
+  return normaliseReviewMonths(document?.reviewMonths)
+    ?? normaliseReviewMonths(tenantMonths)
+    ?? DEFAULT_REVIEW_MONTHS;
+}
+
+// The date a review done today pushes the next one out to. Months, not
+// days, because "every twelve months" is what people say and 365 days
+// drifts a day a year against it.
+export function reviewDueFrom(from, months) {
+  const start = toDate(from) ?? new Date();
+  const out = new Date(Date.UTC(
+    start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate(),
+  ));
+  out.setUTCMonth(out.getUTCMonth() + (normaliseReviewMonths(months) ?? DEFAULT_REVIEW_MONTHS));
+  return out.toISOString().slice(0, 10);
 }
 
 export function reviewState(document, now = new Date()) {
