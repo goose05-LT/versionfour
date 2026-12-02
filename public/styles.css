@@ -102,6 +102,15 @@
   --warn-bg: #FFFBEB;
   --bad-bg: #FEF2F2;
 
+  /* A command block. Dark in both themes and so, like the logo tile and
+     the document banner below, not redefined under the dark palette. A
+     terminal is a terminal: a block that is a pale card in light mode
+     and a dark card in dark mode stops looking like the thing it is
+     quoting. #E2E8F0 on #0F172A is 14.1:1. */
+  --code-bg: #0F172A;
+  --code-ink: #E2E8F0;
+  --code-edge: #1E293B;
+
   /* The tile a vendor's logo sits on. White in both themes on purpose,
      and so NOT redefined under the dark palette below: a mark drawn
      for white paper disappears on a dark background, and recolouring
@@ -2171,12 +2180,48 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
 }
 
 .md .md-code {
+  position: relative;
   margin: 0 0 10px;
-  padding: 10px 12px;
-  background: var(--surface-sunk);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  /* Room on the right for the copy button, so a long line runs under
+     it rather than behind it. */
+  padding: 12px 64px 12px 14px;
+  background: var(--code-bg);
+  color: var(--code-ink);
+  border: 1px solid var(--code-edge);
+  border-radius: var(--radius);
   overflow-x: auto;
+}
+
+/* Copy. It only exists when the browser has a clipboard to write to,
+   which an insecure origin does not, because a button that silently
+   does nothing is worse than no button.
+
+   Sticky rather than absolute: the block scrolls sideways when a line
+   is long, and an absolutely positioned button scrolls away with it.
+   Sticky means a long line passes underneath, which is why the button
+   has a solid background rather than a translucent one, and it is the
+   reason the button is there: nobody should have to read a 120
+   character command across to the end to run it. */
+.md .md-copy {
+  position: sticky;
+  float: right;
+  top: 0;
+  right: 0;
+  margin: -4px -52px 0 0;
+  min-width: 52px;
+  padding: 3px 8px;
+  line-height: 18px;
+  font-size: 11px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--code-edge);
+  background: var(--code-bg);
+  color: var(--code-ink);
+  opacity: 0.75;
+}
+.md .md-copy:hover:not(:disabled) {
+  opacity: 1;
+  border-color: var(--code-ink);
 }
 .md .md-code code { font-family: var(--mono); font-size: var(--t-table); }
 .md code { font-family: var(--mono); font-size: 0.92em; }
@@ -2320,6 +2365,13 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
  * The page colour shows between them and that gap is the separator. */
 .doc-sheet {
   --sheet-pad: 34px;
+  /* A measure. The column this sits in is as wide as the window allows,
+     which on a 1900px screen is a 1200px line of prose and about 160
+     characters. 880 is roughly 95 characters at the document's 15px,
+     which is wide for a book and right for a runbook with tables and
+     command blocks in it. The rail keeps its own width either way, so
+     the sheet moves left rather than the page growing a second gutter. */
+  max-width: 880px;
   display: grid;
   /* minmax(0, 1fr) rather than the default: a grid track is as wide as
      its widest child wants to be, and one wide table inside one card
@@ -3134,11 +3186,26 @@ button.quiet:hover { color: var(--bad); }
 }
 .md .md-quote-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-text); }
 .md .md-quote-text { flex: 1 1 auto; min-width: 0; line-height: 1.6; white-space: pre-wrap; }
+/* Four of them now. A note is "by the way", a watch out is "this one
+   bites", a tick is "this is the way that works" and a cross is "do not
+   do this". The last two are the difference between a caution and an
+   instruction, which is a difference a runbook needs: an amber triangle
+   on "never run this against production" reads as advice. */
 .md .md-quote.is-warn {
   border-left-color: var(--warn);
   background: var(--warn-bg);
 }
 .md .md-quote.is-warn .md-quote-icon { color: var(--warn); }
+.md .md-quote.is-ok {
+  border-left-color: var(--ok);
+  background: var(--ok-bg);
+}
+.md .md-quote.is-ok .md-quote-icon { color: var(--ok); }
+.md .md-quote.is-bad {
+  border-left-color: var(--bad);
+  background: var(--bad-bg);
+}
+.md .md-quote.is-bad .md-quote-icon { color: var(--bad); }
 
 /* A card that starts closed, for the long caveat that matters twice a
    year and would otherwise be left out to keep the page readable. */
@@ -3233,6 +3300,15 @@ button.quiet:hover { color: var(--bad); }
 }
 .toc-link:hover { background: var(--surface-sunk); color: var(--ink); }
 .toc-link .doc-icon { color: var(--accent-text); }
+
+/* The section you are reading. A tint and a mark down the left rather
+   than bold text, because bold changes the width of the row and the
+   whole rail shuffles every time you scroll past a heading. */
+.toc-link.is-here {
+  background: var(--accent-tint);
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
 
 /* Quick info, and what else this is about. */
 .doc-quick .facts { gap: 8px 14px; }

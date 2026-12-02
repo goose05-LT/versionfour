@@ -90,14 +90,21 @@ export function parseBlocks(text) {
         i += 1;
       }
       const said = body.join('\n').trim();
-      // A quote that opens with ! is a warning rather than a note. One
-      // character, no new syntax family, and it is the difference
-      // between "by the way" and "this one bites".
-      const warn = said.startsWith('!');
+      // A quote opens with a marker or it does not. One or two
+      // characters, no new syntax family, and it is the difference
+      // between "by the way", "this one bites", "this is the way that
+      // works" and "do not do this".
+      //
+      // !! before !, or "!!never" parses as a warning about "!never".
+      // + and not -, because a quote whose first line is a dash is
+      // somebody putting a bullet list inside a note, which is a thing
+      // people do.
+      const MARKERS = [['!!', 'bad'], ['!', 'warn'], ['+', 'ok']];
+      const found = MARKERS.find(([mark]) => said.startsWith(mark));
       blocks.push({
         type: 'quote',
-        tone: warn ? 'warn' : 'note',
-        text: (warn ? said.slice(1) : said).trim(),
+        tone: found ? found[1] : 'note',
+        text: (found ? said.slice(found[0].length) : said).trim(),
       });
       continue;
     }
@@ -327,10 +334,38 @@ function inlineInto(node, text) {
 const CALLOUT_ICONS = {
   note: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1',
   warn: 'M10 2.8 2.2 16.4h15.6zM10 8v3.6M10 13.8v.1',
+  ok: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M6.6 10.2l2.3 2.3 4.5-4.7',
+  bad: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4',
 };
 
 function calloutIcon(tone) {
   return icon(CALLOUT_ICONS[tone] ?? CALLOUT_ICONS.note, 'md-quote-icon');
+}
+
+// A command is there to be run, and the way somebody runs it is by
+// copying it. Typing a command out of a runbook by hand is how a
+// hostname gets one character wrong at 2am.
+//
+// No clipboard, no button: navigator.clipboard is absent on an insecure
+// origin, and a button that silently does nothing is worse than no
+// button. The label says what happened rather than a toast, because the
+// block somebody is looking at is the block that should answer.
+function copyButton(said) {
+  if (!navigator.clipboard?.writeText) return document.createTextNode('');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'md-copy';
+  button.textContent = 'Copy';
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(said);
+      button.textContent = 'Copied';
+    } catch {
+      button.textContent = 'Could not copy';
+    }
+    setTimeout(() => { button.textContent = 'Copy'; }, 1600);
+  });
+  return button;
 }
 
 export function renderMarkdown(text) {
@@ -409,8 +444,9 @@ export function renderMarkdown(text) {
       target.append(el);
     } else if (block.type === 'quote') {
       const el = document.createElement('blockquote');
-      el.className = block.tone === 'warn' ? 'md-quote is-warn' : 'md-quote';
-      el.append(calloutIcon(block.tone === 'warn' ? 'warn' : 'note'));
+      const tone = CALLOUT_ICONS[block.tone] ? block.tone : 'note';
+      el.className = tone === 'note' ? 'md-quote' : `md-quote is-${tone}`;
+      el.append(calloutIcon(tone));
       const said = document.createElement('div');
       said.className = 'md-quote-text';
       inlineInto(said, block.text);
@@ -421,6 +457,9 @@ export function renderMarkdown(text) {
       pre.className = 'md-code';
       const code = document.createElement('code');
       code.textContent = block.text;
+      // The button goes in first. It is floated, and a float placed
+      // after a long unwrapped line of code lands on the line below it.
+      pre.append(copyButton(block.text));
       pre.append(code);
       target.append(pre);
     } else if (block.type === 'rule') {
@@ -479,7 +518,7 @@ export function applyMark(text, selectionStart, selectionEnd, mark) {
     const lineEnd = value.indexOf('\n', end) === -1 ? value.length : value.indexOf('\n', end);
     const chunk = value.slice(lineStart, lineEnd) || '';
     const marked = chunk.split('\n').map((line, n) => {
-      const body = line.replace(/^(#{1,4}\s+|[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+|>\s?!?\s?)/, '');
+      const body = line.replace(/^(#{1,4}\s+|[-*]\s+\[[ xX]\]\s+|[-*]\s+|\d+[.)]\s+|>\s?(?:!!|!|\+)?\s?)/, '');
       return typeof prefix === 'function' ? prefix(body, n) : prefix + body;
     }).join('\n');
     const next = value.slice(0, lineStart) + marked + value.slice(lineEnd);
@@ -497,6 +536,8 @@ export function applyMark(text, selectionStart, selectionEnd, mark) {
     case 'check': return perLine('- [ ] ');
     case 'quote': return perLine('> ');
     case 'warn': return perLine('> !');
+    case 'ok': return perLine('> +');
+    case 'bad': return perLine('> !!');
     case 'card': return perLine('### ');
     case 'fold': return perLine('#### ');
     case 'rule': {

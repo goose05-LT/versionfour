@@ -204,6 +204,27 @@ test('a quote that opens with ! is a warning, not a note', () => {
   assert.equal(warn.text, 'This one bites.');
 });
 
+test('a quote marks four tones, and the longest marker wins', () => {
+  const tone = (text) => {
+    const [block] = parseBlocks(text);
+    return [block.tone, block.text];
+  };
+  assert.deepEqual(tone('> Worth knowing.'), ['note', 'Worth knowing.']);
+  assert.deepEqual(tone('> !This one bites.'), ['warn', 'This one bites.']);
+  assert.deepEqual(tone('> +Do it this way.'), ['ok', 'Do it this way.']);
+  assert.deepEqual(tone('> !!Never do this.'), ['bad', 'Never do this.']);
+  // !! before !, or "!!never" would parse as a warning about "!never".
+  assert.deepEqual(tone('> !!!Three.'), ['bad', '!Three.']);
+});
+
+test('a dash is still a bullet inside a note, not a tone', () => {
+  // Why + and not -: a quote whose first line is a dash is somebody
+  // putting a list inside a note, which is a thing people do.
+  const [block] = parseBlocks('> - one\n> - two');
+  assert.equal(block.tone, 'note');
+  assert.equal(block.text, '- one\n- two');
+});
+
 test('four hashes is a heading of its own, not three', () => {
   const blocks = parseBlocks('## Stage\n### Card\n#### Closed');
   assert.deepEqual(blocks.map((b) => b.level), [2, 3, 4]);
@@ -212,10 +233,14 @@ test('four hashes is a heading of its own, not three', () => {
 
 test('the toolbar can put the new marks on and take the old ones off', () => {
   assert.equal(applyMark('plain', 0, 0, 'warn').text, '> !plain');
+  assert.equal(applyMark('plain', 0, 0, 'ok').text, '> +plain');
+  assert.equal(applyMark('plain', 0, 0, 'bad').text, '> !!plain');
   assert.equal(applyMark('plain', 0, 0, 'fold').text, '#### plain');
   assert.equal(applyMark('plain', 0, 0, 'card').text, '### plain');
   // One line mark replaces another rather than stacking up.
   assert.equal(applyMark('> !careful', 0, 0, 'quote').text, '> careful');
+  assert.equal(applyMark('> !!never', 0, 0, 'quote').text, '> never');
+  assert.equal(applyMark('> +right', 0, 0, 'warn').text, '> !right');
   assert.equal(applyMark('#### closed', 0, 0, 'heading').text, '## closed');
   assert.equal(applyMark('', 0, 0, 'rule').text, '\n---\n');
 });

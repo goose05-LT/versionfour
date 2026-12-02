@@ -10977,6 +10977,8 @@ const DOC_ICONS = {
   card: 'M3.5 4.5h13v11h-13zM3.5 8h13',
   fold: 'M3.5 4.5h13v11h-13zM7 11.5l3 2.5 3-2.5',
   warn: 'M10 2.8 2.2 16.4h15.6zM10 8v3.6M10 13.8v.1',
+  tick: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M6.6 10.2l2.3 2.3 4.5-4.7',
+  cross: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4',
   pencil: 'M13.5 3.5l3 3L7 16H4v-3zM11.5 5.5l3 3',
   read: 'M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5M10 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8',
 };
@@ -11277,6 +11279,7 @@ function onThisPage(doc, sections) {
   card.classList.add('doc-toc');
   const list = document.createElement('nav');
   list.className = 'toc-list';
+  const rows = new Map();
   for (const section of sections) {
     const row = text('button', section.title, 'toc-link');
     row.type = 'button';
@@ -11285,10 +11288,86 @@ function onThisPage(doc, sections) {
       const target = document.getElementById(`sec-${doc.id}-${section.key}`);
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    rows.set(`sec-${doc.id}-${section.key}`, row);
     list.append(row);
   }
   card.append(list);
+  spyOnSections(rows);
   return card;
+}
+
+// Which section you are in, marked in the rail as you scroll.
+//
+// The rule is the one every documentation site uses and it is the only
+// one that survives both shapes of document: the current section is
+// the LAST one whose heading has passed a line 140px down the window,
+// and the last section once you are at the bottom of the page.
+//
+// An IntersectionObserver was tried first and measured, twice. A band
+// across the middle of the window froze two sections early, because
+// the rail is taller than the sheet and the last sections never reach
+// the middle before the page stops scrolling. A band near the top
+// fixed that and then failed the other way: on a short document every
+// section is on screen at once, nothing ever crosses anything, and the
+// rail sat on section one the whole way down. A crossing based answer
+// cannot be right when there are no crossings.
+//
+// So: a scroll listener, passive, with the work done once per frame
+// and only when the answer changes. Reading four rectangles on a frame
+// somebody is already scrolling is not the expensive part of this
+// page.
+//
+// One spy at a time, held here and torn down when the next one starts.
+// There is only ever one document on screen and the screen redraws on
+// every save, so without this each keystroke would leave another
+// listener behind measuring elements that have been thrown away.
+let sectionSpy = null;
+
+function spyOnSections(rows) {
+  sectionSpy?.();
+  sectionSpy = null;
+
+  const ids = [...rows.keys()];
+  let here = null;
+  let queued = false;
+
+  const settle = () => {
+    queued = false;
+    const doc = document.scrollingElement;
+    // Within a couple of pixels of the bottom is the end, whatever the
+    // headings say. Somebody at the end of a document is reading the
+    // last section, and 2px of slack covers a fractional device pixel.
+    const atEnd = doc.scrollTop + doc.clientHeight >= doc.scrollHeight - 2;
+    let next = null;
+    if (atEnd) {
+      next = ids.findLast((id) => document.getElementById(id)) ?? null;
+    } else {
+      for (const id of ids) {
+        const block = document.getElementById(id);
+        if (block && block.getBoundingClientRect().top <= 140) next = id;
+      }
+    }
+    if (next === here) return;
+    here = next;
+    for (const [id, row] of rows) row.classList.toggle('is-here', id === here);
+  };
+
+  const onScroll = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(settle);
+  };
+
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+  // The blocks are built in the same pass as the rail, so they are in
+  // the document by the next frame and not before it.
+  requestAnimationFrame(settle);
+
+  sectionSpy = () => {
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onScroll);
+  };
 }
 
 // Quick info: the filing, read rather than edited.
@@ -11445,6 +11524,8 @@ const PALETTE = [
   { mark: 'check', icon: 'checks', name: 'Things to confirm', detail: 'Ticked on a process run' },
   { mark: 'quote', icon: 'info', name: 'Note', detail: 'Worth knowing' },
   { mark: 'warn', icon: 'warn', name: 'Watch out', detail: 'This one bites' },
+  { mark: 'ok', icon: 'tick', name: 'Do it this way', detail: 'The way that works' },
+  { mark: 'bad', icon: 'cross', name: 'Never do this', detail: 'The way that breaks it' },
   { mark: 'table', icon: 'table', name: 'Table', detail: 'Label and value' },
   { mark: 'code', icon: 'code', name: 'Command', detail: 'Exactly as typed' },
   { mark: 'link', icon: 'link', name: 'Link', detail: 'Somewhere else' },
