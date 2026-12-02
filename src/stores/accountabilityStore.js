@@ -21,6 +21,19 @@ const SYSTEM_COLUMNS = `
   version, created_at, updated_at, deleted_at
 `;
 
+// Is the caller saying anything about this field at all. A field that is
+// not in the payload is left alone; a field that is there and null is
+// being cleared. COALESCE cannot tell those apart, which is why half of
+// this file uses a flag beside each nullable column instead.
+const said = (data, key) => Object.prototype.hasOwnProperty.call(data, key);
+
+// An empty box is not a value. Somebody who clears a field and saves
+// means the field is empty, and '' stored where null belongs is the
+// "absent is not empty" rule broken in the one place nobody looks: two
+// systems, one with no address and one with an address of '', read the
+// same on every screen and sort differently in every query.
+const blankToNull = (value) => (typeof value === 'string' && value.trim() === '' ? null : value);
+
 const RESPONSIBILITY_COLUMNS = `
   id, tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id,
   note, created_by, version, created_at, updated_at, deleted_at
@@ -65,12 +78,16 @@ export async function updateTeam(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE teams
         SET name = COALESCE($4, name),
-            description = COALESCE($5, description),
-            position = COALESCE($6, position),
+            description = CASE WHEN $5::boolean THEN $6 ELSE description END,
+            position = COALESCE($7, position),
             version = version + 1, updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${TEAM_COLUMNS}`,
-    [tenantId, id, version, data.name ?? null, data.description ?? null, data.position ?? null],
+    [
+      tenantId, id, version, data.name ?? null,
+      said(data, 'description'), blankToNull(data.description ?? null),
+      data.position ?? null,
+    ],
   );
   if (!rows[0]) throw new ConflictError('team changed since you loaded it');
   return camelKeys(rows[0]);
@@ -339,23 +356,35 @@ export async function createSystem(tenantId, data) {
   return camelKeys(rows[0]);
 }
 
+// Vendor, purpose and address can all be emptied, so each one takes a
+// flag beside it rather than a COALESCE.
+//
+// This was COALESCE on all three, which quietly meant the opposite of
+// what the screen does. The edit form sends `url: null` for a field
+// somebody has cleared, COALESCE read that as "say nothing about the
+// address", and the old one came back. Clearing a system's address was
+// not a thing that failed: it was a thing that looked like it worked
+// and did not, which is the worse of the two.
 export async function updateSystem(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE systems
         SET name = COALESCE($4, name),
-            vendor = COALESCE($5, vendor),
-            purpose = COALESCE($6, purpose),
-            url = COALESCE($7, url),
-            position = COALESCE($8, position),
-            retired_at = CASE WHEN $9::boolean IS NULL THEN retired_at
-                              WHEN $9::boolean THEN COALESCE(retired_at, now())
+            vendor = CASE WHEN $5::boolean THEN $6 ELSE vendor END,
+            purpose = CASE WHEN $7::boolean THEN $8 ELSE purpose END,
+            url = CASE WHEN $9::boolean THEN $10 ELSE url END,
+            position = COALESCE($11, position),
+            retired_at = CASE WHEN $12::boolean IS NULL THEN retired_at
+                              WHEN $12::boolean THEN COALESCE(retired_at, now())
                               ELSE NULL END,
             version = version + 1, updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${SYSTEM_COLUMNS}`,
     [
-      tenantId, id, version, data.name ?? null, data.vendor ?? null,
-      data.purpose ?? null, data.url ?? null, data.position ?? null,
+      tenantId, id, version, data.name ?? null,
+      said(data, 'vendor'), blankToNull(data.vendor ?? null),
+      said(data, 'purpose'), blankToNull(data.purpose ?? null),
+      said(data, 'url'), blankToNull(data.url ?? null),
+      data.position ?? null,
       data.retired === undefined ? null : Boolean(data.retired),
     ],
   );
