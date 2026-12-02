@@ -4,45 +4,53 @@
 /* The dark palette is written once here and applied by the two selectors
    below, so there is one place a colour is ever typed. */
 :root {
+  /* Lindentech green. Glyn, 02/12/2026, with a supplied design system:
+     "Blue everywhere." So the green is down to the wordmark. It is
+     still defined here and nowhere else, because it is still the brand;
+     it is just no longer the colour of every button in the product. */
   --brand: #9FCF67;
   --brand-dark: #5B9B25;
-  /* Brand green used as text. The dark one is too dark on a dark surface
-     and the light one too light on white, so it is a variable rather than
-     a judgement made at each call site.
-     Darker than --brand-dark on purpose: #5B9B25 on white is 3.4:1, and
-     every link in the app is drawn in it. This is 4.8:1. It is the text
-     variant of the brand rather than a third brand colour, which is why
-     it lives on this one variable and nowhere else. */
-  --brand-text: #4a7f1e;
-  /* What goes on top of a brand fill. Dark, and the same dark in both
-     themes, because the green underneath does not change: white on
-     #9FCF67 is 1.8:1 and white on #5B9B25 is 3.1:1, so both fail. Dark
-     ink on them is 9.4:1 and 5.5:1. */
-  --on-brand: #1b2016;
+  /* The wordmark, which has to be legible on both themes. #4a7f1e is
+     4.8:1 on white; the light green is 9.4:1 on the dark surface. */
+  --brand-ink: #4a7f1e;
 
-  --ink: #1b2016;
-  --ink-soft: #5a6354;
-  --ink-faint: #8a9382;
+  /* The action colour: buttons, links, selection, focus, step numerals.
+     #2563EB is 5.3:1 as text on white AND carries white text at 5.3:1,
+     so the one blue works filled and as text, which the green never
+     managed. Hover goes darker to #1D4ED8, where white reaches 6.9:1,
+     so the same text colour holds in both states. */
+  --accent: #2563EB;
+  --accent-strong: #1D4ED8;
+  /* The accent as text. Dark mode needs its own: #2563EB on #111827 is
+     2.5:1 and unreadable, #60A5FA is 6.9:1. Same reasoning the green
+     needed, same shape of fix. */
+  --accent-text: #2563EB;
+  --accent-tint: #EFF6FF;
+  --accent-line: #DBEAFE;
+  --on-accent: #ffffff;
+
+  --ink: #0F172A;
+  --ink-soft: #475569;
+  --ink-faint: #64748B;
 
   --surface: #ffffff;
-  --surface-sunk: #eef2e8;
+  --surface-sunk: #F1F5F9;
   /* Deeper than the cards on it, and that gap is the whole of light
-     mode's structure. It was #fbfcfa against a #ffffff card, which is a
-     1.02 ratio: two whites, no edges, everything flat. Dark mode never
-     had the problem because #0f120e against #1b1f19 is obvious.
+     mode's structure. The supplied design system asks for #F8FAFC here,
+     which against a #FFFFFF card is a 1.03 ratio: two whites, no edges,
+     everything flat. That is the exact fault this page colour was
+     changed to fix once already, so it keeps a deeper slate instead.
+     Recorded as a deliberate deviation in docs/DESIGN_ALIGNMENT_ASSESSMENT.md. */
+  --page: #EEF2F7;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
 
-     The card still has a border and a shadow; what it did not have was
-     anything to be raised ABOVE. */
-  --page: #f1f4ec;
-  --border: #dbe2d2;
-  --border-strong: #bcc8b0;
-
-  --ok: #2f7a3e;
-  --warn: #9a6b12;
-  --bad: #a23b2e;
-  --ok-bg: #eaf4ec;
-  --warn-bg: #faf2e2;
-  --bad-bg: #f8ebe9;
+  --ok: #15803D;
+  --warn: #B45309;
+  --bad: #DC2626;
+  --ok-bg: #F0FDF4;
+  --warn-bg: #FFFBEB;
+  --bad-bg: #FEF2F2;
 
   /* The tile a vendor's logo sits on. White in both themes on purpose,
      and so NOT redefined under the dark palette below: a mark drawn
@@ -56,28 +64,41 @@
   --gap: 16px;
   /* Two stops rather than one. A single 1px shadow at 6% on a page that
      was almost the same colour as the card did nothing at all. */
-  --shadow: 0 1px 2px rgba(27, 32, 22, 0.05), 0 1px 1px rgba(27, 32, 22, 0.04);
+  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
 
   --font: "Segoe UI", system-ui, -apple-system, sans-serif;
   --mono: "Cascadia Mono", Consolas, "SF Mono", monospace;
 
-  /* Dark, named but not applied. */
-  --d-ink: #e8ece4;
-  --d-ink-soft: #a8b2a0;
-  --d-ink-faint: #76806e;
-  --d-surface: #1b1f19;
-  --d-surface-sunk: #141812;
-  --d-page: #0f120e;
-  --d-border: #2b3127;
-  --d-border-strong: #3c4436;
-  --d-ok: #7fc08c;
-  --d-warn: #d8ab5a;
-  --d-bad: #e0897b;
-  --d-ok-bg: #19271b;
-  --d-warn-bg: #2a2416;
-  --d-bad-bg: #2a1a17;
+  /* Dark, named but not applied.
+
+     Every accent token has one. That is the whole of the fault Glyn
+     found: the greens were never given dark variants, only the text
+     one was, so on a near black page every filled button was bright
+     lime with dark ink on it and every link was lime. */
+  --d-ink: #F1F5F9;
+  --d-ink-soft: #CBD5E1;
+  --d-ink-faint: #94A3B8;
+  --d-surface: #111827;
+  --d-surface-sunk: #1E293B;
+  --d-page: #0B1120;
+  --d-border: #334155;
+  --d-border-strong: #475569;
+  --d-ok: #4ADE80;
+  --d-warn: #FBBF24;
+  --d-bad: #F87171;
+  --d-ok-bg: #0E2A1B;
+  --d-warn-bg: #2C2109;
+  --d-bad-bg: #331618;
   --d-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --d-brand-text: #9FCF67;
+  --d-brand-ink: #9FCF67;
+  /* The fill stays #2563EB in both themes, because white on it is
+     5.3:1 either way and a button that changes colour with the theme
+     is a button nobody recognises. Only the text form and the tints
+     lighten. */
+  --d-accent-text: #60A5FA;
+  --d-accent-tint: #15233F;
+  --d-accent-line: #1E3A68;
+
 }
 
 /* Dark because the machine is set that way, unless somebody chose light. */
@@ -98,7 +119,10 @@
     --warn-bg: var(--d-warn-bg);
     --bad-bg: var(--d-bad-bg);
     --shadow: var(--d-shadow);
-    --brand-text: var(--d-brand-text);
+    --brand-ink: var(--d-brand-ink);
+    --accent-text: var(--d-accent-text);
+    --accent-tint: var(--d-accent-tint);
+    --accent-line: var(--d-accent-line);
   }
 }
 
@@ -119,7 +143,10 @@
   --warn-bg: var(--d-warn-bg);
   --bad-bg: var(--d-bad-bg);
   --shadow: var(--d-shadow);
-  --brand-text: var(--d-brand-text);
+  --brand-ink: var(--d-brand-ink);
+  --accent-text: var(--d-accent-text);
+  --accent-tint: var(--d-accent-tint);
+  --accent-line: var(--d-accent-line);
 }
 
 * { box-sizing: border-box; }
@@ -133,16 +160,16 @@ body {
   line-height: 1.5;
 }
 
-/* --brand-text, which is already defined once and overridden in BOTH
-   dark selectors. This was --brand-dark with a dark override written
+/* --accent-text, which is defined once and overridden in BOTH dark
+   selectors. This was the brand colour with a dark override written
    only inside the prefers-color-scheme media query, so somebody on a
-   light machine who chose Dark in the header got the dark green on a
+   light machine who chose Dark in the header got the dark shade on a
    dark surface and the header's own choice was ignored.
 
    Not anchors that are drawn as buttons: this rule is (0,2,1) in the
    old form and beat .psa-button's (0,1,0), which turned the Open in
-   HaloPSA label the same green as its own fill. */
-a:not(.psa-button) { color: var(--brand-text); }
+   HaloPSA label the same colour as its own fill. */
+a:not(.psa-button) { color: var(--accent-text); }
 
 [hidden] { display: none !important; }
 
@@ -162,11 +189,13 @@ a:not(.psa-button) { color: var(--brand-text); }
   letter-spacing: -0.01em;
 }
 
-.brand-mark span { color: var(--brand-dark); }
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .brand-mark span { color: var(--brand); }
-}
+/* The one place Lindentech green survives. Glyn, 02/12/2026: "Blue
+   everywhere", which leaves the brand where a brand belongs, on the
+   name. A token rather than two rules, because the two rules had the
+   fault described above: the dark one was inside prefers-color-scheme
+   only, so a light machine plus Dark in the header kept the dark green
+   on near black. --brand-ink is set in both dark selectors. */
+.brand-mark span { color: var(--brand-ink); }
 
 .app-header nav {
   display: flex;
@@ -276,7 +305,7 @@ label.inline,
 
 input[type="checkbox"] {
   margin: 3px 0 0;
-  accent-color: var(--brand-dark);
+  accent-color: var(--accent-strong);
   flex: none;
 }
 
@@ -309,8 +338,8 @@ input[type="checkbox"] {
 .stat.is-filter { cursor: pointer; }
 .stat.is-filter:hover { border-color: var(--border-strong); }
 .stat.is-filter[aria-pressed="true"] {
-  border-color: var(--brand-dark);
-  box-shadow: inset 0 -3px 0 var(--brand-dark);
+  border-color: var(--accent-strong);
+  box-shadow: inset 0 -3px 0 var(--accent-strong);
 }
 /* A filter that would empty the table. The nought still has to be
    readable, so it is drawn and simply does not take the click. */
@@ -409,7 +438,7 @@ tr.is-retired td { opacity: 0.6; }
    full of pending changes that looks identical to a saved one is how
    somebody closes the tab and loses the lot. */
 .map-row.is-changed {
-  box-shadow: inset 3px 0 0 var(--brand-dark);
+  box-shadow: inset 3px 0 0 var(--accent-strong);
   background: var(--surface-sunk);
 }
 
@@ -448,7 +477,7 @@ tr.is-retired td { opacity: 0.6; }
 
 .step.is-standard { border-left-color: var(--border-strong); }
 .step.is-overridden { border-left-color: var(--warn); }
-.step.is-extra { border-left-color: var(--brand-dark); }
+.step.is-extra { border-left-color: var(--accent-strong); }
 .step.is-removed {
   border-left-color: var(--bad);
   background: var(--surface-sunk);
@@ -496,7 +525,7 @@ tr.is-retired td { opacity: 0.6; }
 .meter-bar i {
   display: block;
   height: 100%;
-  background: var(--brand-dark);
+  background: var(--accent-strong);
   transition: width 0.2s;
 }
 
@@ -512,7 +541,7 @@ tr.is-retired td { opacity: 0.6; }
   flex-wrap: wrap;
   cursor: pointer;
 }
-.process-row:hover { border-color: var(--brand-dark); }
+.process-row:hover { border-color: var(--accent-strong); }
 .process-row .pr-name { font-weight: 600; flex: 1 1 auto; min-width: 0; }
 .process-row .pr-meta { font-size: 13px; color: var(--ink-faint); }
 
@@ -561,7 +590,7 @@ select {
 input:focus-visible,
 select:focus-visible,
 button:focus-visible {
-  outline: 2px solid var(--brand-dark);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 1px;
 }
 
@@ -576,25 +605,24 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) { border-color: var(--brand-dark); }
+button:hover:not(:disabled) { border-color: var(--accent-strong); }
 button:disabled { opacity: 0.55; cursor: default; }
 
-/* The brand green, used as the brand colour. It was the dark green with
-   white text, which is 3.1:1 and below AA, and it hovered TO the light
-   green while keeping the white, which is 1.8:1 and very nearly
-   invisible. Dark ink on the brand is 9.4:1, and hovering to the dark
-   green keeps 5.5:1, so the one text colour works in both states. */
+/* The action colour. White on #2563EB is 5.3:1 and white on the #1D4ED8
+   hover is 6.9:1, so the one text colour works in both states and in
+   both themes. The green this replaced could not do that: it needed
+   dark ink on the fill in light mode, which is why --on-brand existed. */
 button.primary {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: var(--on-brand);
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
   font-weight: 600;
   width: 100%;
 }
 
 button.primary:hover:not(:disabled) {
-  background: var(--brand-dark);
-  border-color: var(--brand-dark);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 /* Navigation is anchors, not buttons, so middle click and "open in a
@@ -617,7 +645,7 @@ button.link[aria-current="true"],
 a.link[aria-current="true"] { color: var(--ink); background: var(--surface-sunk); }
 
 a.link:focus-visible {
-  outline: 2px solid var(--brand-dark);
+  outline: 2px solid var(--accent-strong);
   outline-offset: 1px;
 }
 
@@ -715,7 +743,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
 .toast {
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--brand-dark);
+  border-left: 3px solid var(--accent-strong);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
   padding: 10px 14px;
@@ -791,7 +819,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
 .tab:hover { color: var(--ink); }
 .tab[aria-current="true"] {
   color: var(--ink);
-  border-bottom-color: var(--brand-dark);
+  border-bottom-color: var(--accent-strong);
   font-weight: 600;
 }
 
@@ -896,7 +924,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   min-width: 180px;
 }
 .bar i { display: block; height: 100%; }
-.bar .b-ok { background: var(--brand); }
+.bar .b-ok { background: var(--accent); }
 .bar .b-warn { background: var(--warn); }
 .bar .b-bad { background: var(--bad); }
 
@@ -962,7 +990,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 .role-head b { font-weight: 600; }
 
-.step.is-done { border-left-color: var(--brand); }
+.step.is-done { border-left-color: var(--accent); }
 .step.is-blocked { border-left-color: var(--bad); background: var(--bad-bg); }
 .step.is-skipped { border-left-color: var(--ink-faint); background: var(--surface-sunk); }
 .step.is-skipped .step-title { text-decoration: line-through; color: var(--ink-faint); }
@@ -1016,7 +1044,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-bottom: 10px;
   background: var(--surface);
 }
-.section-block.is-included { border-left-color: var(--brand-dark); }
+.section-block.is-included { border-left-color: var(--accent-strong); }
 .section-block.is-out-of-scope { border-left-color: var(--warn); }
 .section-block.is-empty { background: var(--surface-sunk); }
 
@@ -1055,7 +1083,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: var(--ink-faint);
   min-width: 70px;
 }
-.link-row a { color: var(--brand-dark); }
+.link-row a { color: var(--accent-strong); }
 
 /* The row name in the grid is a way in, so it has to look like one. */
 .matrix th .row-open {
@@ -1071,7 +1099,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
 }
-.matrix th .row-open:hover { text-decoration-color: var(--brand-dark); }
+.matrix th .row-open:hover { text-decoration-color: var(--accent-strong); }
 
 .matrix th .flag {
   display: inline-block;
@@ -1193,7 +1221,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .theme-picker button:last-child { border-right: none; }
 .theme-picker button:hover { color: var(--ink); background: var(--surface-sunk); }
 .theme-picker button[aria-pressed="true"] {
-  background: var(--brand-dark);
+  background: var(--accent-strong);
   color: var(--surface);
   font-weight: 600;
 }
@@ -1235,7 +1263,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* --brand-text, not --brand-dark: this is text, and --brand-text is the
    one that is overridden in both dark selectors. The comment above the
    anchor rule explains what happens to anybody who forgets. */
-.role.is-admin { color: var(--brand-text); }
+.role.is-admin { color: var(--accent-text); }
 .app-header .spacer { flex: 0 1 auto; }
 
 @media (max-width: 1100px) {
@@ -1374,11 +1402,11 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--brand);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-sm);
   padding: 6px 13px;
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
@@ -1389,8 +1417,8 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 400;
 }
 .psa-button:hover {
-  background: var(--brand-dark);
-  border-color: var(--brand-dark);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 .client-layout {
@@ -1444,7 +1472,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   background: var(--surface-sunk);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 2px 0 0 var(--brand-dark);
+  box-shadow: inset 2px 0 0 var(--accent-strong);
 }
 /* A count nobody has established and a count of zero are different facts, so
    the second is drawn and the first is simply absent. */
@@ -1517,11 +1545,11 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 12px;
   cursor: pointer;
 }
-.client-nav .nav-all:hover { color: var(--brand-text); background: none; }
+.client-nav .nav-all:hover { color: var(--accent-text); background: none; }
 /* It sits before the first group, so that group is no longer the first
    child and has to be told not to push away from it. */
 .client-nav .nav-all + .nav-group { margin-top: 0; }
-.client-nav .nav-group:hover { border-color: var(--brand-dark); }
+.client-nav .nav-group:hover { border-color: var(--accent-strong); }
 /* The children of an open group, indented so the band above them reads
    as what they belong to. */
 .client-nav .nav-group[aria-expanded="true"] + button { margin-top: 2px; }
@@ -1540,7 +1568,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   letter-spacing: 0;
   text-transform: none;
   font-weight: 600;
-  color: var(--brand-text);
+  color: var(--accent-text);
   /* On the card rather than on the band it sits in. The band is only a
      shade off the brand text in light mode, 4.26:1, and this is small
      bold text that means something. */
@@ -1730,7 +1758,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: var(--surface);
   background: var(--ink-faint);
 }
-.integ-mark[data-category="PSA"] { background: var(--brand-dark); }
+.integ-mark[data-category="PSA"] { background: var(--accent-strong); }
 .integ-mark[data-category="RMM"] { background: var(--ok); }
 .integ-mark[data-category="Security"] { background: var(--bad); }
 .integ-mark[data-category="Network"] { background: var(--warn); }
@@ -1752,7 +1780,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   width: 100%;
 }
 .app-card.is-open:hover { border-color: var(--border-strong); background: var(--surface-sunk); }
-.app-card.is-open:focus-visible { outline: 2px solid var(--brand-dark); outline-offset: 2px; }
+.app-card.is-open:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 
 /* The mark sits beside the name on the card and in the page heading. */
 .app-head { display: flex; align-items: center; gap: 8px; }
@@ -1829,14 +1857,14 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   line-height: 1.6;
 }
 
-.doc-section.is-editing { border-left: 3px solid var(--brand-dark); padding-left: 10px; }
+.doc-section.is-editing { border-left: 3px solid var(--accent-strong); padding-left: 10px; }
 
 /* The one section that must never reach a client report, marked where
    somebody is typing rather than in a setting nobody opens. */
 .doc-section.is-internal { border-left: 3px solid var(--warn); padding-left: 10px; }
 
 /* Applies everywhere, on a client's page. Visibly not that client's. */
-.doc.is-universal { border-left-color: var(--brand-dark); }
+.doc.is-universal { border-left-color: var(--accent-strong); }
 
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
 
@@ -1851,7 +1879,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 }
 
 button.tag.clickable { cursor: pointer; }
-button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
+button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
 
 .field-label {
   display: block;
@@ -1900,7 +1928,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .mode-bar { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 4px; }
 .mode-bar button[aria-pressed="true"] {
   background: var(--surface-sunk);
-  border-color: var(--brand-dark);
+  border-color: var(--accent-strong);
   color: var(--ink);
 }
 
@@ -1947,15 +1975,15 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
   display: inline-block;
 }
 .md .md-box.is-marked {
-  background: var(--brand-dark);
-  border-color: var(--brand-dark);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 .md .md-checks .is-done { color: var(--ink-faint); text-decoration: line-through; }
 
 .md .md-quote {
   margin: 0 0 10px;
   padding: 8px 12px;
-  border-left: 3px solid var(--brand-dark);
+  border-left: 3px solid var(--accent-strong);
   background: var(--surface-sunk);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   white-space: pre-wrap;
@@ -2030,18 +2058,19 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
  *     it moved off the sheet and into a quiet rail.
  *   - The title is the title: set at the size it deserves, and typed in
  *     place, so renaming is a click rather than a dialog.
- *   - A section is a heading with a green mark in the margin, a hairline
- *     above it and a lot of air. Structure out of spacing and 4px of
- *     colour, not out of a filled bar.
- *   - Green appears at small sizes: the margin mark, a table head, a
- *     numeral, a lead in. It is an accent, which is what an accent
- *     colour is for.
+ *   - A section is a heading with an accent mark in the margin, a
+ *     hairline above it and a lot of air. Structure out of spacing and
+ *     4px of colour, not out of a filled bar.
+ *   - The accent appears at small sizes: the margin mark, a table head,
+ *     a numeral, a lead in. It is an accent, which is what an accent
+ *     colour is for. Glyn, 02/12/2026: that accent is now blue, and
+ *     everything below reads the token rather than naming a colour.
  */
 
 :root {
-  --brand-tint: color-mix(in srgb, var(--brand) 14%, var(--surface));
-  --brand-line: color-mix(in srgb, var(--brand) 38%, var(--border));
-  --brand-faint: color-mix(in srgb, var(--brand) 7%, var(--surface));
+  --accent-wash: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --accent-edge: color-mix(in srgb, var(--accent) 38%, var(--border));
+  --accent-faint: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
 /* The sheet and the rail. The rail is 280px because it holds labels and
@@ -2092,14 +2121,14 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 /* Reviewing is the act the document is put through, not another thing in
  * the row, so it is the one button here drawn as a button. */
 .doc-crumb button.primary {
-  border-color: var(--brand-dark);
-  background: color-mix(in srgb, var(--brand) 16%, var(--surface));
-  color: var(--brand-text);
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--accent-text);
 }
 .doc-crumb button.primary:hover {
-  background: color-mix(in srgb, var(--brand) 28%, var(--surface));
-  border-color: var(--brand-dark);
-  color: var(--brand-text);
+  background: color-mix(in srgb, var(--accent) 28%, var(--surface));
+  border-color: var(--accent-strong);
+  color: var(--accent-text);
 }
 
 /* Glyn, 27/11/2026: "nah needs to be almost like pills per section if
@@ -2124,7 +2153,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--brand);
+  border-top: 3px solid var(--accent);
   border-radius: 14px;
   box-shadow: var(--shadow);
   padding: 22px var(--sheet-pad) 26px;
@@ -2157,7 +2186,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 }
 .doc-sheet textarea.doc-name:hover { border-color: var(--border); }
 .doc-sheet textarea.doc-name:focus {
-  border-color: var(--brand-dark);
+  border-color: var(--accent-strong);
   background: var(--surface-sunk);
   outline: none;
 }
@@ -2183,7 +2212,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 .doc-sheet textarea.doc-lede::placeholder { color: var(--ink-faint); font-style: italic; }
 .doc-sheet textarea.doc-lede:hover { border-color: var(--border); }
 .doc-sheet textarea.doc-lede:focus {
-  border-color: var(--brand-dark);
+  border-color: var(--accent-strong);
   background: var(--surface-sunk);
   outline: none;
 }
@@ -2252,7 +2281,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 /* No more hiding. The toolbar only appears on the section being
    written in, so by the time it is on the screen it is wanted. */
 .tool svg { width: 19px; height: 19px; }
-.tool:hover { background: var(--surface); border-color: var(--border); color: var(--brand-text); }
+.tool:hover { background: var(--surface); border-color: var(--border); color: var(--accent-text); }
 .tool:active { background: var(--border); }
 
 /* The sheet's own gap only reaches its children, and the sections are
@@ -2265,7 +2294,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 }
 .doc-add { padding: 0; }
 .doc-add button { border-style: dashed; color: var(--ink-faint); }
-.doc-add button:hover { color: var(--brand-text); border-color: var(--brand-dark); }
+.doc-add button:hover { color: var(--accent-text); border-color: var(--accent-strong); }
 
 /* --- a section --------------------------------------------------------------
  * A card: a bar across the top, a heading, and what it says. Every
@@ -2280,10 +2309,10 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 
 .doc-block { position: relative; }
 
-/* Amber on the section the client never sees, dark green on the one
+/* Amber on the section the client never sees, the accent on the one
    being typed in. The bar carries the state. */
 .doc-card.is-internal { border-top-color: var(--warn); }
-.doc-card.is-editing { border-top-color: var(--brand-dark); }
+.doc-card.is-editing { border-top-color: var(--accent-strong); }
 
 .doc-block-head {
   display: flex;
@@ -2314,7 +2343,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 }
 .doc-block textarea.doc-block-title:hover { border-color: var(--border); }
 .doc-block textarea.doc-block-title:focus {
-  border-color: var(--brand-dark);
+  border-color: var(--accent-strong);
   background: var(--surface-sunk);
   outline: none;
 }
@@ -2359,7 +2388,7 @@ button.tag.on { color: var(--brand-text); border-color: var(--brand-text); }
 
 /* Inset, because the section now reaches the edges of the sheet and an
    outline outside it would be drawn over the page. */
-.doc-block.is-dropping { outline: 2px dashed var(--brand-dark); outline-offset: -8px; }
+.doc-block.is-dropping { outline: 2px dashed var(--accent-strong); outline-offset: -8px; }
 
 /* Nothing written is a fact, not a box. */
 .doc-read .unwritten {
@@ -2397,8 +2426,8 @@ button.quiet:hover { color: var(--bad); }
 .doc-sheet .md .md-list li { margin: 4px 0; }
 
 /* A heading inside a section. A hairline under it rather than a 2px
-   green rule: the section already carries a mark and this is a level
-   below it. */
+   coloured rule: the section already carries a mark and this is a
+   level below it. */
 .md .md-rule-head {
   margin: 26px 0 10px;
   padding-bottom: 5px;
@@ -2416,9 +2445,9 @@ button.quiet:hover { color: var(--bad); }
   margin: 16px 0;
   padding: 12px 16px;
   border: 0;
-  border-left: 3px solid var(--brand);
+  border-left: 3px solid var(--accent);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  background: var(--brand-faint);
+  background: var(--accent-faint);
 }
 .md .md-card-title {
   font-weight: 600;
@@ -2428,9 +2457,9 @@ button.quiet:hover { color: var(--bad); }
 }
 .md .md-card > :last-child { margin-bottom: 0; }
 
-/* A bold lead in at the start of a paragraph, in dark green. Straight
-   out of the house style, and the one place green belongs in prose. */
-.md .md-p > strong:first-child { color: var(--brand-text); }
+/* A bold lead in at the start of a paragraph, in the accent. Straight
+   out of the house style, and the one place colour belongs in prose. */
+.md .md-p > strong:first-child { color: var(--accent-text); }
 
 /* A paragraph that is nothing but italics is a footnote. */
 .md .md-p > em:only-child {
@@ -2439,29 +2468,31 @@ button.quiet:hover { color: var(--bad); }
   font-style: italic;
 }
 
-/* The green table head from the house style, kept. It is the one filled
-   piece of brand on the page, which is what makes it read as an accent
-   instead of as wallpaper. */
+/* The filled table head from the house style, kept. It is the one
+   filled piece of accent on the page, which is what makes it read as an
+   accent instead of as wallpaper. The supplied document spec asks for a
+   pale #F8FAFC head instead; that is a document-screen decision, not a
+   token one, so it waits for that phase. */
 .md .md-table th {
-  background: var(--brand-dark);
-  color: #fff;
+  background: var(--accent-strong);
+  color: var(--on-accent);
   font-size: 12px;
   letter-spacing: 0.02em;
   border-bottom: 0;
 }
-.md .md-table tbody tr:nth-child(even) { background: var(--brand-faint); }
-.md .md-table td { border-bottom: 1px solid var(--brand-line); }
+.md .md-table tbody tr:nth-child(even) { background: var(--accent-faint); }
+.md .md-table td { border-bottom: 1px solid var(--accent-edge); }
 
 .md .md-quote {
-  background: var(--brand-tint);
+  background: var(--accent-wash);
   border-left-width: 3px;
 }
 
-/* Numbered steps get the green numeral, because the eye uses them to
+/* Numbered steps get the accent numeral, because the eye uses them to
    find its place and they are the one thing in a runbook somebody
    counts. */
 .md ol.md-list { padding-left: 24px; }
-.md ol.md-list li::marker { color: var(--brand-text); font-weight: 700; }
+.md ol.md-list li::marker { color: var(--accent-text); font-weight: 700; }
 
 /* An image in a document. Bounded, because a 4000 pixel screenshot
    pasted into a runbook should not push the words off the screen. */
@@ -2601,8 +2632,8 @@ button.quiet:hover { color: var(--bad); }
 .review-option strong { font-size: 14.5px; }
 .review-option .muted { font-size: 12.5px; }
 .review-option:has(input:checked) {
-  border-color: var(--brand-dark);
-  background: color-mix(in srgb, var(--brand) 9%, var(--surface));
+  border-color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
 }
 
 /* The log. Never editable, so it is laid out to be read rather than to be
@@ -2666,20 +2697,23 @@ button.quiet:hover { color: var(--bad); }
  * I love everything about that. Small metda data like total time, if
  * it is how to etc at top."
  *
- * The reference is drawn in Microsoft blue. Everything here is the
- * same shape in Lindentech green, which is the only colour this file
- * knows: the banner is the brand green mixed down towards the ink
- * until small white text on it is readable, rather than a second dark
- * colour invented for the occasion. */
+ * The reference is drawn in Microsoft blue, and so, since 02/12/2026,
+ * is this. The banner was the brand green mixed down towards the ink
+ * until small white text on it was readable. It is now the two stops
+ * the supplied document spec names, typed rather than derived, because
+ * a navy that is not any tint of the action colour is the point of
+ * it: the banner is an object, not a large button. */
 
 :root {
   /* Dark in both themes on purpose, like the logo tile above, and so
-     not redefined under the dark palette: the banner is a dark green
+     not redefined under the dark palette: the banner is a dark navy
      object, not a surface that follows the page. */
-  --hero-from: color-mix(in srgb, var(--brand-dark) 52%, var(--on-brand));
-  --hero-to: color-mix(in srgb, var(--brand-dark) 15%, var(--on-brand));
-  --hero-ink: #f4f8ee;
-  --hero-ink-soft: #c6d9b0;
+  --hero-from: #123B80;
+  --hero-to: #1D4ED8;
+  /* White on #123B80 is 10.7:1, and #BFDBFE on it is 7.6:1, so the
+     small print in the metadata row is readable and not just visible. */
+  --hero-ink: #F8FAFC;
+  --hero-ink-soft: #BFDBFE;
 }
 
 /* Reading: the writing and a rail. Writing: a palette down the left as
@@ -2734,10 +2768,10 @@ button.quiet:hover { color: var(--bad); }
 }
 .doc-crumb .doc-mode button:hover { color: var(--ink); background: var(--surface-sunk); }
 .doc-crumb .doc-mode button.is-on {
-  background: var(--brand-dark);
-  color: var(--on-brand);
+  background: var(--accent-strong);
+  color: var(--on-accent);
 }
-.doc-crumb .doc-mode button.is-on:hover { background: var(--brand-dark); color: var(--on-brand); }
+.doc-crumb .doc-mode button.is-on:hover { background: var(--accent-strong); color: var(--on-accent); }
 
 /* The banner. */
 .doc-hero {
@@ -2775,7 +2809,7 @@ button.quiet:hover { color: var(--bad); }
 }
 .doc-hero textarea.doc-name:hover { border-color: rgba(255, 255, 255, 0.3); }
 .doc-hero textarea.doc-name:focus {
-  border-color: var(--brand);
+  border-color: var(--accent);
   background: rgba(0, 0, 0, 0.18);
 }
 
@@ -2807,7 +2841,7 @@ button.quiet:hover { color: var(--bad); }
   background: rgba(255, 255, 255, 0.16);
   color: var(--hero-ink);
 }
-.doc-verdict.is-current { background: var(--brand); color: var(--on-brand); }
+.doc-verdict.is-current { background: var(--ok-bg); color: var(--ok); }
 .doc-verdict.is-rewrite,
 .doc-verdict.is-never { background: rgba(255, 255, 255, 0.2); color: var(--hero-ink); }
 
@@ -2819,10 +2853,10 @@ button.quiet:hover { color: var(--bad); }
   align-items: flex-start;
   padding: 14px 20px 16px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--brand) 38%, var(--surface));
-  background: color-mix(in srgb, var(--brand) 13%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--surface));
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
 }
-.doc-purpose .purpose-icon { flex: none; width: 20px; height: 20px; color: var(--brand-text); margin-top: 1px; }
+.doc-purpose .purpose-icon { flex: none; width: 20px; height: 20px; color: var(--accent-text); margin-top: 1px; }
 .doc-purpose-body { flex: 1 1 auto; min-width: 0; }
 .doc-purpose-label {
   display: block;
@@ -2830,7 +2864,7 @@ button.quiet:hover { color: var(--bad); }
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--brand-text);
+  color: var(--accent-text);
   margin-bottom: 2px;
 }
 .doc-purpose-body p { margin: 0; font-size: 15px; line-height: 1.55; color: var(--ink); }
@@ -2844,17 +2878,17 @@ button.quiet:hover { color: var(--bad); }
 
 /* Before you start. */
 .doc-prereq-head { align-items: center; }
-.doc-prereq-icon { width: 20px; height: 20px; color: var(--brand-text); }
+.doc-prereq-icon { width: 20px; height: 20px; color: var(--accent-text); }
 .prereq-list li::before { content: none; }
 .prereq-mark {
   width: 17px;
   height: 17px;
-  color: var(--brand-text);
+  color: var(--accent-text);
 }
 
 /* One section: an icon beside its heading, so the shape of the page is
    readable before a word of it is. */
-.doc-block-icon { margin-top: 3px; color: var(--brand-text); }
+.doc-block-icon { margin-top: 3px; color: var(--accent-text); }
 .doc-block-head { align-items: flex-start; }
 .doc-block .doc-block-title-read {
   flex: 1 1 auto;
@@ -2892,8 +2926,8 @@ button.quiet:hover { color: var(--bad); }
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--brand-dark);
-  color: var(--on-brand);
+  background: var(--accent-strong);
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -2906,15 +2940,15 @@ button.quiet:hover { color: var(--bad); }
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  border-left: 3px solid var(--brand);
-  background: color-mix(in srgb, var(--brand) 10%, var(--surface));
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
   border-radius: 0 10px 10px 0;
   padding: 12px 16px;
   margin: 0 0 14px;
   font-style: normal;
   color: var(--ink);
 }
-.md .md-quote-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--brand-text); }
+.md .md-quote-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-text); }
 .md .md-quote-text { flex: 1 1 auto; min-width: 0; line-height: 1.6; white-space: pre-wrap; }
 .md .md-quote.is-warn {
   border-left-color: var(--warn);
@@ -2925,7 +2959,7 @@ button.quiet:hover { color: var(--bad); }
 /* A card that starts closed, for the long caveat that matters twice a
    year and would otherwise be left out to keep the page readable. */
 .md .md-fold {
-  border: 1px solid var(--brand-line, var(--border));
+  border: 1px solid var(--accent-edge, var(--border));
   border-radius: 10px;
   margin: 0 0 14px;
   background: var(--surface);
@@ -2935,7 +2969,7 @@ button.quiet:hover { color: var(--bad); }
   list-style: none;
   padding: 10px 16px;
   font-weight: 600;
-  color: var(--brand-text);
+  color: var(--accent-text);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2989,7 +3023,7 @@ button.quiet:hover { color: var(--bad); }
   background: var(--surface);
   border-color: var(--border);
 }
-.palette-item .doc-icon { color: var(--brand-text); }
+.palette-item .doc-icon { color: var(--accent-text); }
 .palette-words { display: grid; min-width: 0; }
 .palette-name { font-size: 13px; font-weight: 600; line-height: 1.3; }
 .palette-detail { font-size: 11.5px; color: var(--ink-faint); line-height: 1.3; }
@@ -3014,7 +3048,7 @@ button.quiet:hover { color: var(--bad); }
   cursor: pointer;
 }
 .toc-link:hover { background: var(--surface-sunk); color: var(--ink); }
-.toc-link .doc-icon { color: var(--brand-text); }
+.toc-link .doc-icon { color: var(--accent-text); }
 
 /* Quick info, and what else this is about. */
 .doc-quick .facts { gap: 8px 14px; }
@@ -3026,7 +3060,7 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 7px;
 }
-.doc-relcard h3 .doc-icon { color: var(--brand-text); }
+.doc-relcard h3 .doc-icon { color: var(--accent-text); }
 .rel-row {
   display: flex;
   align-items: baseline;
@@ -3055,15 +3089,15 @@ button.quiet:hover { color: var(--bad); }
   width: auto;
   display: inline-flex;
   align-items: center;
-  background: var(--brand-dark);
-  border-color: var(--brand-dark);
-  color: var(--on-brand);
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--on-accent);
   font-weight: 600;
 }
 .doc-crumb button.primary:hover {
-  background: var(--brand-text);
-  border-color: var(--brand-text);
-  color: var(--on-brand);
+  background: var(--accent-text);
+  border-color: var(--accent-text);
+  color: var(--on-accent);
 }
 
 /* Lying down, the items have to stop being full width rows or the

@@ -204,9 +204,20 @@ who has no way to check.
 
 ## Branding
 
-Lindentech green `#9FCF67`, dark green `#5B9B25`. Defined as CSS variables on
-`:root` in `public/styles.css`, redefined for dark mode. **Never write a hex
-value anywhere but that file.**
+**Blue is the action colour, green is the wordmark.** Glyn, 02/12/2026,
+with a supplied design system: "Blue everywhere." Buttons, links, selection,
+focus, step numerals and section marks are `--accent` `#2563EB`, hovering to
+`--accent-strong` `#1D4ED8`. Lindentech green `#9FCF67` and dark green
+`#5B9B25` are still defined, and are still the brand, but the only thing on
+screen wearing them is the VersionFour wordmark, through `--brand-ink`.
+
+Why the change: the green was never given dark variants, so on a near black
+page every filled button was lime with dark ink on it. One blue carries white
+text at 5.3:1 filled and reads at 5.3:1 as text on white, which the green
+could never do in both forms at once.
+
+All of it is CSS variables on `:root` in `public/styles.css`, redefined for
+dark mode. **Never write a hex value anywhere but that file.**
 
 Light, dark or follow the machine, picked in the header and remembered per
 browser. The dark palette is written once as `--d-*` variables and applied by
