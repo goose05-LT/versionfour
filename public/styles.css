@@ -325,6 +325,11 @@ a:not(.psa-button) { color: var(--accent-text); }
 .header-group {
   display: flex;
   align-items: center;
+  /* Wrapping inside the group as well as between them. The nav used to
+     wrap link by link; grouping made each group one unbreakable flex
+     item, and the five item group is 457px, which ran a phone off the
+     side of its own screen. Measured at 390. */
+  flex-wrap: wrap;
   gap: 4px;
 }
 .header-group[hidden] { display: none; }
@@ -383,6 +388,12 @@ main > p,
 .page-head {
   display: flex;
   align-items: baseline;
+  /* The row wraps. A title and three buttons is 454px of content on a
+     390px screen, and without this the buttons stayed on the title's
+     line and took the page off the side with them. margin-left: auto
+     below still sends them hard right when they fit, and drops them
+     onto a line of their own when they do not. */
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -411,8 +422,24 @@ h2 { font-size: var(--t-subhead); margin: 0 0 8px; font-weight: 600; letter-spac
   margin-bottom: var(--gap);
 }
 
-/* A card whose only child is a table, so the table meets its edges. */
-.card.flush { padding: 0; }
+/* A card whose only child is a table, so the table meets its edges.
+
+   The table scrolls sideways rather than the page, because a column of
+   client names is worth more than a page that fits: the clients table
+   is 858px at its narrowest and on a phone it used to drag the whole
+   document, header and all, off the side of the screen. Measured at
+   390.
+
+   Nothing in a flush card is positioned outside it, so there is no
+   popup for the scroll container to clip, and the 8px cell padding
+   keeps a focus ring off the edge. */
+.card.flush { padding: 0; overflow-x: auto; }
+
+/* And a table in a card that is not flush. Same reason, same answer:
+   the clients list and the overview both hold one wider than a phone.
+   :has rather than a wrapper div around every table in app.js, which
+   would be sixty edits to say one thing. */
+.card:has(> table) { overflow-x: auto; }
 
 /* Small print under a control. The Content Security Policy is script-src
    and style-src 'self', so there are no inline style attributes anywhere in
@@ -1013,7 +1040,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
   font-weight: 600;
 }
 
-.head-actions { display: flex; gap: 8px; }
+.head-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .filter-bar {
   display: flex;
@@ -1781,6 +1808,16 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 .client-pane { display: grid; gap: var(--gap); min-width: 0; }
+
+/* A grid item is min-width: auto, which means min-content, which means
+   one wide table inside a section makes the section as wide as the
+   table and the whole page scrolls sideways with it. The pane had this
+   fixed on itself and not on its children, so the fix stopped one level
+   short: at 390 the people screen was 725px wide and the header left
+   the screen with it. min-width 0 puts the section back inside its
+   track, and the scroll then happens in the card that holds the table,
+   which is where it belongs. */
+.client-pane > * { min-width: 0; }
 
 /* The overview is a handful of short cards. Stacked, each one was a strip
    of text across a screen and a half of nothing. Side by side where there
