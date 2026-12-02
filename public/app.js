@@ -11849,7 +11849,7 @@ async function openDocument(id, options = {}) {
   spacer.className = 'spacer';
   crumb.append(spacer);
 
-  if (editing) crumb.append(cpButton('Add a section', () => addDocumentSection(doc, reopen)));
+  if (editing) crumb.append(cpButton('Add a section', () => addDocumentSection(doc, live, reopen)));
 
   // Glyn, 02/12/2026: "The review should be a button called review
   // document." It sits with the other things done to the document as a
@@ -11929,7 +11929,7 @@ async function openDocument(id, options = {}) {
   if (editing) {
     const add = document.createElement('div');
     add.className = 'toolbar doc-add';
-    add.append(cpButton('Add a section', () => addDocumentSection(doc, reopen), 'small'));
+    add.append(cpButton('Add a section', () => addDocumentSection(doc, live, reopen), 'small'));
     sheet.append(add);
   }
 
@@ -12027,7 +12027,47 @@ async function drawRunThis(pane, doc) {
 }
 
 
-function addDocumentSection(doc, after) {
+// Where a stack of sections lives.
+//
+// A document and a site's notes keep their sections in the same shape,
+// in the same JSONB body, behind the same three routes. They were two
+// screens: one with a renderer, a toolbar and click to write, and one
+// that drew the markup somebody typed as the characters they typed and
+// opened a 600px dialog to change it. Which is the dialog this whole
+// feature spent a week getting out of.
+//
+// So there is one editor, and four facts about where the sections live.
+const SECTION_HOMES = {
+  document: {
+    base: '/api/documents',
+    // What the route calls the row it hands back.
+    key: 'document',
+    images: true,
+    // Internal notes are a document's idea. A site has no half the
+    // client never sees, so nothing on one is banded amber.
+    internal: true,
+    removeWarning: 'The history keeps what it said.',
+  },
+  site: {
+    base: '/api/sites',
+    key: 'site',
+    // No route to put the bytes anywhere yet. A photo of where the
+    // comms cupboard is would earn its place, and it is its own piece
+    // of work: the access check has to be the site's client, not the
+    // document's.
+    images: false,
+    internal: false,
+    removeWarning: 'A site note has no version history behind it yet.',
+  },
+};
+
+// Anything without one is a document, so no document call site changed.
+function sectionHome(subject) {
+  return SECTION_HOMES[subject.sectionHome] ?? SECTION_HOMES.document;
+}
+
+function addDocumentSection(subject, live, after) {
+  const home = sectionHome(subject);
   const body = document.createElement('div');
   body.className = 'form';
   const wrap = document.createElement('label');
@@ -12044,8 +12084,11 @@ function addDocumentSection(doc, after) {
   save.type = 'button';
   save.addEventListener('click', async () => {
     try {
-      await api(`/api/documents/${doc.id}/sections`, {
-        method: 'POST', body: { title: title.value, version: doc.version },
+      // live.version, not the one the page was drawn with. Typing in
+      // one section moves the number, and adding another afterwards
+      // was then refused as somebody else's edit.
+      await api(`${home.base}/${subject.id}/sections`, {
+        method: 'POST', body: { title: title.value, version: live.version },
       });
       closeModal();
       await after();
@@ -12067,15 +12110,16 @@ function isInternal(section) {
 
 // One place that saves a section, so writing, renaming a heading and
 // dropping an image all go through the same version handling.
-async function saveSection(doc, section, live, patch) {
-  const payload = await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
+async function saveSection(subject, section, live, patch) {
+  const home = sectionHome(subject);
+  const payload = await api(`${home.base}/${subject.id}/sections/${encodeURIComponent(section.key)}`, {
     method: 'PATCH',
     body: { ...patch, version: live.version },
   });
   // The next save on this page uses the number this one produced,
   // rather than the one the page was drawn with.
-  live.version = payload.document.version;
-  return payload.document;
+  live.version = payload[home.key].version;
+  return payload[home.key];
 }
 
 // One section: a heading, then what it says.
@@ -12197,14 +12241,16 @@ function prerequisiteCard(doc, result, reopen, live, editing = true) {
   return card;
 }
 
-function documentBlock(doc, section, live, reopen, { editing = true, open = false } = {}) {
+function documentBlock(subject, section, live, reopen, { editing = true, open = false } = {}) {
+  const home = sectionHome(subject);
+  const internal = (sec) => home.internal && isInternal(sec);
   const block = document.createElement('section');
   block.className = 'doc-card doc-block';
   // Named, so On this page can jump to it. Scoped by document id
   // because a knowledge pane and a client pane can both be in the page
   // at once and two sections called "steps" would collide.
-  block.id = `sec-${doc.id}-${section.key}`;
-  if (isInternal(section)) block.classList.add('is-internal');
+  block.id = `sec-${subject.id}-${section.key}`;
+  if (internal(section)) block.classList.add('is-internal');
 
   const current = { title: section.title, text: section.text ?? '' };
   const says = text('span', '', 'save-state');
@@ -12238,7 +12284,7 @@ function documentBlock(doc, section, live, reopen, { editing = true, open = fals
   // screen can be typed into, so nothing on it needs a border.
   if (!editing) {
     head.append(text('h2', current.title, 'doc-block-title-read'));
-    if (isInternal(section)) {
+    if (internal(section)) {
       head.append(text('span', 'not for the client', 'chip warn'));
     }
     block.append(head);
@@ -12263,9 +12309,9 @@ function documentBlock(doc, section, live, reopen, { editing = true, open = fals
   heading.addEventListener('input', growHeading);
   requestAnimationFrame(growHeading);
   head.append(heading);
-  if (isInternal(section)) head.append(text('span', 'not for the client', 'chip warn'));
+  if (internal(section)) head.append(text('span', 'not for the client', 'chip warn'));
   head.append(says);
-  const remove = cpButton('Remove', () => removeDocumentSection(doc, section, reopen), 'small quiet');
+  const remove = cpButton('Remove', () => removeDocumentSection(subject, section, live, reopen), 'small quiet');
   remove.title = `Remove the ${section.title} section`;
   head.append(remove);
   block.append(head);
@@ -12275,7 +12321,7 @@ function documentBlock(doc, section, live, reopen, { editing = true, open = fals
   // up to make a heading in the section you were already typing in.
   // This one is in the card, under the heading, and it is only drawn
   // out when that card is the one being written in.
-  const tools = documentToolbar(doc, live);
+  const tools = documentToolbar(subject, live);
   block.append(tools);
 
   const write = document.createElement('textarea');
@@ -12297,7 +12343,7 @@ function documentBlock(doc, section, live, reopen, { editing = true, open = fals
     says.textContent = 'Saving';
     says.className = 'save-state is-saving';
     try {
-      await saveSection(doc, section, live, { title: heading.value, text: write.value });
+      await saveSection(subject, section, live, { title: heading.value, text: write.value });
       current.text = write.value;
       current.title = heading.value;
       section.text = write.value;
@@ -12397,7 +12443,7 @@ function documentBlock(doc, section, live, reopen, { editing = true, open = fals
     says.className = 'save-state is-saving';
     try {
       const name = encodeURIComponent(file.name || 'pasted image');
-      const response = await fetch(`/api/documents/${doc.id}/images?filename=${name}`, {
+      const response = await fetch(`${home.base}/${subject.id}/images?filename=${name}`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'content-type': file.type },
@@ -12418,14 +12464,16 @@ function documentBlock(doc, section, live, reopen, { editing = true, open = fals
     }
   };
 
-  write.addEventListener('paste', (event) => {
-    const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
-    if (!file) return;
-    event.preventDefault();
-    takeImage(file);
-  });
-  write.addEventListener('v4-image', (event) => takeImage(event.detail));
-  for (const node of [write, read]) {
+  if (home.images) {
+    write.addEventListener('paste', (event) => {
+      const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+      if (!file) return;
+      event.preventDefault();
+      takeImage(file);
+    });
+  }
+  if (home.images) write.addEventListener('v4-image', (event) => takeImage(event.detail));
+  for (const node of home.images ? [write, read] : []) {
     node.addEventListener('dragover', (event) => {
       event.preventDefault();
       block.classList.add('is-dropping');
@@ -12469,7 +12517,8 @@ function toolIcon(mark) {
   return icon(TOOL_ICONS[mark] ?? '');
 }
 
-function documentToolbar(doc, live) {
+function documentToolbar(subject, live) {
+  const home = sectionHome(subject);
   const bar = document.createElement('div');
   bar.className = 'doc-toolbar';
 
@@ -12512,7 +12561,10 @@ function documentToolbar(doc, live) {
   bar.append(group([['link', 'Link'], ['quote', 'A note that stands out'], ['table', 'Table']]));
 
   // The one button that is not markup: it opens the file picker,
-  // because not every screenshot is on the clipboard.
+  // because not every screenshot is on the clipboard. Left off where
+  // there is nowhere to put the bytes, rather than drawn and refused.
+  if (!home.images) return bar;
+
   const picker = document.createElement('input');
   picker.type = 'file';
   picker.accept = 'image/png,image/jpeg,image/gif,image/webp';
@@ -12549,11 +12601,12 @@ function documentToolbar(doc, live) {
   return bar;
 }
 
-async function removeDocumentSection(doc, section, after) {
-  if (!window.confirm(`Remove "${section.title}"? The history keeps what it said.`)) return;
+async function removeDocumentSection(subject, section, live, after) {
+  const home = sectionHome(subject);
+  if (!window.confirm(`Remove "${section.title}"? ${home.removeWarning}`)) return;
   try {
-    await api(`/api/documents/${doc.id}/sections/${encodeURIComponent(section.key)}`, {
-      method: 'DELETE', body: { version: doc.version },
+    await api(`${home.base}/${subject.id}/sections/${encodeURIComponent(section.key)}`, {
+      method: 'DELETE', body: { version: live.version },
     });
     toast('Removed', 'ok');
     await after();
@@ -14322,6 +14375,7 @@ async function openSite(siteId) {
   // belongs to the client it was set on.
   state.client.siteAllContacts = false;
   state.client.siteAllAssets = false;
+  state.client.siteWriting = false;
   return showClientSection('sites');
 }
 
@@ -14572,13 +14626,55 @@ async function renderSite(pane, siteId) {
   renderSiteNotes(pane, site);
 }
 
+// A site's notes are a document, so they get the document.
+//
+// Same sections, same JSONB body, same three routes, and until now two
+// different screens on top of them. This one drew what somebody typed
+// as the characters they typed, so **Front door.** read as asterisks,
+// and changing a word meant an Edit button and a 600px dialog. That
+// dialog is the thing the document screens spent a week getting out
+// of, and leaving one standing here meant a person learning the
+// application twice.
+//
+// No images: there is no route to put the bytes anywhere that checks
+// the site's client on the way back out. Said in SECTION_HOMES.
 function renderSiteNotes(pane, site) {
+  const subject = { id: site.id, version: site.version, sectionHome: 'site' };
+  // The version moves with every save, and a save made after another
+  // one has to use the number the first save produced.
+  const live = { version: site.version, focus: null };
+  const editing = Boolean(state.client.siteWriting);
+  const reopen = () => refreshClientSection();
+
   const card = cpCard(null);
   const line = document.createElement('div');
   line.className = 'doc-head';
   line.append(text('h2', 'Getting in, and what to know'));
-  line.append(cpButton('Add a section', () => addSiteSection(site)));
+
+  // The same two states as a document, and deliberately not the same
+  // remembered choice: somebody who writes runbooks all morning is
+  // still reading when they open a site at the front door of it.
+  const toggle = document.createElement('div');
+  toggle.className = 'doc-mode';
+  for (const [key, label, mark] of [['read', 'Reading', 'read'], ['write', 'Writing', 'pencil']]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const on = editing === (key === 'write');
+    if (on) button.className = 'is-on';
+    button.append(docIcon(mark, 'doc-icon sm'), text('span', label));
+    button.addEventListener('click', () => {
+      if (on) return;
+      state.client.siteWriting = key === 'write';
+      refreshClientSection();
+    });
+    toggle.append(button);
+  }
+  line.append(toggle);
+  if (editing) {
+    line.append(cpButton('Add a section', () => addDocumentSection(subject, live, reopen), 'small'));
+  }
   card.append(line);
+
   card.append(text('p',
     'Written here, not imported: access arrangements, parking, who holds a key, where the comms cupboard is.',
     'muted'));
@@ -14594,115 +14690,21 @@ function renderSiteNotes(pane, site) {
   const sections = Array.isArray(site.body?.sections) ? site.body.sections : [];
   if (!sections.length) {
     card.append(cpEmpty('Nothing written about this site yet',
-      'A heading and a few lines beats a perfect page nobody wrote.'));
+      editing
+        ? 'A heading and a few lines beats a perfect page nobody wrote.'
+        : 'A heading and a few lines beats a perfect page nobody wrote. Switch to Writing to start one.'));
     return;
   }
 
-  const body = cpCard(null);
+  const sheet = document.createElement('div');
+  sheet.className = 'doc-sheet';
   for (const section of sections) {
-    const block = document.createElement('div');
-    block.className = 'doc-section';
-    const head = document.createElement('div');
-    head.className = 'doc-head';
-    head.append(text('h4', section.title));
-    head.append(cpButton('Edit', () => editSiteSection(site, section)));
-    head.append(cpButton('Remove', () => removeSiteSection(site, section)));
-    block.append(head);
-    block.append(section.text
-      ? text('p', section.text, 'body')
-      : text('p', 'Nothing written here yet.', 'unwritten'));
-    body.append(block);
+    sheet.append(documentBlock(subject, section, live, reopen, { editing }));
   }
-  pane.append(body);
-}
-
-function addSiteSection(site) {
-  const body = document.createElement('div');
-  body.className = 'form';
-  const wrap = document.createElement('label');
-  wrap.append(text('span', 'Heading'));
-  const input = document.createElement('input');
-  input.type = 'text';
-  wrap.append(input);
-  body.append(wrap);
-
-  const actions = document.createElement('div');
-  actions.className = 'modal-actions';
-  const add = text('button', 'Add', 'primary');
-  add.type = 'button';
-  add.addEventListener('click', async () => {
-    try {
-      await api(`/api/sites/${site.id}/sections`, {
-        method: 'POST',
-        body: { title: input.value, version: site.version },
-      });
-      closeModal();
-      refreshClientSection();
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  });
-  actions.append(add);
-  body.append(actions);
-  openModal('A new section', body);
-}
-
-function editSiteSection(site, section) {
-  const body = document.createElement('div');
-  body.className = 'form';
-
-  const titleWrap = document.createElement('label');
-  titleWrap.append(text('span', 'Heading'));
-  const title = document.createElement('input');
-  title.type = 'text';
-  title.value = section.title;
-  titleWrap.append(title);
-  body.append(titleWrap);
-
-  const textWrap = document.createElement('label');
-  textWrap.append(text('span', 'What it says'));
-  const area = document.createElement('textarea');
-  area.rows = 10;
-  area.value = section.text ?? '';
-  textWrap.append(area);
-  body.append(textWrap);
-  body.append(text('p',
-    'Plain text. Nothing here is stored as markup, so there is nothing that can run.',
-    'muted'));
-
-  const actions = document.createElement('div');
-  actions.className = 'modal-actions';
-  const save = text('button', 'Save', 'primary');
-  save.type = 'button';
-  save.addEventListener('click', async () => {
-    try {
-      await api(`/api/sites/${site.id}/sections/${encodeURIComponent(section.key)}`, {
-        method: 'PATCH',
-        body: { title: title.value, text: area.value, version: site.version },
-      });
-      closeModal();
-      toast('Saved', 'ok');
-      refreshClientSection();
-    } catch (err) {
-      toast(err.message, 'bad');
-    }
-  });
-  actions.append(save);
-  body.append(actions);
-  openModal(section.title, body);
-}
-
-async function removeSiteSection(site, section) {
-  if (!window.confirm(`Remove "${section.title}"? A site note has no version history behind it yet.`)) return;
-  try {
-    await api(`/api/sites/${site.id}/sections/${encodeURIComponent(section.key)}`, {
-      method: 'DELETE',
-      body: { version: site.version },
-    });
-    refreshClientSection();
-  } catch (err) {
-    toast(err.message, 'bad');
-  }
+  pane.append(sheet);
+  // A textarea is sized to the width it had when it was grown, so the
+  // headings are grown again when the window changes.
+  regrowOnResize(sheet);
 }
 
 function renderClientSites(pane, data) {

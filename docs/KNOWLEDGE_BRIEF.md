@@ -791,3 +791,48 @@ start" now says underneath what it is for: what has to be in place
 before this job can be finished. And the line under the title said
 "One line, for the list", which assumed you knew which list. It says
 what it is for and where it shows.
+
+## Site notes are documents now, 02/12/2026
+
+The first item on the "still not done" list from 27/11, and it had been
+sitting there because it looked like a rendering job. It was not.
+
+A site's notes were already the same thing as a document: sections in
+the same shape, in the same JSONB `body`, behind the same three routes
+with the same optimistic concurrency. What sat on top of them was a
+different screen. It drew what somebody typed as the characters they
+typed, so `**Front door.**` read as asterisks and a numbered list read
+as "1." at the start of a line. Changing a word meant an Edit button
+per section and a 600px dialog.
+
+That dialog is the thing the document screens spent a week getting out
+of. Leaving one standing on the site page meant a person had to learn
+this application twice, and the half they would meet first is the one
+at the front door of a client's building.
+
+So there is one editor. `SECTION_HOMES` holds the four facts that
+differ between a document and a site's notes, and everything else is
+shared: the renderer, the per-section toolbar, click a paragraph to
+write in it, save on blur and two seconds after you stop typing, and
+Escape to save and step out.
+
+Site notes get Reading and Writing, like a document, and deliberately
+not the same remembered choice. Somebody who has been writing runbooks
+all morning is still reading when they open a site.
+
+**No images on a site note.** The bytes would need a route that checks
+the site's client on the way back out, and the one that exists checks
+a document's. So the image button is not drawn, the paste and drop
+handlers are not wired, and `SECTION_HOMES` says why rather than
+leaving somebody to find out by pasting a screenshot of a comms
+cupboard. That is the obvious next piece here.
+
+### One real bug, found by the refactor
+
+Adding or removing a section sent `doc.version`, the number the page
+was drawn with, while writing in a section advances the version
+through `live.version`. So: type a paragraph, then press Add a
+section, and the save was refused as somebody else's edit. Both now
+send `live.version`. It was on documents as well as sites, and the
+only reason it had not been reported is that most people reload
+between the two.
