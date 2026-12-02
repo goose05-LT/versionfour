@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 // The markup documents are written in, and the renderer that draws it.
 //
 // Glyn, 27/11/2026: "The rich text editor is boring. Do I need a third
@@ -328,19 +330,7 @@ const CALLOUT_ICONS = {
 };
 
 function calloutIcon(tone) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('class', 'md-quote-icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', CALLOUT_ICONS[tone] ?? CALLOUT_ICONS.note);
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.5');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
-  return svg;
+  return icon(CALLOUT_ICONS[tone] ?? CALLOUT_ICONS.note, 'md-quote-icon');
 }
 
 export function renderMarkdown(text) {

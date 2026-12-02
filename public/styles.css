@@ -305,6 +305,33 @@ a:not(.psa-button) { color: var(--accent-text); }
   margin-left: 16px;
 }
 
+/* The nav in four groups: the way in, who it is about, what we know,
+   and the settings. A hairline between them rather than a heading or a
+   menu, because the grouping is worth saying and is not worth a click.
+
+   .header-group and not .nav-group, which is taken: the client rail's
+   collapsible section heading is a .nav-group, and borrowing the name
+   gave the top nav an 11px uppercase letter spaced treatment meant for
+   something else entirely. Found by looking at it. */
+.header-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.header-group[hidden] { display: none; }
+.header-group + .header-group {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+}
+
+/* Wrapped onto its own line the rule would sit at the start of a row
+   and separate nothing, so it comes off and the gap carries it. */
+@media (max-width: 1100px) {
+  .app-header nav { flex-wrap: wrap; row-gap: 2px; }
+  .header-group + .header-group { margin-left: 6px; padding-left: 6px; }
+}
+
 .app-header .spacer { flex: 1; }
 
 .identity {
@@ -2434,7 +2461,10 @@ button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
 }
 /* No more hiding. The toolbar only appears on the section being
    written in, so by the time it is on the screen it is wanted. */
-.tool svg { width: 19px; height: 19px; }
+/* 18, like every other icon. It was 19 for no reason anybody wrote
+   down, which is one pixel of difference nobody can see and everybody
+   has to maintain. */
+.tool svg { width: 18px; height: 18px; }
 .tool:hover { background: var(--surface); border-color: var(--border); color: var(--accent-text); }
 .tool:active { background: var(--border); }
 

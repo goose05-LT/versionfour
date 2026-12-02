@@ -6,6 +6,7 @@
 // The markup documents are written in. Its own file because it is the
 // one piece of this app with a specification, and because test/ reads
 // the same file the browser does rather than a copy of it.
+import { icon } from './icons.js';
 import { applyMark, renderMarkdown } from './markdown.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10980,20 +10981,11 @@ const DOC_ICONS = {
   read: 'M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5M10 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8',
 };
 
+// A named icon from the table above. The drawing is in icons.js, which
+// the toolbar and the callouts use as well, so all three are the same
+// weight on the same grid.
 function docIcon(name, className = 'doc-icon') {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('class', className);
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', DOC_ICONS[name] ?? DOC_ICONS.page);
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.5');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
-  return svg;
+  return icon(DOC_ICONS[name] ?? DOC_ICONS.page, className);
 }
 
 // Which icon a section gets, read off its heading.
@@ -12257,18 +12249,7 @@ const TOOL_ICONS = {
 };
 
 function toolIcon(mark) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', TOOL_ICONS[mark] ?? '');
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.6');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
-  return svg;
+  return icon(TOOL_ICONS[mark] ?? '');
 }
 
 function documentToolbar(doc, live) {

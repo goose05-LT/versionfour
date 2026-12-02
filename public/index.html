@@ -76,16 +76,35 @@
 <div id="app" hidden>
   <header class="app-header">
     <div class="brand-mark">Version<span>Four</span></div>
+<!-- Nine items in one row read as a list of nine unrelated things.
+         They are not: there is a way in, two things the documentation is
+         about, five kinds of documentation, and the settings. Grouping
+         them with a hairline says that without costing anything, which
+         is why they are still nine anchors and not three dropdowns. An
+         anchor can be middle clicked, opened in a new tab and read by
+         somebody who never finds the menu. A dropdown can do none of
+         that, and it hides the thing you are looking for behind a thing
+         you have to guess. -->
     <nav>
-      <a class="link" href="#/overview" data-view="overview" aria-current="true">Overview</a>
-      <a class="link" href="#/self" data-view="self">Our company</a>
-      <a class="link" href="#/clients" data-view="clients">Clients</a>
-      <a class="link" href="#/processes" data-view="processes">Processes</a>
-      <a class="link" href="#/standards" data-view="standards">Standards</a>
-      <a class="link" href="#/plans" data-view="plans">Plans</a>
-      <a class="link" href="#/onboarding" data-view="onboarding">Onboarding</a>
-      <a class="link" href="#/knowledge" data-view="knowledge">Knowledge</a>
-      <a class="link" href="#/admin" data-view="admin" data-admin hidden>Admin</a>
+      <span class="header-group">
+        <a class="link" href="#/overview" data-view="overview" aria-current="true">Overview</a>
+      </span>
+      <span class="header-group">
+        <a class="link" href="#/self" data-view="self">Our company</a>
+        <a class="link" href="#/clients" data-view="clients">Clients</a>
+      </span>
+      <span class="header-group">
+        <a class="link" href="#/processes" data-view="processes">Processes</a>
+        <a class="link" href="#/standards" data-view="standards">Standards</a>
+        <a class="link" href="#/plans" data-view="plans">Plans</a>
+        <a class="link" href="#/onboarding" data-view="onboarding">Onboarding</a>
+        <a class="link" href="#/knowledge" data-view="knowledge">Knowledge</a>
+      </span>
+      <!-- data-admin on the group as well as the link, or an admin only
+           group leaves its separator behind for everybody else. -->
+      <span class="header-group" data-admin hidden>
+        <a class="link" href="#/admin" data-view="admin" data-admin hidden>Admin</a>
+      </span>
     </nav>
     <div class="spacer"></div>
     <form class="header-search" id="search-form" role="search">
