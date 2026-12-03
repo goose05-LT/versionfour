@@ -3882,6 +3882,15 @@ async function editUserAccess(user) {
   const chosen = new Set(user.clientAccess?.clientIds ?? []);
   let mode = user.clientAccess?.mode ?? 'all';
 
+  // Clients already named in this person's access that the administrator
+  // doing the editing cannot see themselves. They get no row to tick,
+  // because a row would name a client this administrator is not
+  // entitled to. Rendering them as nothing at all is worse again: the
+  // count would say "except 1" over a list with nothing ticked in it.
+  // So they are counted here and never named.
+  const visibleIds = new Set(clients.map((client) => client.id));
+  const unseen = [...chosen].filter((id) => !visibleIds.has(id)).length;
+
   const body = document.createElement('div');
   body.className = 'form';
 
@@ -3892,8 +3901,22 @@ async function editUserAccess(user) {
   search.type = 'search';
   search.placeholder = 'Find a client';
   search.className = 'access-search';
+  const unnamed = text('p', '', 'muted');
+
+  const drawUnnamed = () => {
+    unnamed.hidden = unseen === 0 || mode === 'all';
+    if (unnamed.hidden) return;
+    const one = unseen === 1;
+    const where = mode === 'only' ? 'included' : 'excluded';
+    unnamed.textContent = `${unseen} ${one ? 'client' : 'clients'} you`
+      + ` cannot see yourself ${one ? 'is' : 'are'} named here, so`
+      + ` ${one ? 'it is' : 'they are'} not in the list below.`
+      + ` ${one ? 'It stays' : 'They stay'} ${where} unless you choose`
+      + ' "Every client".';
+  };
 
   const drawCount = () => {
+    drawUnnamed();
     const n = chosen.size;
     if (mode === 'all') {
       count.textContent = 'Every client, and every client added from now on.';
@@ -3943,7 +3966,7 @@ async function editUserAccess(user) {
   };
 
   const picker = document.createElement('div');
-  picker.append(search, list);
+  picker.append(search, unnamed, list);
 
   const showPicker = () => {
     picker.hidden = mode === 'all';

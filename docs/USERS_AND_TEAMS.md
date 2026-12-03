@@ -304,6 +304,19 @@ themselves by naming a client they cannot see; the way out is "Every
 client", which names nothing, or another administrator who is not
 narrowed.
 
+**An exclusion nobody can see is counted, never named.** The picker is
+built from the clients the administrator doing the editing can see, so
+a client already named in somebody's access that the editor is not
+entitled to gets no row to tick. Naming it would hand over a client
+they may not have; drawing nothing at all would be worse again, because
+the count would read "except 1" over a list with nothing ticked in it.
+So the modal says how many are named and not shown, and whether they
+stay in or out. The ids are still held and still saved, so passing
+through this screen does not quietly widen anybody; choosing "Every
+client" is the one thing that drops them, and the sentence says so.
+Found on 03/12/2026 by narrowing an administrator in production and
+reopening their own picker, which is the only way this shows up.
+
 **Our own company is outside all of it.** The self row is a clients row
 so that documents and assets work on it, and entitlement is about which
 of our CLIENTS somebody may see. It is visible to anybody with an
