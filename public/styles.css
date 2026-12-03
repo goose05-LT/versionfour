@@ -77,7 +77,8 @@
   --brand-dark: #5B9B25;
   /* The wordmark, which has to be legible on both themes. #4a7f1e is
      4.8:1 on white; the light green is 9.4:1 on the dark surface. */
-  --brand-ink: #4a7f1e;
+  --brand-ink: var(--l-brand-ink);
+  --l-brand-ink: #4a7f1e;
 
   /* The action colour: buttons, links, selection, focus, step numerals.
      #2563EB is 5.3:1 as text on white AND carries white text at 5.3:1,
@@ -89,33 +90,54 @@
   /* The accent as text. Dark mode needs its own: #2563EB on #111827 is
      2.5:1 and unreadable, #60A5FA is 6.9:1. Same reasoning the green
      needed, same shape of fix. */
-  --accent-text: #2563EB;
-  --accent-tint: #EFF6FF;
-  --accent-line: #DBEAFE;
+  --accent-text: var(--l-accent-text);
+  --accent-tint: var(--l-accent-tint);
+  --accent-line: var(--l-accent-line);
+  --l-accent-text: #2563EB;
+  --l-accent-tint: #EFF6FF;
+  --l-accent-line: #DBEAFE;
   --on-accent: #ffffff;
 
-  --ink: #0F172A;
-  --ink-soft: #475569;
-  --ink-faint: #64748B;
+  /* Named, not literal. Dark has had --d-* names since it was written;
+     light had none, because nothing ever needed to ask for light while
+     dark was on. Print does: a dark page prints as white text on white
+     paper, since browsers drop the background and keep the ink. */
+  --ink: var(--l-ink);
+  --ink-soft: var(--l-ink-soft);
+  --ink-faint: var(--l-ink-faint);
+  --l-ink: #0F172A;
+  --l-ink-soft: #475569;
+  --l-ink-faint: #64748B;
 
-  --surface: #ffffff;
-  --surface-sunk: #F1F5F9;
+  --surface: var(--l-surface);
+  --surface-sunk: var(--l-surface-sunk);
+  --l-surface: #ffffff;
+  --l-surface-sunk: #F1F5F9;
   /* Deeper than the cards on it, and that gap is the whole of light
      mode's structure. The supplied design system asks for #F8FAFC here,
      which against a #FFFFFF card is a 1.03 ratio: two whites, no edges,
      everything flat. That is the exact fault this page colour was
      changed to fix once already, so it keeps a deeper slate instead.
      Recorded as a deliberate deviation in docs/DESIGN_ALIGNMENT_ASSESSMENT.md. */
-  --page: #EEF2F7;
-  --border: #E2E8F0;
-  --border-strong: #CBD5E1;
+  --page: var(--l-page);
+  --border: var(--l-border);
+  --border-strong: var(--l-border-strong);
+  --l-page: #EEF2F7;
+  --l-border: #E2E8F0;
+  --l-border-strong: #CBD5E1;
 
-  --ok: #15803D;
-  --warn: #B45309;
-  --bad: #DC2626;
-  --ok-bg: #F0FDF4;
-  --warn-bg: #FFFBEB;
-  --bad-bg: #FEF2F2;
+  --ok: var(--l-ok);
+  --warn: var(--l-warn);
+  --bad: var(--l-bad);
+  --ok-bg: var(--l-ok-bg);
+  --warn-bg: var(--l-warn-bg);
+  --bad-bg: var(--l-bad-bg);
+  --l-ok: #15803D;
+  --l-warn: #B45309;
+  --l-bad: #DC2626;
+  --l-ok-bg: #F0FDF4;
+  --l-warn-bg: #FFFBEB;
+  --l-bad-bg: #FEF2F2;
 
   /* A command block. Dark in both themes and so, like the logo tile and
      the document banner below, not redefined under the dark palette. A
@@ -148,11 +170,13 @@
   --gap: 16px;
   /* Two stops rather than one. A single 1px shadow at 6% on a page that
      was almost the same colour as the card did nothing at all. */
-  --shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
+  --shadow: var(--l-shadow);
+  --l-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
   /* For a surface that is genuinely above the page rather than on it,
      which is a modal and nothing else. It was typed into the modal rule
      in black, which is a colour this file does not otherwise use. */
-  --shadow-pop: 0 8px 28px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+  --shadow-pop: var(--l-shadow-pop);
+  --l-shadow-pop: 0 8px 28px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
 
   /* Inter first, then what was here before it. The fallbacks are not
      decoration: a font file that fails to arrive must not leave the page
@@ -3523,3 +3547,161 @@ button.quiet:hover { color: var(--bad); }
 @media (max-width: 1320px) {
   .doc-page.is-writing .palette-item { width: auto; }
 }
+
+/* --- On paper -------------------------------------------------------------
+ *
+ * Glyn, 03/12/2026: "What will wordk for exporting to PDF etc."
+ *
+ * There was no answer: no print rules at all, so Ctrl+P gave the whole
+ * application, navigation and editor palette and all, in a theme the
+ * browser half prints. Chrome drops background colours by default and
+ * keeps the ink, so a document on the dark theme came out as white
+ * text on white paper.
+ *
+ * No library and no server side renderer. The document is already
+ * laid out as a sheet of paper on screen; printing is a matter of
+ * taking the room furniture off it and putting the light palette
+ * back. Save as PDF in the browser's own dialog then produces a PDF
+ * of the real document rather than a second rendering of it that can
+ * disagree with the first.
+ */
+@media print {
+  /* The light palette, whatever theme the screen is on. All three
+     selectors, because the chosen-dark one outranks a plain :root. */
+  :root,
+  :root[data-theme="dark"],
+  :root:not([data-theme="light"]) {
+    color-scheme: light;
+    --ink: var(--l-ink);
+    --ink-soft: var(--l-ink-soft);
+    --ink-faint: var(--l-ink-faint);
+    --surface: var(--l-surface);
+    --surface-sunk: var(--l-surface-sunk);
+    --page: var(--l-page);
+    --border: var(--l-border);
+    --border-strong: var(--l-border-strong);
+    --ok: var(--l-ok);
+    --warn: var(--l-warn);
+    --bad: var(--l-bad);
+    --ok-bg: var(--l-ok-bg);
+    --warn-bg: var(--l-warn-bg);
+    --bad-bg: var(--l-bad-bg);
+    --brand-ink: var(--l-brand-ink);
+    --accent-text: var(--l-accent-text);
+    --accent-tint: var(--l-accent-tint);
+    --accent-line: var(--l-accent-line);
+    /* Paper has no depth to cast onto. */
+    --shadow: none;
+    --shadow-pop: none;
+  }
+
+  @page { margin: 16mm 14mm; }
+
+  html, body { background: var(--l-surface); }
+
+  /* The room the document is read in, which is not the document. */
+  .app-header,
+  .page-head,
+  .client-nav,
+  .doc-crumb,
+  .doc-palette,
+  .doc-rail,
+  .doc-add,
+  .doc-tools,
+  .prereq-add,
+  #toasts,
+  #modal-backdrop,
+  #signin { display: none !important; }
+
+  /* The editor's own furniture inside a section. The words stay. */
+  .doc-block-head button,
+  .doc-block-head .save-state,
+  .doc-write { display: none !important; }
+
+  /* The two headings that are textareas while writing, so they print
+     as the headings they are rather than as empty boxes. */
+  textarea.doc-name,
+  textarea.doc-lede,
+  textarea.doc-block-title {
+    display: block;
+    width: 100%;
+    height: auto !important;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    resize: none;
+    overflow: visible;
+    /* A textarea is sized by its rows attribute, not by what is in it,
+       so height: auto on its own clips a title or a purpose line that
+       wraps: measured at 38px tall holding 101px of words. This makes
+       the box follow the content. Chrome and Edge honour it, which is
+       what prints here; elsewhere it falls back to the clipping the
+       line above already had. */
+    field-sizing: content;
+  }
+
+  .doc-page { display: block !important; }
+  .doc-sheet { max-width: none; width: auto; gap: 14px; }
+
+  /* The banner is a blue gradient with white text on it, and Chrome
+     prints the text and not the gradient. Ink on paper instead. */
+  .doc-hero {
+    background: none;
+    color: var(--l-ink);
+    border: 0;
+    border-bottom: 2px solid var(--l-ink);
+    border-radius: 0;
+    padding: 0 0 10px;
+  }
+  .doc-hero-badge { display: none; }
+
+  /* A section is a block of a document here, not a card on a screen. */
+  .doc-card {
+    box-shadow: none;
+    border: 0;
+    border-top: 1px solid var(--l-border-strong);
+    border-radius: 0;
+  }
+  /* Except this one. The band stays, because a page of internal notes
+     that looks like the rest of the document is how it ends up in a
+     client's inbox. */
+  .doc-card.is-internal {
+    border: 1px solid var(--l-warn);
+    padding: 10px 12px;
+  }
+
+  /* A heading at the foot of a page with its first line overleaf is
+     the one break that is always wrong. */
+  h1, h2, h3, .doc-block-head { break-after: avoid; page-break-after: avoid; }
+  .doc-block-head + .doc-read { break-before: avoid; }
+  .doc-purpose, .doc-prereq { break-inside: avoid; }
+
+  /* Said on paper and nowhere else: which document this is, and when
+     it was printed. A printed page cannot go stale on screen where
+     somebody can see it has, so it has to carry the date it was true. */
+  .doc-print-only { display: block !important; }
+  .doc-print-head {
+    font-size: 12px;
+    color: var(--l-ink-soft);
+    margin: 0 0 12px;
+  }
+  .doc-print-foot {
+    margin-top: 18px;
+    padding-top: 8px;
+    border-top: 1px solid var(--l-border-strong);
+    font-size: 11px;
+    color: var(--l-ink-soft);
+  }
+
+  /* Printing without them is a choice somebody made in the dialog, and
+     the footer says so, because a PDF that quietly has less in it than
+     the document is worse than one that says what it left out. */
+  :root[data-print="public"] .doc-card.is-internal { display: none !important; }
+  :root[data-print="public"] .doc-print-foot .only-public { display: block; }
+}
+
+/* On screen the printed furniture is not there at all. */
+.doc-print-only { display: none; }
+.doc-print-foot .only-public { display: none; }

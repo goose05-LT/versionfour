@@ -11478,6 +11478,101 @@ function documentFlags(doc, result) {
   return flags.childElementCount ? flags : null;
 }
 
+// What a printed copy says about itself.
+//
+// Glyn, 03/12/2026: "What will wordk for exporting to PDF etc."
+//
+// A page on screen can go stale and show it: the banner says when it
+// was last edited and the review chip says it is overdue. A printed
+// copy cannot. It is read in a comms cupboard six months later with
+// no way to tell, which is the exact failure "not synced is not up to
+// date" is about. So the paper carries the date it was true, the
+// version it was, and the fact that it is a copy.
+//
+// Drawn into the sheet and hidden on screen rather than built when
+// Print is pressed, because the browser's own Ctrl+P must produce the
+// same page as the button does.
+function documentPrintHead(doc) {
+  const head = text('p', '', 'doc-print-only doc-print-head');
+  head.append(text('span', [
+    doc.scope === 'universal' ? 'Applies everywhere' : (doc.clientName ?? 'A client'),
+    kindName(doc.kind),
+    doc.status === 'current' ? 'Current' : doc.status,
+    `v${doc.version}`,
+    doc.reviewDue
+      ? `read again by ${new Date(doc.reviewDue).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' })}`
+      : 'no review date',
+  ].join(' \u00b7 ')));
+  return head;
+}
+
+function documentPrintFoot(doc) {
+  const foot = document.createElement('div');
+  foot.className = 'doc-print-only doc-print-foot';
+  const line = text('p', '');
+  line.append(text('span', 'Printed from VersionFour on '));
+  // Filled in at print time rather than at render time. A page left
+  // open overnight and printed in the morning must not claim it was
+  // printed yesterday.
+  line.append(text('span', printedOn(), 'print-date'));
+  line.append(text('span', `. This is a copy of v${doc.version}, and the document it came from can have changed since.`));
+  foot.append(line);
+  foot.append(text('p',
+    'Internal notes were left out of this copy.',
+    'only-public'));
+  return foot;
+}
+
+function printedOn() {
+  return new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+// Both the button and the browser's own Ctrl+P land here.
+window.addEventListener('beforeprint', () => {
+  for (const el of document.querySelectorAll('.print-date')) el.textContent = printedOn();
+});
+
+// Printing a document, and the one question worth asking first.
+//
+// Internal notes are the half the client never sees, and a PDF is
+// exactly the artefact that gets attached to an email. Dropping them
+// silently would be worse than printing them, so it is a choice, and
+// the copy says on its last line which choice was made.
+function printDocument(doc) {
+  const body = document.createElement('div');
+  body.append(text('p',
+    'Save as PDF is in the print dialog, under Destination.',
+    'muted'));
+
+  const hasInternal = (doc.body?.sections ?? []).some((section) => isInternal(section));
+  if (!hasInternal) {
+    body.append(text('p',
+      'There are no internal notes on this one, so there is nothing to leave out.',
+      'muted'));
+  }
+
+  const go = (mode) => {
+    if (mode === 'public') document.documentElement.dataset.print = 'public';
+    else delete document.documentElement.dataset.print;
+    closeModal();
+    // After the modal has actually gone, or it prints over the page.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      window.print();
+      delete document.documentElement.dataset.print;
+    }));
+  };
+
+  const row = document.createElement('div');
+  row.className = 'toolbar';
+  row.append(cpButton('Print all of it', () => go('all'), 'primary'));
+  if (hasInternal) {
+    row.append(cpButton('Without internal notes', () => go('public')));
+  }
+  body.append(row);
+
+  openModal(`Print "${doc.title}"`, body);
+}
+
 // Purpose. The one line that shows in the documents list, drawn where
 // the reference draws it: a small bubble under the banner rather than
 // a field in a form.
@@ -12072,6 +12167,7 @@ async function openDocument(id, options = {}) {
     result.versionCount ? `History (${result.versionCount})` : 'History',
     () => openDocumentHistory(doc, reopen),
   ));
+  crumb.append(cpButton('Print', () => printDocument(doc)));
   if (editing) crumb.append(cpButton('Delete', () => deleteDocument(doc), 'small danger'));
   pane.append(crumb);
 
@@ -12090,6 +12186,7 @@ async function openDocument(id, options = {}) {
   page.append(sheet);
 
   sheet.append(documentHero(doc, result, live, editing));
+  sheet.append(documentPrintHead(doc));
 
   const flags = documentFlags(doc, result);
   if (flags) sheet.append(flags);
@@ -12129,6 +12226,8 @@ async function openDocument(id, options = {}) {
     add.append(cpButton('Add a section', () => addDocumentSection(doc, live, reopen), 'small'));
     sheet.append(add);
   }
+
+  sheet.append(documentPrintFoot(doc));
 
   // Beside the sheet: how to get around it, what is known about it,
   // and what it relates to. None of it is the document, so none of it
