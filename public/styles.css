@@ -54,6 +54,21 @@
 /* The dark palette is written once here and applied by the two selectors
    below, so there is one place a colour is ever typed. */
 :root {
+  /* Tell the browser which theme its own controls are drawn in.
+   *
+   * Glyn, 03/12/2026, looking at a document on the dark theme: "I dont
+   * like the date picker it is too XP looking."
+   *
+   * It was. Without color-scheme, Chrome draws every native control
+   * and every popup it owns in the legacy light skin, whatever the
+   * page around it is: the date field, the calendar that drops out of
+   * it, the select popups and the scrollbars. A white 2003 calendar on
+   * a near black page is not a styling choice anybody made, it is the
+   * default nobody turned off. One declaration here, redefined with
+   * the rest of the dark palette below, and the browser draws its own
+   * furniture to match. */
+  color-scheme: light;
+
   /* Lindentech green. Glyn, 02/12/2026, with a supplied design system:
      "Blue everywhere." So the green is down to the wordmark. It is
      still defined here and nowhere else, because it is still the brand;
@@ -226,6 +241,7 @@
     --accent-text: var(--d-accent-text);
     --accent-tint: var(--d-accent-tint);
     --accent-line: var(--d-accent-line);
+    color-scheme: dark;
   }
 }
 
@@ -251,6 +267,7 @@
   --accent-text: var(--d-accent-text);
   --accent-tint: var(--d-accent-tint);
   --accent-line: var(--d-accent-line);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -745,9 +762,22 @@ label {
   color: var(--ink-soft);
 }
 
-input[type="text"],
-input[type="email"],
-input[type="password"],
+/* Every field that takes typing, by exception rather than by list.
+ *
+ * Glyn, 03/12/2026, on a document in dark mode: "I dont like the date
+ * picker it is too XP looking."
+ *
+ * It was not a picker problem. This rule named four types, so the
+ * date field, the minutes field and the search box at the top of the
+ * app were never styled at all: 21px tall against 36px, square
+ * corners against rounded, 13.3px Arial against the page font, and
+ * the browser's own grey against our surface. Three raw controls in
+ * among the styled ones.
+ *
+ * Named by what is excluded now, so the next type somebody reaches
+ * for arrives dressed. Checkboxes, radios and file inputs have their
+ * own treatment; buttons have a great deal of their own. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]),
 select {
   width: 100%;
   /* 36px, the same for both. An input and a select were 38.3 and 35.3,
@@ -761,14 +791,32 @@ select {
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  /* Still here, and it should not be. Spacing between fields belongs to
-     the thing stacking them, not to the control. Taking it off means
-     giving every form in app.js a field wrapper to carry the gap, which
-     is a markup change across a dozen screens and deserves its own
-     commit rather than riding along with a colour and a corner. Glyn,
-     02/12/2026: noted, not done. */
+}
+
+/* The gap stays on the four that already had it. Widening the rule
+   above must not push a search box in a toolbar 12px down the page:
+   that would be a layout change arriving inside a colour fix.
+ *
+ * Still here, and it should still not be. Spacing between fields
+ * belongs to the thing stacking them, not to the control. Taking it
+ * off means giving every form in app.js a field wrapper to carry the
+ * gap, which is a markup change across a dozen screens and deserves
+ * its own commit. Glyn, 02/12/2026: noted, not done. */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+select {
   margin-bottom: 12px;
 }
+
+/* The little calendar and the spinner the browser draws inside the
+   field. color-scheme already makes them dark; this makes them the
+   same ink as everything else rather than a flat white glyph. */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.65;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
 
 /* 2px at 2px offset, the same ring everywhere, in the one blue that
    lightens for dark mode. --accent-strong would be #1D4ED8 on #0B1120,

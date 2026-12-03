@@ -10777,7 +10777,7 @@ function readingWidth(on) {
 // changing the review date and changing the domain are two separate
 // decisions and batching them into one dialog was what made this a
 // form in the first place.
-async function documentAside(doc, result, reopen, live) {
+async function documentAside(doc, result, reopen, live, minutes = null) {
   const aside = cpCard(null);
   aside.className = 'card doc-aside';
 
@@ -10866,6 +10866,11 @@ async function documentAside(doc, result, reopen, live) {
   aside.append(text('label', 'Tags', 'field-label'));
   aside.append(tags);
 
+  // How long the job takes. It is a fact about the document like the
+  // kind and the tags are, so it belongs with them rather than loose
+  // under the card.
+  if (minutes) aside.append(minutes);
+
   // When it is read again, and how often.
   //
   // Glyn, 27/11/2026: "Review dates should be set to be 12 month on
@@ -10880,15 +10885,19 @@ async function documentAside(doc, result, reopen, live) {
   // is held to: when it is next due, and how often it comes round.
   const period = result?.review ?? { tenantMonths: 12, months: 12, overridden: false };
 
+  aside.append(text('h3', 'Read again'));
+
   const review = document.createElement('input');
   review.type = 'date';
   review.value = doc.reviewDue ? String(doc.reviewDue).slice(0, 10) : '';
+  // Said on the field rather than as a paragraph under it. Glyn,
+  // 03/12/2026: "On the RHS there seems to be a lot of noise." A
+  // sentence that only ever says a field is empty is the field's own
+  // placeholder, not a line of its own.
+  review.placeholder = 'nobody has said';
   review.addEventListener('change', () => save({ reviewDue: review.value || null }));
-  aside.append(text('label', 'Read it again by', 'field-label'));
+  aside.append(text('label', 'By', 'field-label'));
   aside.append(review);
-  if (!doc.reviewDue) {
-    aside.append(text('p', 'Nobody has said when this should be read again.', 'muted'));
-  }
 
   if (period.verdict) {
     aside.append(text('p', period.verdict.detail, `muted review-verdict ${period.verdict.tone}`));
@@ -10912,7 +10921,7 @@ async function documentAside(doc, result, reopen, live) {
   every.addEventListener('change', () => save({
     reviewMonths: every.value ? Number(every.value) : null,
   }));
-  aside.append(text('label', 'How often', 'field-label'));
+  aside.append(text('label', 'And then every', 'field-label'));
   aside.append(every);
 
   if (doc.scope !== 'universal') {
@@ -10969,25 +10978,23 @@ async function documentAside(doc, result, reopen, live) {
       stands.addEventListener('change', () => save({ insteadOfId: stands.value || null }));
       aside.append(stands);
       aside.append(text('p',
-        `Pick the universal document ${doc.clientName ?? 'this client'} does not follow. Theirs is then shown in its place, and that one says who does it differently.`,
+        'The universal document this one replaces here.',
         'muted'));
     }
   }
 
-  aside.append(text('h3', 'Where it applies'));
-  aside.append(text('p', doc.scope === 'universal'
-    ? 'Everywhere. It is in Knowledge and on every client, in a group that says it was not written for them.'
-    : `Written about ${doc.clientName ?? 'this client'}, and shown nowhere else.`,
-    'muted'));
-
-  aside.append(text('h3', 'Who and when'));
-  aside.append(cpFacts([
-    ['Written by', doc.createdByName ?? 'somebody who no longer has an account'],
-    ['Last edited by', doc.updatedByName ?? 'nobody since'],
-    ['Version', `v${doc.version}`, 'mono'],
-    ['Last edited', when(doc.updatedAt) ?? 'never', 'when'],
-    ['Earlier versions', String(result.versionCount ?? 0), 'mono'],
-  ]));
+  // Where it applies, and who and when, used to be here: a paragraph
+  // of prose and five rows nobody can edit, in a column of controls.
+  //
+  // Glyn, 03/12/2026: "On the RHS there seems to be a lot of noise."
+  // Both are still said, and said where they are read rather than
+  // where things are changed. Where it applies is the Applies to row
+  // in Quick info while reading. Written by, last edited and the
+  // version are in Quick info too, the edit date is in the banner
+  // across the top of the document, and how many earlier versions
+  // there are is the number on the History button. None of it was
+  // lost; it was being said twice, once in a place where it could not
+  // be acted on.
 
   return aside;
 }
@@ -11665,6 +11672,10 @@ function quickInfo(doc, result) {
   rows.push(['Read it again by', doc.reviewDue
     ? new Date(doc.reviewDue).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
     : 'nobody has said']);
+  // Both names, not only the last one. Who wrote it left the editing
+  // rail on 03/12/2026 and this is where it landed; a document whose
+  // only name is the last person to fix a typo credits the wrong one.
+  rows.push(['Written by', doc.createdByName ?? 'somebody who has left']);
   rows.push(['Last edited by', doc.updatedByName ?? 'nobody since it was written']);
   rows.push(['Version', `v${doc.version}`, 'mono']);
 
@@ -12133,8 +12144,8 @@ async function openDocument(id, options = {}) {
   // as fields, plus how long the job takes, which is typed and never
   // counted.
   if (editing) {
-    const aside = await documentAside(doc, result, reopen, live);
-    aside.append(minutesField(doc, live, reopen));
+    // One card, not a card and a stray field under it.
+    const aside = await documentAside(doc, result, reopen, live, minutesField(doc, live, reopen));
     rail.append(aside);
   } else {
     rail.append(quickInfo(doc, result));
