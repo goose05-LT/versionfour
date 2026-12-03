@@ -11551,18 +11551,43 @@ async function addDocument(options = {}) {
   const headings = text('p', '', 'muted');
   body.append(headings);
 
+  // Whatever prefix the title is already wearing, taken off. Read from
+  // the kinds themselves rather than from a list of the words written
+  // out again here, which is how the two drift apart.
+  //
+  // In a loop, because somebody who typed "How to " and then changed
+  // their mind twice can be wearing more than one.
+  const bareTitle = () => {
+    let out = title.value;
+    for (let more = true; more;) {
+      more = false;
+      for (const entry of state.docKinds ?? []) {
+        if (!entry.prefix) continue;
+        if (!out.toLowerCase().startsWith(entry.prefix.toLowerCase())) continue;
+        out = out.slice(entry.prefix.length);
+        more = true;
+      }
+    }
+    return out;
+  };
+
   // The prefix is typed for somebody rather than demanded of them,
   // and the headings they will get are named before they commit.
+  //
+  // Changing the kind swaps the prefix. It does not stack them, and it
+  // does not leave the last one behind: this returned early when the
+  // new kind had no prefix, so picking Reference after Troubleshooting
+  // left "Troubleshooting " on the front, and the server then refused
+  // the title for wearing another kind's prefix. Glyn, 03/12/2026:
+  // "if you select reference it appends troubleshooting."
   const applyKind = () => {
     const entry = kindEntry(kind.value);
     hint.textContent = entry?.hint ?? '';
     headings.textContent = entry
       ? `It starts with ${entry.sections.join(', ')}.`
       : '';
-    if (!entry?.prefix) return;
-    if (!title.value.toLowerCase().startsWith(entry.prefix.toLowerCase())) {
-      title.value = entry.prefix + title.value.replace(/^(how to|troubleshooting)\s+/i, '');
-    }
+    const bare = bareTitle();
+    title.value = entry?.prefix ? entry.prefix + bare : bare;
     title.setSelectionRange(title.value.length, title.value.length);
   };
   kind.addEventListener('change', () => { applyKind(); title.focus(); });
