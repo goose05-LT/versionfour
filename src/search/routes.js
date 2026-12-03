@@ -9,6 +9,7 @@ import express from 'express';
 
 import * as searchStore from '../stores/searchStore.js';
 import { requireAuth } from '../auth/guards.js';
+import { accessOf } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 // A site address is stored as jsonb. One formatter, the one the import
 // already uses, rather than a second that puts the comma somewhere else.
@@ -32,7 +33,13 @@ router.get('/', async (req, res, next) => {
     }
 
     const perType = req.query.perType ? Number(req.query.perType) : undefined;
-    const found = await searchStore.search(req.user.tenantId, term, { perType });
+    const found = await searchStore.search(req.user.tenantId, term, {
+      perType,
+      // Narrowed in the WHERE, not after the rows come back. The counts
+      // this route then reports are counts of what this person may see,
+      // so "48 found" is 48 for them and not 48 for somebody else.
+      access: accessOf(req),
+    });
 
     const results = {};
     const counts = {};

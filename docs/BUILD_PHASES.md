@@ -542,10 +542,14 @@ because there are no onboarding templates to open yet.
 - **Whether a recommendation needs an estimate before review.** A TAM
   reviewing fifty of them wants to sort by value, and value without effort is
   half a number
-- **Whether client entitlement is per-person from day one**, or everybody
-  sees every client until there is a reason not to. The audit log works
-  either way, the access check does not. Teams, account managers and TAMs now
-  exist on a client, so the data to do it properly is there
+- ~~**Whether client entitlement is per-person from day one**~~ Settled,
+  03/12/2026, and built. Three modes on a person: every client, every
+  client except the ones named, or only the ones named. The difference
+  that matters is what happens to a client that does not exist yet:
+  "except" picks it up, "only" does not. Migration 048,
+  `src/domain/entitlement.js`, and a sweep in
+  `test/clientEntitlement.test.js` that walks every client-scoped route
+  and expects a 404
 - Whether Meraki is worth a connector, or the footprint is small enough to
   defer
 - **Whether the asset type list is right.** `MAC` against `Macbook`,

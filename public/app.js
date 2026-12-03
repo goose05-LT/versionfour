@@ -3742,6 +3742,17 @@ async function loadUsers() {
     tr.append(teamCell);
 
     tr.append(text('td', user.role));
+
+    // Which clients they may see, in the server's words. "Every client,
+    // including new ones" and "six clients only" are different standing
+    // permissions and the row has to say which, because the one that
+    // keeps up with the client list is the one nobody will check again.
+    const accessCell = document.createElement('td');
+    const narrowed = user.clientAccess?.mode !== 'all';
+    accessCell.append(text('span', user.clientAccessLabel ?? 'Every client',
+      narrowed ? 'chip warn' : 'chip'));
+    tr.append(accessCell);
+
     const statusCell = document.createElement('td');
     statusCell.append(text('span', user.status, `chip ${user.status === 'active' ? 'ok' : 'warn'}`));
     tr.append(statusCell);
@@ -3755,6 +3766,12 @@ async function loadUsers() {
     team.textContent = 'Team';
     team.addEventListener('click', () => editUserTeam(user));
     actions.append(team);
+    const clients = document.createElement('button');
+    clients.className = 'small';
+    clients.type = 'button';
+    clients.textContent = 'Clients';
+    clients.addEventListener('click', () => editUserAccess(user));
+    actions.append(clients);
     if (user.id !== state.user.id) {
       const toggle = document.createElement('button');
       toggle.className = 'small';
@@ -3826,6 +3843,163 @@ async function editUserTeam(user) {
   actions.append(save);
   body.append(actions);
   openModal(user.name, body);
+}
+
+// Which clients one person may see.
+//
+// Glyn, 03/12/2026: "grant access to all clients, grant access to all
+// clients except XYZ or Only XYZ clients. So, if you add a new client
+// and someone is set to only xyz they will not be able to see that
+// client. But if someone is allow all except xyz they will see the new
+// client."
+//
+// The three modes are on screen with what each does to a client that
+// does not exist yet, because that is the entire difference between
+// the two list modes and it is invisible on the day you set it. The
+// wording here is UI copy, not a rule the browser works out: the
+// sentence on the row comes from the server, so the rule lives in one
+// place.
+const ACCESS_MODES = [
+  ['all', 'Every client',
+    'Including any client added from now on.'],
+  ['except', 'Every client except the ones ticked',
+    'A client added from now on is included, because it is not ticked.'],
+  ['only', 'Only the clients ticked',
+    'A client added from now on is NOT included until somebody ticks it.'],
+];
+
+async function editUserAccess(user) {
+  let clients;
+  try {
+    // The administrator's own list. Somebody who has themselves been
+    // narrowed cannot name a client they were not shown, which the
+    // server checks again rather than trusting this.
+    clients = (await api('/api/clients?includeArchived=true&limit=2000')).clients;
+  } catch (err) {
+    return toast(err.message, 'bad');
+  }
+
+  const chosen = new Set(user.clientAccess?.clientIds ?? []);
+  let mode = user.clientAccess?.mode ?? 'all';
+
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const list = document.createElement('div');
+  list.className = 'access-list';
+  const count = text('p', '', 'muted');
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.placeholder = 'Find a client';
+  search.className = 'access-search';
+
+  const drawCount = () => {
+    const n = chosen.size;
+    if (mode === 'all') {
+      count.textContent = 'Every client, and every client added from now on.';
+      return;
+    }
+    if (mode === 'except') {
+      count.textContent = n === 0
+        ? 'Nothing ticked, so this is every client. Tick the ones to keep out.'
+        : `Every client except ${n}, and new clients are included.`;
+      return;
+    }
+    count.textContent = n === 0
+      ? 'Nothing ticked, so this person would see no clients at all.'
+      : `${n} ${n === 1 ? 'client' : 'clients'}, and new clients are not added.`;
+  };
+
+  const drawList = () => {
+    const term = search.value.trim().toLowerCase();
+    list.replaceChildren();
+    // Ticked first, so what is already decided is not three screens
+    // down behind sixty that are not.
+    const sorted = [...clients].sort((a, b) => {
+      const pick = (chosen.has(b.id) ? 1 : 0) - (chosen.has(a.id) ? 1 : 0);
+      return pick !== 0 ? pick : a.name.localeCompare(b.name);
+    });
+    let shown = 0;
+    for (const client of sorted) {
+      if (term && !client.name.toLowerCase().includes(term)) continue;
+      shown += 1;
+      const row = document.createElement('label');
+      row.className = 'access-row';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = chosen.has(client.id);
+      box.addEventListener('change', () => {
+        if (box.checked) chosen.add(client.id);
+        else chosen.delete(client.id);
+        drawCount();
+      });
+      row.append(box, text('span', client.name));
+      if (client.status !== 'active') row.append(text('span', client.status, 'chip'));
+      list.append(row);
+    }
+    if (shown === 0) {
+      list.append(text('p', term ? 'No client matches that' : 'No clients to choose from', 'muted'));
+    }
+  };
+
+  const picker = document.createElement('div');
+  picker.append(search, list);
+
+  const showPicker = () => {
+    picker.hidden = mode === 'all';
+    drawCount();
+  };
+
+  for (const [key, label, note] of ACCESS_MODES) {
+    const row = document.createElement('label');
+    row.className = 'access-mode';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'client-access';
+    radio.value = key;
+    radio.checked = mode === key;
+    radio.addEventListener('change', () => {
+      mode = key;
+      showPicker();
+    });
+    const words = document.createElement('span');
+    words.append(text('strong', label), text('span', note, 'muted'));
+    row.append(radio, words);
+    body.append(row);
+  }
+
+  body.append(picker, count);
+  search.addEventListener('input', drawList);
+  drawList();
+  showPicker();
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    closeModal();
+    try {
+      await api(`/api/users/${user.id}/client-access`, {
+        method: 'PUT',
+        body: {
+          mode,
+          // Nothing on 'all', because on 'all' the ticks mean nothing
+          // and sending them anyway is asking the server to check a
+          // list that is not going to be stored.
+          clientIds: mode === 'all' ? [] : [...chosen],
+          version: user.version,
+        },
+      });
+      toast('Saved');
+      loadUsers();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(`${user.name}: which clients`, body);
 }
 
 // --- agents in Halo ---------------------------------------------------------

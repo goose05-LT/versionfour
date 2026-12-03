@@ -167,10 +167,13 @@ Across clients, sites, assets, documents and networks.
   The `source` column is the groundwork, but nothing imports a document or a
   network yet, so there is nothing to disagree with. It belongs with the
   connector that first writes one, in stage 5
-- **Per-person client entitlement.** Everybody who can sign in can open every
-  client. The audit log records who opened which, so the question is
-  answerable; the access check is still an open decision in
-  `docs/BUILD_PHASES.md`
+- ~~**Per-person client entitlement.**~~ Built 03/12/2026. Every person
+  carries one of three modes: every client, every client except the ones
+  named, or only the ones named. Everybody is on "every client" until an
+  administrator says otherwise, which is what they all had before. A
+  client somebody may not see answers the same 404 as one that does not
+  exist, and the refusal goes in the audit log, because the 404 means
+  nothing else in the system will ever mention it
 
 ---
 

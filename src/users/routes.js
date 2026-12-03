@@ -6,6 +6,8 @@ import express from 'express';
 import * as userStore from '../stores/userStore.js';
 import * as sessionStore from '../stores/sessionStore.js';
 import * as accountabilityStore from '../stores/accountabilityStore.js';
+import * as clientStore from '../stores/clientStore.js';
+import { normalise, problems } from '../domain/entitlement.js';
 import * as agentSync from './agentSyncService.js';
 import { requireAdmin } from '../auth/guards.js';
 import { hashPassword, passwordProblems, generatePassword } from '../auth/password.js';
@@ -194,6 +196,88 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
       objectType: 'user',
       objectId: updated.id,
       detail: { ...patch, sessionsRevoked: revoked },
+    });
+
+    return res.json({ user: userStore.publicUser(updated) });
+  } catch (err) {
+    if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
+    if (err.name === 'NotFoundError') return res.status(404).json({ error: 'not found' });
+    return next(err);
+  }
+});
+
+// --- which clients somebody may see -----------------------------------------
+//
+// Three modes, and the whole difference between them is what happens
+// to a client that does not exist yet. 'all' and 'except' pick up
+// tomorrow's clients; 'only' does not. See domain/entitlement.js.
+//
+// No sessions are revoked when this changes. The mode is read from the
+// users row on every request and the named clients are read with it,
+// so narrowing somebody takes effect on their next click rather than
+// at expiry. That is deliberate: an access change that waits for a
+// session to end is an access change that has not happened.
+router.put('/:id/client-access', requireAdmin, async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const current = await userStore.findById(tenantId, req.params.id);
+    if (!current) return res.status(404).json({ error: 'not found' });
+
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) {
+      return res.status(400).json({ error: 'version is required' });
+    }
+
+    const asked = {
+      mode: req.body?.mode,
+      clientIds: Array.isArray(req.body?.clientIds) ? req.body.clientIds : [],
+    };
+    const found = problems(asked);
+    if (found.length > 0) return res.status(400).json({ error: found[0] });
+
+    // What will actually be stored, which on 'all' is nothing. Checking
+    // the list the browser sent rather than the list that gets written
+    // meant an administrator who had excluded a client from themselves
+    // could no longer name it, and so could not put their own setting
+    // back to 'all' while the browser was still sending the tick.
+    // Caught driving it, 03/12/2026.
+    const patch = normalise(asked);
+
+    // Never trust a computed value from the client: every id named is
+    // checked against the clients that exist.
+    const real = await clientStore.existingIds(tenantId, patch.clientIds);
+    for (const id of patch.clientIds) {
+      if (!real.has(id)) return res.status(400).json({ error: 'that is not a client' });
+      // And against what this administrator can see themselves. Nobody
+      // hands on access they do not have, and an administrator who was
+      // narrowed to six clients must not be able to name the seventh,
+      // in either direction: naming it to grant it, or naming it to
+      // find out that it is there.
+      //
+      // Which means a narrowed administrator cannot widen themselves by
+      // naming a client they cannot see. The way out is 'all', which
+      // names nothing, or another administrator who is not narrowed.
+      // Said out loud because the first instinct on meeting this is
+      // that it is a bug.
+      if (!req.canSeeClient(id)) return res.status(400).json({ error: 'that is not a client' });
+    }
+
+    const updated = await userStore.setAccess(tenantId, req.params.id, version, patch);
+
+    await req.audit({
+      action: Actions.USER_ACCESS_CHANGED,
+      outcome: 'ok',
+      objectType: 'user',
+      objectId: updated.id,
+      // The ids as well as the count. This is the row somebody reads
+      // when they ask who could have seen a client in March, and a
+      // count cannot answer that.
+      detail: {
+        mode: patch.mode,
+        named: patch.clientIds.length,
+        clientIds: patch.clientIds,
+        was: current.clientAccess ?? 'all',
+      },
     });
 
     return res.json({ user: userStore.publicUser(updated) });

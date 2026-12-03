@@ -634,9 +634,11 @@ standard, and nothing else yet.
 
 ## What this does not settle
 
-- **Per-person entitlement.** Everybody who can sign in can open every
-  client. Admin being administrator only is a different question and does
-  not answer it
+- ~~**Per-person entitlement.**~~ Built 03/12/2026, on People: every
+  client, every client except the ones named, or only the ones named. It
+  narrows the nav nothing, because hiding is not access control: it
+  narrows what every route will answer, and the client list, the counts
+  beside it and the header search with it
 - **Where client contacts go**, beyond "a section on the client page". The
   shape of that is stage 5, when Microsoft 365 starts supplying them
 - **What goes on Overview.** It earns its place, but it carries nothing

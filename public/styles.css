@@ -1311,6 +1311,45 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .form label.checkbox input { width: auto; margin: 0; }
 .form label.checkbox span { margin: 0; font-weight: 400; }
 
+/* Which clients one person may see. Three modes and a list, and the
+   list is long: sixty five clients is the normal case, so it scrolls
+   inside the modal rather than pushing the Save button off the page. */
+.access-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.access-mode input { width: auto; margin: 3px 0 0; }
+.access-mode span { display: block; margin: 0; }
+.access-mode strong { display: block; font-weight: 600; }
+.access-mode .muted { font-size: 0.86rem; }
+
+.form input.access-search { margin-bottom: 8px; }
+
+.access-list {
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 4px;
+}
+.access-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  margin: 0;
+  border-radius: var(--radius-sm);
+  font-weight: 400;
+  cursor: pointer;
+}
+.access-row:hover { background: var(--surface-sunk); }
+.access-row input { width: auto; margin: 0; }
+.access-row span { display: inline; margin: 0; font-weight: 400; }
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;

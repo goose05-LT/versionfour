@@ -14,6 +14,7 @@ import config, { validate } from './config.js';
 import { closePool, ping } from './db.js';
 import { migrate } from './migrate.js';
 import { attachSession } from './auth/sessions.js';
+import { attachEntitlement } from './auth/entitlement.js';
 import { attachAuditor } from './audit/auditService.js';
 import authRoutes from './auth/routes.js';
 import auditRoutes from './audit/routes.js';
@@ -125,6 +126,9 @@ export function createApp({ tenant = currentTenant } = {}) {
 
   app.use(attachSession);
   app.use(attachAuditor);
+  // After the auditor, because the row it writes when a read is
+  // refused is the only trace that refusal leaves anywhere.
+  app.use(attachEntitlement);
 
   // No database, no session, no audit. It answers what this process knows
   // about itself and nothing about anybody's data.

@@ -20,6 +20,7 @@ import { formatAddress } from '../domain/siteImport.js';
 import { siteUrl } from '../domain/haloLinks.js';
 import { addSection, setSection, removeSection, bodyForStorage } from '../domain/documents.js';
 import { requireAuth } from '../auth/guards.js';
+import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -47,6 +48,10 @@ async function loadSite(req, res) {
     res.status(404).json({ error: 'not found' });
     return null;
   }
+  // Every route in this file goes through here, so the entitlement
+  // check does too. A site belonging to a client the person cannot see
+  // returns the same 404 as one that does not exist.
+  if (await refuse(req, res, client.id, { objectType: 'site', objectId: site.id })) return null;
   return { site, client };
 }
 

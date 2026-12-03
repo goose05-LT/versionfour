@@ -11,6 +11,8 @@ import * as settingsStore from '../stores/settingsStore.js';
 import * as documentReviewStore from '../stores/documentReviewStore.js';
 import * as accountabilityStore from '../stores/accountabilityStore.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
+import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import { ensureSelf } from '../provisioning/provisionService.js';
 import {
@@ -41,12 +43,19 @@ function bad(res, message) {
 // A document belonging to a client the user cannot see returns the same 404
 // as one that does not exist. Hiding is not access control, so this runs on
 // every read and not only on the list.
+// Every /:id route goes through here, which is why the entitlement
+// check is here and not written out eleven times. A document belonging
+// to a client the person cannot see returns the same 404 as one that
+// does not exist, and the attempt is recorded, because the 404 means
+// nothing else in the system will ever mention it.
 async function loadDocument(req, res) {
   const document = await documentStore.findById(req.user.tenantId, req.params.id);
   if (!document) {
     res.status(404).json({ error: 'not found' });
     return null;
   }
+  if (await refuse(req, res, document.clientId,
+    { objectType: 'document', objectId: document.id })) return null;
   return document;
 }
 
@@ -194,6 +203,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const [documents, universal, domains, exceptions] = await Promise.all([
       documentStore.listForClient(req.user.tenantId, req.params.clientId, {
@@ -367,6 +377,7 @@ router.post('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
     const kind = req.body?.kind ?? KINDS[0].key;
     const named = titleForKind(kind, req.body?.title);
     if (!named.ok) return bad(res, named.error);
@@ -489,6 +500,8 @@ router.get('/images/:imageId', async (req, res, next) => {
     if (!image) return res.status(404).json({ error: 'not found' });
     const document = await documentStore.findById(req.user.tenantId, image.document_id);
     if (!document) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, document.clientId,
+      { objectType: 'document_image', objectId: req.params.imageId })) return undefined;
 
     res.setHeader('Content-Type', image.content_type);
     res.setHeader('Content-Length', String(image.size));
@@ -524,8 +537,11 @@ router.get('/:id', async (req, res, next) => {
     // universal document asks. An empty list and a document nobody has
     // an exception to are the same thing here, and the screen says so
     // in words rather than drawing an empty card.
+    // Who does it differently. Narrowed to the clients this person may
+    // see: the list names clients, and "four others do not do it this
+    // way" is a sentence about clients they were not shown.
     const exceptions = document.scope === 'universal'
-      ? await documentStore.exceptionsTo(req.user.tenantId, document.id)
+      ? visibleRows(accessOf(req), await documentStore.exceptionsTo(req.user.tenantId, document.id))
       : [];
     return res.json({
       document,

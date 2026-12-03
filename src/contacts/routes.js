@@ -12,6 +12,7 @@ import * as connectorStore from '../stores/connectorStore.js';
 import { contactUrl } from '../domain/haloLinks.js';
 import * as importService from './contactImportService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -72,6 +73,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const [contacts, halo] = await Promise.all([
       contactStore.listForClient(req.user.tenantId, req.params.clientId),
@@ -104,6 +106,7 @@ router.post('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const name = String(req.body?.name ?? '').trim();
     if (!name) return bad(res, 'a contact needs a name');
@@ -140,6 +143,13 @@ router.patch('/:id', async (req, res, next) => {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return bad(res, 'version is required');
 
+    // Read before the write, so the refusal happens before the change
+    // rather than after it.
+    const before = await contactStore.findById(req.user.tenantId, req.params.id);
+    if (!before) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, before.clientId,
+      { objectType: 'client_contact', objectId: before.id })) return undefined;
+
     const contact = await contactStore.update(req.user.tenantId, req.params.id, version, req.body ?? {});
     await req.audit({
       action: Actions.CONTACT_CHANGED, outcome: 'ok',
@@ -160,6 +170,8 @@ router.delete('/:id', async (req, res, next) => {
     if (!Number.isFinite(version)) return bad(res, 'version is required');
     const current = await contactStore.findById(req.user.tenantId, req.params.id);
     if (!current) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, current.clientId,
+      { objectType: 'client_contact', objectId: current.id })) return undefined;
 
     await contactStore.softDelete(req.user.tenantId, req.params.id, version);
     await req.audit({

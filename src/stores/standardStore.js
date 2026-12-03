@@ -560,6 +560,18 @@ export async function createInitiative(tenantId, data) {
   return camelKeys(rows[0]);
 }
 
+// One initiative, so a route can find out whose it is before it
+// changes it. Entitlement is checked against the client, which means
+// something has to say which client that is first.
+export async function findInitiative(tenantId, id) {
+  const { rows } = await query(
+    `SELECT id, client_id, title, status FROM initiatives
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return rows[0] ? camelKeys(rows[0]) : null;
+}
+
 export async function updateInitiative(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE initiatives

@@ -1,8 +1,14 @@
 // Search across clients, sites, assets, documents and networks.
 //
-// The only place with SQL for it. Every query is scoped by tenant, and every
-// result carries the client it belongs to so the route can check entitlement
-// on the way out rather than trusting the search to have done it.
+// The only place with SQL for it. Every query is scoped by tenant and by
+// which clients the person asking may see, and every result carries the
+// client it belongs to so a screen can say whose it is.
+//
+// This comment used to say the route checked entitlement on the way out.
+// It did not, and nothing else did either: until migration 048 there was
+// no such thing as entitlement in this codebase. A comment describing a
+// check that does not exist is worse than no comment, because the next
+// person reads it and does not go looking. The check is in the WHERE now.
 //
 // Deliberately ILIKE rather than a trigram or full text index. Postgres
 // extensions have to be allow-listed through Azure's `azure.extensions`
@@ -24,6 +30,7 @@
 // the database.
 
 import { query, camelKeys } from '../db.js';
+import { visibilityClause } from './visibility.js';
 
 const PER_TYPE = 25;
 // What a single request will return for one type however it is asked. A
@@ -118,29 +125,47 @@ const SOURCES = {
 
 export const TYPES = Object.keys(SOURCES);
 
-async function look(source, params, perType) {
+async function look(source, params, perType, visible) {
+  const where = visible ? `(${source.where}) AND ${visible}` : source.where;
+  const limit = '$' + (params.length + 1);
   const [rows, counted] = await Promise.all([
     query(
       `SELECT ${source.select}
          FROM ${source.from}
-        WHERE ${source.where}
-        ORDER BY ${source.order} LIMIT $3`,
+        WHERE ${where}
+        ORDER BY ${source.order} LIMIT ${limit}`,
       [...params, perType],
     ),
     query(
-      `SELECT count(*)::int AS n FROM ${source.from} WHERE ${source.where}`,
+      `SELECT count(*)::int AS n FROM ${source.from} WHERE ${where}`,
       params,
     ),
   ]);
   return { rows: rows.rows.map(camelKeys), total: counted.rows[0]?.n ?? 0 };
 }
 
-export async function search(tenantId, term, { perType = PER_TYPE } = {}) {
+// `access` is which clients the person asking may see. Search is the
+// broadest read in the product: one box that reaches into every table
+// at once. If entitlement were going to be forgotten anywhere it would
+// be here, and here is where forgetting it matters most.
+export async function search(tenantId, term, { perType = PER_TYPE, access = null } = {}) {
   const capped = Math.max(1, Math.min(Number(perType) || PER_TYPE, MAX_PER_TYPE));
   const params = [tenantId, contains(term)];
 
+  // Every source joins clients as `c`, so one clause covers all five.
+  //
+  // `c.is_self OR` because our own company is not a client and is not
+  // in this. A universal document is owned by the self row, and a
+  // technician who looks after three clients still works here. See
+  // migration 048.
+  const clause = visibilityClause(access, 'c.id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  const visible = clause ? `(c.is_self OR ${clause})` : null;
+
   const found = await Promise.all(
-    TYPES.map((type) => look(SOURCES[type], params, capped)),
+    TYPES.map((type) => look(SOURCES[type], params, capped, visible)),
   );
 
   return Object.fromEntries(TYPES.map((type, i) => [type, found[i]]));

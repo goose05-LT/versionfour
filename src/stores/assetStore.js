@@ -2,6 +2,7 @@
 // checked against, and may carry a site_id.
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import { visibilityClause } from './visibility.js';
 
 const COLUMNS = `
   id, tenant_id, client_id, site_id, halo_id, halo_client_id, halo_site_id,
@@ -54,11 +55,22 @@ export async function countsByClient(tenantId) {
   return new Map(rows.map((row) => [row.client_id, row.n]));
 }
 
-export async function counts(tenantId) {
+// `access` narrows these to the clients the person asking may see. A
+// count is an answer too: how many machines Lindentech looks after is
+// not something a technician who was shown three clients was shown.
+export async function counts(tenantId, access = null) {
+  const params = [tenantId];
+  const where = ['tenant_id = $1', 'deleted_at IS NULL'];
+  const visible = visibilityClause(access, 'client_id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  if (visible) where.push(visible);
+
   const { rows } = await query(
     `SELECT status, count(*)::integer AS n FROM assets
-      WHERE tenant_id = $1 AND deleted_at IS NULL GROUP BY status`,
-    [tenantId],
+      WHERE ${where.join(' AND ')} GROUP BY status`,
+    params,
   );
   const out = { active: 0, inactive: 0, archived: 0, total: 0 };
   for (const row of rows) {
@@ -70,15 +82,23 @@ export async function counts(tenantId) {
 
 // Assets that imported with no VersionFour type. Not an error state: a
 // worklist, and the screen that shows it is the point of the mapping table.
-export async function countsByType(tenantId) {
+export async function countsByType(tenantId, access = null) {
+  const params = [tenantId];
+  const where = ['a.tenant_id = $1', 'a.deleted_at IS NULL', "a.status <> 'archived'"];
+  const visible = visibilityClause(access, 'a.client_id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  if (visible) where.push(visible);
+
   const { rows } = await query(
     `SELECT t.id AS type_id, t.name AS type_name, t.kind, count(*)::integer AS n
        FROM assets a
        LEFT JOIN asset_types t ON t.id = a.asset_type_id AND t.deleted_at IS NULL
-      WHERE a.tenant_id = $1 AND a.deleted_at IS NULL AND a.status <> 'archived'
+      WHERE ${where.join(' AND ')}
       GROUP BY t.id, t.name, t.kind, t.sort
       ORDER BY t.sort NULLS LAST`,
-    [tenantId],
+    params,
   );
   return rows.map(camelKeys);
 }

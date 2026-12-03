@@ -16,6 +16,7 @@ import { CATALOGUE, getHaloConnector } from '../connectors/index.js';
 import * as importService from './clientImportService.js';
 import { ensureSelf } from '../provisioning/provisionService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import { formatAddress } from '../domain/siteImport.js';
 
@@ -50,22 +51,37 @@ router.get('/', async (req, res, next) => {
       // Mine is resolved from the session, never from the query, so one
       // person cannot ask for another's list by editing a url.
       mine: req.query.mine === 'true' ? req.user.id : null,
+      // Resolved from the session like `mine`, and for the same reason.
+      // The difference is that this one is not a filter the person can
+      // clear: it is the part of the list that was never theirs.
+      access: accessOf(req),
     };
     const [clients, counts, topLevels, siteCounts, siteTotals, assetCounts, ownership] = await Promise.all([
       clientStore.list(tenantId, filters),
-      clientStore.counts(tenantId),
-      clientStore.topLevelsInUse(tenantId),
+      // Every number beside the list is narrowed the same way the list
+      // is. A chip saying 65 over a list of three is the count the list
+      // was keeping back.
+      clientStore.counts(tenantId, filters.access),
+      clientStore.topLevelsInUse(tenantId, filters.access),
       siteStore.countsByClient(tenantId),
-      siteStore.counts(tenantId),
+      siteStore.counts(tenantId, filters.access),
       assetStore.countsByClient(tenantId),
-      clientStore.ownershipOptions(tenantId),
+      clientStore.ownershipOptions(tenantId, filters.access),
     ]);
 
     await req.audit({
       action: Actions.CLIENTS_READ,
       outcome: 'ok',
       objectType: 'clients',
-      detail: { returned: clients.length, filters },
+      // The access object is not in the detail. It is a property of the
+      // person, who is already on the row as the actor, and writing a
+      // list of client ids into every list read would bury the trail
+      // under the same answer over and over.
+      detail: {
+        returned: clients.length,
+        filters: { ...filters, access: undefined },
+        accessMode: filters.access.mode,
+      },
     });
 
     return res.json({
@@ -86,6 +102,9 @@ router.patch('/:id/ownership', async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });
+    // Checked before the write, not after. A refusal that has already
+    // changed the row is not a refusal.
+    if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
 
     const client = await clientStore.setOwnership(
       req.user.tenantId, req.params.id, req.body, version,
@@ -204,6 +223,7 @@ router.put('/:id/halo', requireAdmin, async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) {
@@ -259,6 +279,7 @@ router.delete('/:id/halo', requireAdmin, async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const version = Number.parseInt(req.query?.version, 10);
     if (!Number.isFinite(version)) {
@@ -285,6 +306,7 @@ router.get('/:id', async (req, res, next) => {
     // A record belonging to a client the user cannot see returns the same
     // 404 as one that does not exist.
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     await req.audit({
       action: Actions.CLIENT_READ,
@@ -411,6 +433,7 @@ router.post('/:id/archive', requireAdmin, async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+    if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
 
     const client = await clientStore.archive(req.user.tenantId, req.params.id, version, req.user.id);
     await req.audit({
@@ -431,6 +454,7 @@ router.post('/:id/unarchive', requireAdmin, async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+    if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
 
     const client = await clientStore.unarchive(req.user.tenantId, req.params.id, version);
     await req.audit({
@@ -457,6 +481,7 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
 
     const current = await clientStore.findById(tenantId, req.params.id);
     if (!current) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, current.id, { objectType: 'client' })) return undefined;
 
     // The ordering matters: inactive, then archived by a person, then and
     // only then deleted.

@@ -248,6 +248,19 @@ export async function countsByClient(tenantId) {
   return new Map(rows.map((row) => [row.client_id, row.n]));
 }
 
+// Which client each of these documents belongs to, in one query.
+// Entitlement is checked against the client, and a screen that draws
+// forty documents must not ask forty times to find out whose they are.
+export async function clientIdsFor(tenantId, ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return new Map();
+  const { rows } = await query(
+    `SELECT id, client_id FROM documents
+      WHERE tenant_id = $1 AND id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+    [tenantId, ids],
+  );
+  return new Map(rows.map((row) => [row.id, row.client_id]));
+}
+
 export async function findById(tenantId, id) {
   const { rows } = await query(
     `SELECT ${prefixed(COLUMNS, 'd')}, ${JOINED}, c.name AS client_name

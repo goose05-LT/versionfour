@@ -4,8 +4,10 @@
 import express from 'express';
 
 import * as linkStore from '../stores/linkStore.js';
+import * as documentStore from '../stores/documentStore.js';
 import { validateLink, SUBJECTS, KINDS } from '../domain/links.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { refuse, unrestricted } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -13,6 +15,19 @@ const router = express.Router();
 router.use(requireAuth);
 
 const SUBJECT_SET = new Set(SUBJECTS);
+
+// Of the things that can carry a link, two belong to a client: the
+// client itself, and a document. The rest are tenant wide, so a
+// standard's how-to is everybody's and is not narrowed.
+//
+// Which client a subject belongs to, for the two that have one.
+// Returns null when the subject is not client scoped at all.
+async function clientOf(req, subjectType, subjectId) {
+  if (subjectType === 'client') return subjectId;
+  if (subjectType !== 'document') return null;
+  const found = await documentStore.clientIdsFor(req.user.tenantId, [subjectId]);
+  return found.get(subjectId) ?? null;
+}
 
 function handle(err, res, next) {
   if (err.name === 'ConflictError') return res.status(409).json({ error: err.message });
@@ -40,7 +55,18 @@ router.get('/:subjectType', async (req, res, next) => {
     if (!SUBJECT_SET.has(subjectType)) {
       return res.status(400).json({ error: 'not a thing that can carry a link' });
     }
-    return res.json({ links: await linkStore.listForType(req.user.tenantId, subjectType) });
+    const links = await linkStore.listForType(req.user.tenantId, subjectType);
+    if (unrestricted(req) || (subjectType !== 'client' && subjectType !== 'document')) {
+      return res.json({ links });
+    }
+
+    // One query for whose they are, not one per row.
+    const owners = subjectType === 'client'
+      ? new Map(links.map((link) => [link.subjectId, link.subjectId]))
+      : await documentStore.clientIdsFor(req.user.tenantId, links.map((l) => l.subjectId));
+    return res.json({
+      links: links.filter((link) => req.canSeeClient(owners.get(link.subjectId))),
+    });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -51,6 +77,10 @@ router.get('/:subjectType/:subjectId', async (req, res, next) => {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) {
       return res.status(400).json({ error: 'not a thing that can carry a link' });
+    }
+    const clientId = await clientOf(req, subjectType, subjectId);
+    if (clientId && await refuse(req, res, clientId, { objectType: subjectType, objectId: subjectId })) {
+      return undefined;
     }
     return res.json({ links: await linkStore.listFor(req.user.tenantId, subjectType, subjectId) });
   } catch (err) {
@@ -65,6 +95,11 @@ router.post('/:subjectType/:subjectId', requireAdmin, async (req, res, next) => 
     // stored is built here from the rules, not taken from the request.
     const checked = validateLink(subjectType, req.body ?? {});
     if (!checked.ok) return res.status(400).json({ error: checked.error });
+
+    const clientId = await clientOf(req, subjectType, subjectId);
+    if (clientId && await refuse(req, res, clientId, { objectType: subjectType, objectId: subjectId })) {
+      return undefined;
+    }
 
     const link = await linkStore.add(
       req.user.tenantId,

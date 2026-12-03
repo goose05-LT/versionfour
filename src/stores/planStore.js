@@ -707,6 +707,18 @@ export async function clientsByHaloId(tenantId, haloIds) {
   return rows.map(camelKeys);
 }
 
+// One client plan, so a route can find out whose it is before it
+// changes it. Entitlement is checked against the client, which means
+// something has to say which client that is first.
+export async function findClientPlan(tenantId, id) {
+  const { rows } = await query(
+    `SELECT ${CLIENT_PLAN_COLUMNS} FROM client_plans
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
 export async function endClientPlan(tenantId, id, endedOn) {
   const { rows } = await query(
     `UPDATE client_plans

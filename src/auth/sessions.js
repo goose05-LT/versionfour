@@ -96,6 +96,10 @@ export async function attachSession(req, res, next) {
     name: row.userName,
     role: row.userRole,
     status: row.userStatus,
+    // The mode travels with the session. The clients it names are
+    // fetched by attachEntitlement, and only when the mode is not
+    // 'all', so the common case costs no extra query.
+    clientAccess: { mode: row.userClientAccess ?? 'all', clientIds: [] },
   };
 
   sessionStore.touch(id).catch(() => {});

@@ -2,6 +2,7 @@
 // inserts one.
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import { describe, normalise } from '../domain/entitlement.js';
 
 const COLUMNS = `
   id, tenant_id, email, name, role, status, entra_oid,
@@ -9,12 +10,19 @@ const COLUMNS = `
   last_login_at, last_login_method,
   team_id, team_source, job_title,
   halo_agent_id, halo_team_name, halo_upn, last_synced_at,
+  client_access,
   version, created_at, updated_at, deleted_at
 `;
 
 // team_source is in here, but the routes set it rather than taking it from a
 // browser: an administrator saving a team makes it 'hand', the Halo sync
 // makes it 'halo', and nothing else may claim either.
+//
+// client_access is deliberately NOT in here. The mode and the list of
+// clients it refers to are one decision, and a patch that could set the
+// mode without the list is a patch that can leave somebody on 'only'
+// with yesterday's clients. It goes through setAccess, in a
+// transaction, or it does not go at all.
 const UPDATABLE = [
   'email', 'name', 'role', 'status',
   'password_hash', 'totp_secret', 'totp_confirmed_at', 'entra_oid',
@@ -23,9 +31,15 @@ const UPDATABLE = [
 
 // The team name comes back with every read, so no screen has to go and fetch
 // the list of teams to draw a person.
+//
+// So do the clients they have named, as one subselect rather than a
+// second round trip per person. The administrator screen draws fourteen
+// people and each of them has an answer to this.
 const WITH_TEAM = `
   ${COLUMNS},
-  (SELECT t.name FROM teams t WHERE t.id = users.team_id AND t.deleted_at IS NULL) AS team_name
+  (SELECT t.name FROM teams t WHERE t.id = users.team_id AND t.deleted_at IS NULL) AS team_name,
+  (SELECT coalesce(array_agg(a.client_id::text), '{}')
+     FROM user_client_access a WHERE a.user_id = users.id) AS access_client_ids
 `;
 
 function snakeCase(key) {
@@ -59,6 +73,21 @@ export function publicUser(user) {
     // Never synced is not the same as synced a long time ago, and neither of
     // them is up to date.
     lastSyncedAt: user.lastSyncedAt ?? null,
+    // Which clients this person may see. The mode and the clients it
+    // names travel together, because either one on its own says
+    // nothing: "except" with no list is everybody, "only" with no list
+    // is nobody, and they are the same two words.
+    clientAccess: normalise({
+      mode: user.clientAccess,
+      clientIds: user.accessClientIds ?? [],
+    }),
+    // The sentence, written on the server. The browser could compose it
+    // from the two fields above, and then there would be two copies of
+    // the rule and one of them would be wrong first.
+    clientAccessLabel: describe({
+      mode: user.clientAccess,
+      clientIds: user.accessClientIds ?? [],
+    }),
     // Goes back with an edit so the server can refuse a stale one.
     version: user.version,
   };
@@ -148,6 +177,71 @@ export async function update(tenantId, id, version, patch) {
   }
   return camelKeys(rows[0]);
 }
+
+// --- which clients they may see -------------------------------------------
+
+// The clients somebody has named. Read on every request made by a person
+// who is not on 'all', which is why it is this narrow: one index, one
+// column, no join.
+export async function namedClients(tenantId, userId) {
+  const { rows } = await query(
+    `SELECT client_id FROM user_client_access
+      WHERE tenant_id = $1 AND user_id = $2`,
+    [tenantId, userId],
+  );
+  return rows.map((row) => row.client_id);
+}
+
+// The mode and the list are one decision, so they are written in one
+// transaction. Setting the mode without the list is how somebody ends
+// up on 'only' with yesterday's clients, which reads as a permission
+// and behaves as a lockout.
+//
+// Version checked like every other edit here: two administrators on the
+// same person at once is a conflict a person has to resolve.
+export async function setAccess(tenantId, id, version, { mode, clientIds }) {
+  const access = normalise({ mode, clientIds });
+  return tx(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE users
+          SET client_access = $4, version = version + 1, updated_at = now()
+        WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+        RETURNING id`,
+      [tenantId, id, version, access.mode],
+    );
+    if (rows.length === 0) {
+      const current = await findById(tenantId, id);
+      if (!current) throw new NotFoundError('User not found');
+      throw new ConflictError('This user was changed by somebody else. Reload and try again.');
+    }
+
+    // Replaced wholesale rather than diffed. The list is small, the
+    // screen sends what it means, and a diff is a third place for the
+    // same decision to be half applied.
+    await client.query('DELETE FROM user_client_access WHERE user_id = $1', [id]);
+    if (access.clientIds.length > 0) {
+      await client.query(
+        `INSERT INTO user_client_access (tenant_id, user_id, client_id)
+         SELECT $1, $2, c.id FROM clients c
+          WHERE c.tenant_id = $1 AND c.id = ANY($3::uuid[])
+            AND c.deleted_at IS NULL AND NOT c.is_self`,
+        [tenantId, id, access.clientIds],
+      );
+    }
+
+    const { rows: after } = await client.query(
+      `SELECT ${WITH_TEAM} FROM users WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, id],
+    );
+    return camelKeys(after[0]);
+  });
+}
+
+// A deleted client deliberately leaves its row here. Nothing is hard
+// deleted, so the clients row is still there and the reference is
+// still valid, and a client that is restored comes back with the same
+// people allowed to see it. Clearing the list on delete would mean an
+// unarchive quietly handed it to everybody.
 
 // Sign in bookkeeping. Deliberately not version checked: two sign ins racing
 // is not a conflict a person needs to resolve.

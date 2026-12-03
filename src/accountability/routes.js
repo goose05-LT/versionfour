@@ -6,6 +6,7 @@ import express from 'express';
 import * as store from '../stores/accountabilityStore.js';
 import { resolve, accountableChange, resolveSystems, SUBJECTS, KINDS } from '../domain/accountability.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -24,6 +25,16 @@ function bad(res, message) {
 }
 
 const SUBJECT_SET = new Set(SUBJECTS);
+
+// Of the things somebody can be accountable for, one belongs to a
+// client. The rest are tenant wide, so who owns a standard is
+// everybody's answer and is not narrowed.
+//
+// Returns true when it has answered, like refuse itself.
+async function refuseForSubject(req, res, subjectType, subjectId) {
+  if (subjectType !== 'client') return false;
+  return refuse(req, res, subjectId, { objectType: 'client', objectId: subjectId });
+}
 const KIND_SET = new Set(KINDS);
 
 function slug(value) {
@@ -262,6 +273,8 @@ router.get('/:subjectType/:subjectId', async (req, res, next) => {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing anybody can be accountable for');
 
+    if (await refuseForSubject(req, res, subjectType, subjectId)) return undefined;
+
     const [entries, systemLinks, systems] = await Promise.all([
       store.listFor(req.user.tenantId, subjectType, subjectId),
       store.systemsFor(req.user.tenantId, subjectType, subjectId),
@@ -284,6 +297,7 @@ router.post('/:subjectType/:subjectId', async (req, res, next) => {
     const { kind, teamId, roleId, userId } = req.body ?? {};
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing anybody can be accountable for');
     if (!KIND_SET.has(kind)) return bad(res, 'kind must be accountable or responsible');
+    if (await refuseForSubject(req, res, subjectType, subjectId)) return undefined;
     if (!teamId && !roleId && !userId) return bad(res, 'name a team, a role or a person');
     // One of the three, not two. A row that names a team and a role is two
     // answers to a question that has one.
@@ -351,6 +365,7 @@ router.post('/:subjectType/:subjectId/systems', async (req, res, next) => {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing a system can be named on');
     if (!req.body?.systemId) return bad(res, 'systemId is required');
+    if (await refuseForSubject(req, res, subjectType, subjectId)) return undefined;
 
     const link = await store.linkSystem(req.user.tenantId, {
       subjectType, subjectId, systemId: req.body.systemId,

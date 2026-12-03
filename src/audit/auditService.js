@@ -24,6 +24,12 @@ export const Actions = {
   USERS_READ: 'user.read',
   // Who is on which team, and where that answer came from.
   USER_TEAM_CHANGED: 'user.team.changed',
+  // Which clients somebody may see, and every refused attempt at one
+  // they may not. The refusals are the point: a person who cannot see a
+  // client gets the same 404 as a client that does not exist, so the
+  // only place the attempt is visible at all is here.
+  USER_ACCESS_CHANGED: 'user.client.access.changed',
+  CLIENT_ACCESS_DENIED: 'client.access.denied',
   AGENT_SYNC_PREVIEW: 'user.agent.sync.preview',
   AGENT_SYNC_APPLIED: 'user.agent.sync.applied',
   HALO_TEAM_MAPPED: 'user.halo.team.mapped',

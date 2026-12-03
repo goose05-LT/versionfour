@@ -16,6 +16,7 @@ import {
 import { RELATIONS, validateRelationship, describeFor } from '../domain/assetLinks.js';
 import { resolveFieldValue } from '../domain/assetFieldSources.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -212,8 +213,8 @@ router.post('/import/apply', requireAdmin, async (req, res, next) => {
 router.get('/summary', async (req, res, next) => {
   try {
     const [byType, totals, fields] = await Promise.all([
-      assetStore.countsByType(req.user.tenantId),
-      assetStore.counts(req.user.tenantId),
+      assetStore.countsByType(req.user.tenantId, accessOf(req)),
+      assetStore.counts(req.user.tenantId, accessOf(req)),
       // How many fields each type has, so the type list can say which
       // ones nobody has set up yet.
       assetFieldStore.listAll(req.user.tenantId),
@@ -330,6 +331,8 @@ router.get('/:id', async (req, res, next) => {
     // A record belonging to a client the user cannot see returns the same
     // 404 as one that does not exist.
     if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
 
     const fields = asset.assetTypeId
       ? await assetFieldStore.listForType(req.user.tenantId, asset.assetTypeId)
@@ -383,6 +386,8 @@ router.put('/:id/fields', async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
     if (!asset.assetTypeId) {
       return res.status(400).json({
         error: 'This asset has no VersionFour type yet, so there are no fields to fill in. The type map is on the Assets import.',
@@ -422,11 +427,17 @@ router.post('/:id/links', async (req, res, next) => {
   try {
     const from = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!from) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, from.clientId,
+      { objectType: 'asset', objectId: from.id })) return undefined;
 
     const to = await assetStore.findForDetail(req.user.tenantId, String(req.body?.toAssetId ?? ''));
     // The far asset returns the same 404 as one that does not exist, so
-    // this cannot be used to find out whether an id is real.
+    // this cannot be used to find out whether an id is real. The same
+    // applies to one that is real and is not theirs: a link is a way to
+    // ask about an asset, so both ends are checked.
     if (!to) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, to.clientId,
+      { objectType: 'asset', objectId: to.id })) return undefined;
 
     // Established here from the database, never taken from the browser.
     const checked = validateRelationship({
@@ -459,6 +470,8 @@ router.delete('/:id/links/:linkId', async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
 
     const removed = await assetLinkStore.remove(req.user.tenantId, req.params.linkId);
     await req.audit({

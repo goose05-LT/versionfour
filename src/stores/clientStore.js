@@ -4,6 +4,7 @@
 import {
   query, tx, camelKeys, noRowError, ConflictError, NotFoundError,
 } from '../db.js';
+import { visibilityClause } from './visibility.js';
 
 const COLUMNS = `
   id, tenant_id, halo_id, is_self, name, top_level_id, top_level_name,
@@ -63,6 +64,12 @@ export async function list(tenantId, filters = {}) {
     teamId = null,
     accountManagerId = null,
     mine = null,
+    // Which clients the person asking is allowed to see. Not a filter
+    // in the sense the others are: a filter is somebody narrowing a
+    // list they could have had in full, and this is the part of the
+    // list that was never theirs. It is in the same WHERE because that
+    // is the only way the count, the pages and the rows agree.
+    access = null,
     limit = 500,
     offset = 0,
   } = filters;
@@ -88,6 +95,12 @@ export async function list(tenantId, filters = {}) {
     params.push(value);
     where.push(clause.replaceAll('$N', '$' + params.length));
   };
+
+  const visible = visibilityClause(access, 'c.id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  if (visible) where.push(visible);
 
   if (status) add('c.status = $N', status);
   else if (!includeArchived) where.push(`c.status <> 'archived'`);
@@ -132,36 +145,49 @@ export async function list(tenantId, filters = {}) {
 
 // Who looks after whom, for the filter bar and for a count of the clients
 // nobody has claimed.
-export async function ownershipOptions(tenantId) {
+export async function ownershipOptions(tenantId, access = null) {
+  // Every count here is a count of clients, so every one of them is
+  // narrowed the same way the list is. The clause is built once and
+  // used three times with the same parameter position, which is why
+  // each query takes the same two parameters whether it needs the
+  // second or not.
+  const ids = [];
+  const visible = visibilityClause(access, 'c.id', (value) => {
+    ids.push(value);
+    return '$2';
+  });
+  const andVisible = visible ? `AND ${visible}` : '';
+  const params = [tenantId, ...ids];
+
   const { rows: teams } = await query(
     `SELECT t.id, t.name, count(c.id)::integer AS n
        FROM teams t
        LEFT JOIN clients c ON c.team_id = t.id AND c.deleted_at IS NULL
-                          AND c.status <> 'archived'
+                          AND c.status <> 'archived' ${andVisible}
       WHERE t.tenant_id = $1 AND t.deleted_at IS NULL
       GROUP BY t.id, t.name, t.position
       ORDER BY t.position, lower(t.name)`,
-    [tenantId],
+    params,
   );
 
   const { rows: managers } = await query(
     `SELECT u.id, u.name, count(c.id)::integer AS n
        FROM users u
        JOIN clients c ON c.account_manager_user_id = u.id AND c.deleted_at IS NULL
-                     AND c.status <> 'archived'
+                     AND c.status <> 'archived' ${andVisible}
       WHERE u.tenant_id = $1 AND u.deleted_at IS NULL
       GROUP BY u.id, u.name
       ORDER BY lower(u.name)`,
-    [tenantId],
+    params,
   );
 
   const { rows: unclaimed } = await query(
-    `SELECT count(*) FILTER (WHERE team_id IS NULL)::integer AS no_team,
-            count(*) FILTER (WHERE account_manager_user_id IS NULL)::integer AS no_manager
-       FROM clients
-      WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self
-        AND status <> 'archived'`,
-    [tenantId],
+    `SELECT count(*) FILTER (WHERE c.team_id IS NULL)::integer AS no_team,
+            count(*) FILTER (WHERE c.account_manager_user_id IS NULL)::integer AS no_manager
+       FROM clients c
+      WHERE c.tenant_id = $1 AND c.deleted_at IS NULL AND NOT c.is_self
+        AND c.status <> 'archived' ${andVisible}`,
+    params,
   );
 
   return {
@@ -198,12 +224,24 @@ export async function setOwnership(tenantId, id, data, version) {
   return camelKeys(rows[0]);
 }
 
-export async function counts(tenantId) {
+// The chips above the client list. Entitlement applies here too: a
+// person who can see three clients being told there are sixty five has
+// been told how many clients Lindentech has, which is the number the
+// list was hiding.
+export async function counts(tenantId, access = null) {
+  const params = [tenantId];
+  const where = ['tenant_id = $1', 'deleted_at IS NULL', 'NOT is_self'];
+  const visible = visibilityClause(access, 'id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  if (visible) where.push(visible);
+
   const { rows } = await query(
     `SELECT status, count(*)::integer AS n
-       FROM clients WHERE tenant_id = $1 AND deleted_at IS NULL AND NOT is_self
+       FROM clients WHERE ${where.join(' AND ')}
       GROUP BY status`,
-    [tenantId],
+    params,
   );
   const out = { active: 0, inactive: 0, archived: 0, total: 0 };
   for (const row of rows) {
@@ -211,6 +249,24 @@ export async function counts(tenantId) {
     out.total += row.n;
   }
   return out;
+}
+
+// Which of these ids are real clients. Never trust a computed value
+// from the client includes the list of things it names: an entitlement
+// list made of ids nobody checked is a list that looks like a
+// permission and is not one.
+//
+// Our own company is not a client and cannot be named. See migration
+// 048 for why it sits outside entitlement entirely.
+export async function existingIds(tenantId, ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return new Set();
+  const { rows } = await query(
+    `SELECT id FROM clients
+      WHERE tenant_id = $1 AND id = ANY($2::uuid[])
+        AND deleted_at IS NULL AND NOT is_self`,
+    [tenantId, ids],
+  );
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function findById(tenantId, id) {
@@ -221,14 +277,22 @@ export async function findById(tenantId, id) {
   return camelKeys(rows[0]) ?? null;
 }
 
-export async function topLevelsInUse(tenantId) {
+export async function topLevelsInUse(tenantId, access = null) {
+  const params = [tenantId];
+  const where = ['tenant_id = $1', 'deleted_at IS NULL', 'top_level_id IS NOT NULL'];
+  const visible = visibilityClause(access, 'id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  if (visible) where.push(visible);
+
   const { rows } = await query(
     `SELECT top_level_id, top_level_name, count(*)::integer AS n
        FROM clients
-      WHERE tenant_id = $1 AND deleted_at IS NULL AND top_level_id IS NOT NULL
+      WHERE ${where.join(' AND ')}
       GROUP BY top_level_id, top_level_name
       ORDER BY top_level_name`,
-    [tenantId],
+    params,
   );
   return rows.map(camelKeys);
 }

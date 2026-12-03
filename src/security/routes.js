@@ -10,6 +10,7 @@ import express from 'express';
 
 import * as securityService from './securityService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import * as clientStore from '../stores/clientStore.js';
 
@@ -39,6 +40,7 @@ router.get('/clients/:id', async (req, res, next) => {
     // 404 as one that does not exist.
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const result = await securityService.forClient(req.user.tenantId, req.params.id);
 
@@ -71,6 +73,7 @@ router.get('/clients/:id/agents', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const result = await securityService.agentsForClient(req.user.tenantId, req.params.id);
 
@@ -92,6 +95,7 @@ router.get('/clients/:id/domains', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const result = await securityService.domainsForClient(req.user.tenantId, req.params.id);
 
@@ -117,6 +121,7 @@ router.post('/clients/:id/domains/adopt', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const asset = await securityService.adoptDomain(
       req.audit, req.user.tenantId, req.params.id, req.body?.domain, { userId: req.user.id },
@@ -160,6 +165,7 @@ router.put('/sources/:source/clients/:id/link', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     return res.json(await securityService.linkClient(
       req.audit, req.user.tenantId, req.params.source, {
@@ -179,9 +185,17 @@ router.put('/sources/:source/clients/:id/link', async (req, res, next) => {
 // An empty clientIds means every one still matched by name.
 router.post('/sources/:source/clients/confirm', async (req, res, next) => {
   try {
+    // Named clients only, and only the ones this person may see. An
+    // empty list still means "every one still matched by name", which
+    // the service narrows the same way.
+    const asked = Array.isArray(req.body?.clientIds) ? req.body.clientIds : [];
+    const allowed = asked.filter((id) => req.canSeeClient(id));
+    if (asked.length > 0 && allowed.length === 0) {
+      return res.status(404).json({ error: 'not found' });
+    }
     return res.json(await securityService.confirmLinks(
       req.audit, req.user.tenantId, req.params.source,
-      req.body?.clientIds ?? [], req.user.id,
+      allowed, req.user.id, { canSee: (id) => req.canSeeClient(id) },
     ));
   } catch (err) {
     return handle(err, res, next);
@@ -190,6 +204,7 @@ router.post('/sources/:source/clients/confirm', async (req, res, next) => {
 
 router.post('/sources/:source/clients/:id/confirm', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
     return res.json(await securityService.confirmLink(
       req.audit, req.user.tenantId, req.params.source, req.params.id, req.user.id,
     ));
@@ -200,6 +215,7 @@ router.post('/sources/:source/clients/:id/confirm', async (req, res, next) => {
 
 router.delete('/sources/:source/clients/:id/link', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
     return res.json(await securityService.unlinkClient(
       req.audit, req.user.tenantId, req.params.source, req.params.id,
     ));

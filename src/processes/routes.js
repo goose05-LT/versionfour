@@ -5,6 +5,7 @@ import express from 'express';
 import * as processStore from '../stores/processStore.js';
 import * as processService from './processService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -190,8 +191,30 @@ router.delete('/templates/:id/steps/:stepId', requireAdmin, async (req, res, nex
 
 // --- what a client does -----------------------------------------------------
 
+// A run and a client process both belong to a client, and neither says
+// so in the url. Both are looked up before anything is read or
+// changed, because entitlement is checked against the client and
+// something has to say which client that is.
+//
+// Returns true when it has answered, like refuse itself. A run that
+// does not exist is left to the handler, so a missing row and a
+// refused one keep answering the same way they already did.
+async function refuseForRun(req, res, runId) {
+  const run = await processStore.findRun(req.user.tenantId, runId);
+  if (!run) return false;
+  return refuse(req, res, run.clientId, { objectType: 'process_run', objectId: runId });
+}
+
+async function refuseForProcess(req, res, clientProcessId) {
+  const process = await processStore.findClientProcess(req.user.tenantId, clientProcessId);
+  if (!process) return false;
+  return refuse(req, res, process.clientId,
+    { objectType: 'client_process', objectId: clientProcessId });
+}
+
 router.get('/clients/:clientId', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const processes = await processService.listForClient(req.user.tenantId, req.params.clientId);
     await req.audit({
       action: Actions.PROCESS_READ,
@@ -208,6 +231,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
 
 router.post('/clients/:clientId/adopt', requireAdmin, async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const templateId = req.body?.templateId;
     const process = templateId
       ? await processStore.adoptTemplate(req.user.tenantId, req.params.clientId, templateId)
@@ -234,6 +258,8 @@ router.get('/:clientProcessId', async (req, res, next) => {
   try {
     const result = await processService.clientProcess(req.user.tenantId, req.params.clientProcessId);
     if (!result) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, result.process.clientId,
+      { objectType: 'client_process', objectId: req.params.clientProcessId })) return undefined;
     await req.audit({
       action: Actions.PROCESS_READ,
       outcome: 'ok',
@@ -253,6 +279,7 @@ router.post('/:clientProcessId/steps', requireAdmin, async (req, res, next) => {
   try {
     const action = ['override', 'remove', 'extra'].includes(req.body?.action) ? req.body.action : null;
     if (!action) return res.status(400).json({ error: 'action must be override, remove or extra' });
+    if (await refuseForProcess(req, res, req.params.clientProcessId)) return undefined;
 
     const reason = String(req.body?.reason ?? '').trim();
     if (reason === '') {
@@ -285,6 +312,7 @@ router.post('/:clientProcessId/steps', requireAdmin, async (req, res, next) => {
 // Back to the standard.
 router.delete('/:clientProcessId/steps/:stepId', requireAdmin, async (req, res, next) => {
   try {
+    if (await refuseForProcess(req, res, req.params.clientProcessId)) return undefined;
     await processService.clearDecision(req, req.user.tenantId, req.params.clientProcessId, req.params.stepId);
     return res.json({ ok: true });
   } catch (err) {
@@ -296,6 +324,7 @@ router.delete('/:clientProcessId/steps/:stepId', requireAdmin, async (req, res, 
 
 router.post('/:clientProcessId/runs', async (req, res, next) => {
   try {
+    if (await refuseForProcess(req, res, req.params.clientProcessId)) return undefined;
     const run = await processService.startRun(req, req.user.tenantId, req.params.clientProcessId, {
       label: typeof req.body?.label === 'string' ? req.body.label.trim() || null : null,
     });
@@ -308,6 +337,7 @@ router.post('/:clientProcessId/runs', async (req, res, next) => {
 
 router.get('/runs/:runId', async (req, res, next) => {
   try {
+    if (await refuseForRun(req, res, req.params.runId)) return undefined;
     const result = await processService.runWithProgress(req.user.tenantId, req.params.runId);
     if (!result) return res.status(404).json({ error: 'not found' });
     return res.json(result);
@@ -318,6 +348,7 @@ router.get('/runs/:runId', async (req, res, next) => {
 
 router.put('/runs/:runId/items/:stepRef', async (req, res, next) => {
   try {
+    if (await refuseForRun(req, res, req.params.runId)) return undefined;
     const result = await processService.markItem(
       req, req.user.tenantId, req.params.runId,
       decodeURIComponent(req.params.stepRef), req.body,
@@ -331,6 +362,7 @@ router.put('/runs/:runId/items/:stepRef', async (req, res, next) => {
 
 router.post('/runs/:runId/finish', async (req, res, next) => {
   try {
+    if (await refuseForRun(req, res, req.params.runId)) return undefined;
     const finished = await processService.finishRun(req, req.user.tenantId, req.params.runId, {
       abandoned: req.body?.abandoned === true,
     });

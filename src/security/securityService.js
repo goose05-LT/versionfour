@@ -731,7 +731,13 @@ export async function adoptDomain(auditor, tenantId, clientId, requested, { user
 // `clientIds` is what the screen had on it. An empty list means
 // confirm every one that is still matched by name, which is the
 // button that says so.
-export async function confirmLinks(auditor, tenantId, sourceKey, clientIds, userId) {
+// `canSee` is the caller's entitlement, passed in rather than assumed.
+// An empty list means "every one still matched by name", and every one
+// has to mean every one THEY can see or this route quietly confirms
+// links on clients they were never shown.
+export async function confirmLinks(auditor, tenantId, sourceKey, clientIds, userId, {
+  canSee = () => true,
+} = {}) {
   const source = sourceFor(sourceKey);
 
   let ids = Array.isArray(clientIds) ? clientIds.filter(Boolean).map(String) : [];
@@ -739,6 +745,7 @@ export async function confirmLinks(auditor, tenantId, sourceKey, clientIds, user
     const links = await clientLinkStore.listForSource(tenantId, source.key);
     ids = links.filter((l) => l.matchedBy === 'name').map((l) => String(l.clientId));
   }
+  ids = ids.filter((id) => canSee(id));
   if (ids.length === 0) return { confirmed: 0 };
 
   const result = await clientLinkStore.confirmMany(tenantId, source.key, ids, userId ?? null);

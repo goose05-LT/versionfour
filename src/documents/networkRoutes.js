@@ -7,6 +7,7 @@ import * as networkStore from '../stores/networkStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
 import { requireAuth } from '../auth/guards.js';
+import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import { KINDS, validate, describe, conflicts, coverage, groupBySite } from '../domain/networks.js';
 
@@ -27,6 +28,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     const [networks, sites] = await Promise.all([
       networkStore.listForClient(req.user.tenantId, req.params.clientId, {
@@ -68,6 +70,7 @@ router.post('/clients/:clientId', async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
 
     validate(req.body ?? {});
     const network = await networkStore.create(req.user.tenantId, {
@@ -96,6 +99,8 @@ router.patch('/:id', async (req, res, next) => {
 
     const current = await networkStore.findById(req.user.tenantId, req.params.id);
     if (!current) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, current.clientId,
+      { objectType: 'network', objectId: current.id })) return undefined;
 
     validate({ ...current, ...req.body });
     const network = await networkStore.update(
@@ -120,6 +125,8 @@ router.delete('/:id', async (req, res, next) => {
 
     const current = await networkStore.findById(req.user.tenantId, req.params.id);
     if (!current) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, current.clientId,
+      { objectType: 'network', objectId: current.id })) return undefined;
 
     await networkStore.softDelete(req.user.tenantId, req.params.id, version);
     await req.audit({

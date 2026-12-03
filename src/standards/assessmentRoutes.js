@@ -5,6 +5,8 @@ import express from 'express';
 import * as standardStore from '../stores/standardStore.js';
 import * as standardService from './standardService.js';
 import { requireAuth } from '../auth/guards.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
+import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -24,11 +26,32 @@ function bad(res, message) {
 
 const RATINGS = new Set(['satisfactory', 'needs_attention', 'at_risk', 'not_applicable']);
 
+// An assessment, an item and an initiative each belong to a client and
+// none of them says so in the url. Each is looked up before anything is
+// read or changed, because entitlement is checked against the client
+// and something has to say which client that is.
+//
+// Each returns true when it has answered, like refuse itself. A row
+// that does not exist is left to the handler, so a missing one and a
+// refused one keep answering the same way they already did.
+async function refuseForAssessment(req, res, id) {
+  const assessment = await standardStore.findAssessment(req.user.tenantId, id);
+  if (!assessment) return false;
+  return refuse(req, res, assessment.clientId, { objectType: 'assessment', objectId: id });
+}
+
+async function refuseForItem(req, res, itemId) {
+  const item = await standardStore.findItem(req.user.tenantId, itemId);
+  if (!item) return false;
+  return refuse(req, res, item.clientId, { objectType: 'assessment_item', objectId: itemId });
+}
+
 // --- how one client stands --------------------------------------------------
 
 // The standards this client is held to, and what they do differently.
 router.get('/clients/:clientId/standards', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const result = await standardService.standardsForClient(req.user.tenantId, req.params.clientId);
     await req.audit({
       action: Actions.STANDARDS_READ, outcome: 'ok',
@@ -44,6 +67,7 @@ router.get('/clients/:clientId/standards', async (req, res, next) => {
 // The flag. What this client is short on, and what they are excused from.
 router.get('/clients/:clientId/alignment', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const result = await standardService.alignmentForClient(req.user.tenantId, req.params.clientId);
     await req.audit({
       action: Actions.ASSESSMENT_READ, outcome: 'ok',
@@ -67,6 +91,8 @@ router.put('/clients/:clientId/standards/:standardId', async (req, res, next) =>
       return bad(res, 'an exception needs a reason');
     }
 
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
+
     const exception = await standardStore.setClientStandard(req.user.tenantId, {
       ...req.body,
       clientId: req.params.clientId,
@@ -87,6 +113,7 @@ router.put('/clients/:clientId/standards/:standardId', async (req, res, next) =>
 
 router.delete('/clients/:clientId/standards/:standardId', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     await standardStore.clearClientStandard(
       req.user.tenantId, req.params.clientId, req.params.standardId,
     );
@@ -105,9 +132,12 @@ router.delete('/clients/:clientId/standards/:standardId', async (req, res, next)
 
 router.get('/', async (req, res, next) => {
   try {
-    const assessments = await standardStore.listAssessments(req.user.tenantId, {
-      clientId: req.query.clientId ?? null,
-    });
+    // Every assessment belongs to a client, so the list is narrowed
+    // the same way the client list is.
+    const assessments = visibleRows(accessOf(req),
+      await standardStore.listAssessments(req.user.tenantId, {
+        clientId: req.query.clientId ?? null,
+      }));
     await req.audit({
       action: Actions.ASSESSMENT_READ, outcome: 'ok',
       detail: { count: assessments.length },
@@ -122,6 +152,7 @@ router.post('/', async (req, res, next) => {
   try {
     const { clientId, title } = req.body ?? {};
     if (!clientId || !title) return bad(res, 'clientId and title are required');
+    if (await refuse(req, res, clientId, { objectType: 'client' })) return undefined;
 
     const result = await standardService.startAssessment(req.user.tenantId, {
       clientId,
@@ -145,6 +176,8 @@ router.get('/:id', async (req, res, next) => {
   try {
     const result = await standardService.assessmentWithScore(req.user.tenantId, req.params.id);
     if (!result) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, result.assessment.clientId,
+      { objectType: 'assessment', objectId: req.params.id })) return undefined;
     await req.audit({
       action: Actions.ASSESSMENT_READ, outcome: 'ok',
       objectType: 'assessment', objectId: req.params.id,
@@ -167,6 +200,8 @@ router.patch('/items/:id', async (req, res, next) => {
     if (rating !== null && rating !== undefined && !RATINGS.has(rating)) {
       return bad(res, 'rating must be one of satisfactory, needs_attention, at_risk, not_applicable');
     }
+
+    if (await refuseForItem(req, res, req.params.id)) return undefined;
 
     const item = await standardStore.rateItem(req.user.tenantId, req.params.id, {
       rating: rating ?? null,
@@ -192,6 +227,7 @@ router.post('/:id/publish', async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
+    if (await refuseForAssessment(req, res, req.params.id)) return undefined;
     const result = await standardService.publish(req.user.tenantId, req.params.id, version);
     await req.audit({
       action: Actions.ASSESSMENT_PUBLISHED, outcome: 'ok',
@@ -213,10 +249,11 @@ router.post('/:id/publish', async (req, res, next) => {
 
 router.get('/initiatives/all', async (req, res, next) => {
   try {
-    const initiatives = await standardStore.listInitiatives(req.user.tenantId, {
-      clientId: req.query.clientId ?? null,
-      status: req.query.status ?? null,
-    });
+    const initiatives = visibleRows(accessOf(req),
+      await standardStore.listInitiatives(req.user.tenantId, {
+        clientId: req.query.clientId ?? null,
+        status: req.query.status ?? null,
+      }));
     await req.audit({
       action: Actions.INITIATIVES_READ, outcome: 'ok',
       detail: { count: initiatives.length },
@@ -229,6 +266,7 @@ router.get('/initiatives/all', async (req, res, next) => {
 
 router.post('/items/:id/initiative', async (req, res, next) => {
   try {
+    if (await refuseForItem(req, res, req.params.id)) return undefined;
     const initiative = await standardService.raiseFromItem(
       req.user.tenantId, req.params.id, req.body, req.user.id,
     );
@@ -247,6 +285,7 @@ router.post('/initiatives', async (req, res, next) => {
   try {
     const { clientId, title } = req.body ?? {};
     if (!clientId || !title) return bad(res, 'clientId and title are required');
+    if (await refuse(req, res, clientId, { objectType: 'client' })) return undefined;
     const initiative = await standardStore.createInitiative(req.user.tenantId, {
       ...req.body, createdBy: req.user.id,
     });
@@ -265,6 +304,11 @@ router.patch('/initiatives/:id', async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const before = await standardStore.findInitiative(req.user.tenantId, req.params.id);
+    if (!before) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, before.clientId,
+      { objectType: 'initiative', objectId: before.id })) return undefined;
+
     const initiative = await standardStore.updateInitiative(
       req.user.tenantId, req.params.id, req.body, version,
     );

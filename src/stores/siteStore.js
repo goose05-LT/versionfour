@@ -2,6 +2,7 @@
 // what entitlement is checked against.
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
+import { visibilityClause } from './visibility.js';
 
 const COLUMNS = `
   id, tenant_id, client_id, halo_id, halo_client_id, name,
@@ -47,11 +48,23 @@ export async function countsByClient(tenantId) {
   return new Map(rows.map((row) => [row.client_id, row.n]));
 }
 
-export async function counts(tenantId) {
+// The "N sites" chip on the client list. `access` narrows it to the
+// clients the person asking may see, because a count is an answer too:
+// three clients on screen and nine hundred sites in the chip says how
+// big Lindentech is to somebody who was shown three clients.
+export async function counts(tenantId, access = null) {
+  const params = [tenantId];
+  const where = ['tenant_id = $1', 'deleted_at IS NULL'];
+  const visible = visibilityClause(access, 'client_id', (value) => {
+    params.push(value);
+    return '$' + params.length;
+  });
+  if (visible) where.push(visible);
+
   const { rows } = await query(
     `SELECT status, count(*)::integer AS n FROM sites
-      WHERE tenant_id = $1 AND deleted_at IS NULL GROUP BY status`,
-    [tenantId],
+      WHERE ${where.join(' AND ')} GROUP BY status`,
+    params,
   );
   const out = { active: 0, inactive: 0, archived: 0, total: 0 };
   for (const row of rows) {

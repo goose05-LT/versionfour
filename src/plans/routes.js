@@ -6,6 +6,8 @@ import * as planStore from '../stores/planStore.js';
 import * as planService from './planService.js';
 import { addSection, removeSection, setSection } from '../domain/planContent.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
+import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -177,6 +179,11 @@ router.post('/:id/clients', requireAdmin, async (req, res, next) => {
   try {
     const clientIds = Array.isArray(req.body?.clientIds) ? req.body.clientIds : null;
     if (!clientIds || !clientIds.length) return bad(res, 'clientIds is required');
+    // Every client named, checked one at a time. A bulk action is still
+    // one action per client, and a list is an easy place to slip one in.
+    for (const id of clientIds) {
+      if (await refuse(req, res, id, { objectType: 'client' })) return undefined;
+    }
     const result = await planStore.bulkAddClientPlans(
       req.user.tenantId, req.params.id, clientIds, { note: req.body.note ?? null },
     );
@@ -346,8 +353,11 @@ router.post('/features', requireAdmin, async (req, res, next) => {
 // One inclusion, in full. This is the pop-out behind a row name.
 router.get('/features/:id', async (req, res, next) => {
   try {
-    const result = await planService.inclusionDetail(req.user.tenantId, req.params.id);
-    if (!result) return res.status(404).json({ error: 'not found' });
+    const found = await planService.inclusionDetail(req.user.tenantId, req.params.id);
+    if (!found) return res.status(404).json({ error: 'not found' });
+    // Which clients do it differently names clients. The inclusion is
+    // everybody's; the list of clients beside it is not.
+    const result = { ...found, overriding: visibleRows(accessOf(req), found.overriding) };
     await req.audit({
       action: Actions.PLANS_READ, outcome: 'ok',
       objectType: 'plan_feature', objectId: req.params.id,
@@ -515,8 +525,10 @@ router.post('/', requireAdmin, async (req, res, next) => {
 
 router.get('/:id', async (req, res, next) => {
   try {
-    const result = await planService.planDetail(req.user.tenantId, req.params.id);
-    if (!result) return res.status(404).json({ error: 'not found' });
+    const found = await planService.planDetail(req.user.tenantId, req.params.id);
+    if (!found) return res.status(404).json({ error: 'not found' });
+    // Who is on this plan is a list of clients, narrowed like any other.
+    const result = { ...found, clients: visibleRows(accessOf(req), found.clients, (c) => c.id) };
     await req.audit({
       action: Actions.PLANS_READ, outcome: 'ok',
       objectType: 'plan', objectId: req.params.id,
@@ -556,6 +568,7 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
 
 router.get('/clients/:clientId/plan', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const result = await planService.forClient(req.user.tenantId, req.params.clientId);
     await req.audit({
       action: Actions.PLANS_READ, outcome: 'ok',
@@ -571,6 +584,7 @@ router.get('/clients/:clientId/plan', async (req, res, next) => {
 router.post('/clients/:clientId/plan', async (req, res, next) => {
   try {
     if (!req.body?.planId) return bad(res, 'planId is required');
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const clientPlan = await planStore.addClientPlan(req.user.tenantId, {
       ...req.body, clientId: req.params.clientId,
     });
@@ -597,6 +611,7 @@ router.put('/clients/:clientId/inclusions/:featureId', async (req, res, next) =>
     if (!reason || !String(reason).trim()) {
       return bad(res, 'an override needs a reason');
     }
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
 
     const override = await planStore.setClientInclusion(req.user.tenantId, {
       clientId: req.params.clientId,
@@ -620,6 +635,7 @@ router.put('/clients/:clientId/inclusions/:featureId', async (req, res, next) =>
 
 router.delete('/clients/:clientId/inclusions/:featureId', async (req, res, next) => {
   try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     await planStore.clearClientInclusion(
       req.user.tenantId, req.params.clientId, req.params.featureId,
     );
@@ -636,6 +652,13 @@ router.delete('/clients/:clientId/inclusions/:featureId', async (req, res, next)
 
 router.post('/client-plans/:id/end', async (req, res, next) => {
   try {
+    // Read before the write: which client this belongs to is the thing
+    // being checked, and checking it afterwards is not a check.
+    const before = await planStore.findClientPlan(req.user.tenantId, req.params.id);
+    if (!before) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, before.clientId,
+      { objectType: 'client_plan', objectId: before.id })) return undefined;
+
     const clientPlan = await planStore.endClientPlan(
       req.user.tenantId, req.params.id, req.body?.endedOn ?? null,
     );

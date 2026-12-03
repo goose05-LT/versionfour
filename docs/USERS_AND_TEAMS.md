@@ -228,3 +228,95 @@ than mapping to nothing. Mapped to nothing still matches those agents
 and still lists them, which is right for Sales and wrong for Derbarl
 Internal IT. Ignored drops them before anything looks at them, and the
 screen says how many and from which team so they are not silently gone.
+
+---
+
+## Which clients somebody may see, 03/12/2026
+
+Glyn: "grant access to all clients, grant access to all clients except
+XYZ or Only XYZ clients. So, if you add a new client and someone is set
+to only xyz they will not be able to see that client. But if someone is
+allow all except xyz they will see the new client."
+
+Until this, every signed in person could see every client. That was true
+of the code and not true of the comments, two of which said entitlement
+was checked on the way out. Nothing checked it, because there was
+nothing to check against.
+
+### Three modes, and what tells them apart
+
+| Mode | Sees | A client imported tomorrow |
+| --- | --- | --- |
+| Every client | all of them | included |
+| Every client except the ones named | all but the named | **included** |
+| Only the ones named | the named, nothing else | **not included** |
+
+That last column is the whole reason there are two list modes rather
+than one, and it is invisible on the day the setting is made. "Except"
+is a standing permission with holes cut in it and keeps up with the
+client list on its own. "Only" is a fixed list and stays fixed, so
+somebody handed three clients to look after does not quietly acquire
+the fourth because an import ran overnight.
+
+Everybody is on **Every client** until an administrator says otherwise,
+which is exactly what every account already had. A migration must not
+take access away from people who are using the system this morning.
+
+### Where it is
+
+- `migrations/048_client_entitlement.sql`: `users.client_access` and
+  `user_client_access`. One table for both list modes, because the list
+  is the same question in each and what naming a client does is the
+  mode. Two places to say the same thing is two places to disagree
+- `src/domain/entitlement.js`: the rules, pure and unit tested
+- `src/stores/visibility.js`: the same rules as a WHERE clause, so no
+  store writes its own version of them
+- `src/auth/entitlement.js`: `req.canSeeClient` and `refuse`
+- `test/entitlement.test.js`: the rules
+- `test/clientEntitlement.test.js`: the real app over a real socket,
+  walking every client-scoped route with a real session cookie
+
+### Rules worth not rediscovering
+
+**A client somebody may not see answers 404, not 403.** A 403 says the
+row is real, and the list of Lindentech's clients is worth something on
+its own.
+
+**Every refusal goes in the audit log.** Everywhere else in VersionFour
+the interesting event is a read. Here it is the read that did not
+happen, because the 404 means nothing else in the system will ever
+mention it.
+
+**The counts are narrowed too.** A chip saying 65 over a list of three
+is the number the list was keeping back. So are the site and asset
+totals, the top level filter and the team filter, and search counts
+what this person can see rather than what exists.
+
+**It takes effect on the next click.** The mode is read from the users
+row on every request, so nobody's session is revoked and nothing waits
+for an expiry. An access change that waits for somebody to sign out is
+an access change that has not happened.
+
+**Nobody hands on access they do not have.** Every client named when
+setting somebody's access is checked against what the administrator
+doing it can see. A narrowed administrator therefore cannot widen
+themselves by naming a client they cannot see; the way out is "Every
+client", which names nothing, or another administrator who is not
+narrowed.
+
+**Our own company is outside all of it.** The self row is a clients row
+so that documents and assets work on it, and entitlement is about which
+of our CLIENTS somebody may see. It is visible to anybody with an
+account, and that holds for exactly as long as an account means a
+member of staff. The day a client gets their own login to read their
+own documentation, this is the line that is wrong, and it needs a role
+that cannot reach the self row rather than a longer exception list.
+
+### Not built
+
+- **A reason on the record.** Why somebody is narrowed is in the audit
+  log as who changed it and when, not as a sentence on the person
+- **Entitlement from the client, rather than from the person.** Teams,
+  account managers and TAMs exist on a client, so "everybody on the
+  Service Desk team" could be a mode. It would be less typing and more
+  to go wrong, and the explicit list is the one somebody can read back

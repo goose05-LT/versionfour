@@ -274,6 +274,20 @@ export async function startRun(tenantId, data, steps) {
   });
 }
 
+// Which client a step belongs to. A step's url says nothing about the
+// run it is on or the client that run is for, and entitlement is
+// checked against the client, so something has to say which one.
+export async function stepOwner(tenantId, stepId) {
+  const { rows } = await query(
+    `SELECT s.id, s.onboarding_id, o.client_id
+       FROM client_onboarding_steps s
+       JOIN client_onboardings o ON o.id = s.onboarding_id
+      WHERE s.tenant_id = $1 AND s.id = $2 AND s.deleted_at IS NULL`,
+    [tenantId, stepId],
+  );
+  return rows[0] ? camelKeys(rows[0]) : null;
+}
+
 export async function settleStep(tenantId, stepId, data, version) {
   const { rows } = await query(
     `UPDATE client_onboarding_steps

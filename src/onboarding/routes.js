@@ -5,6 +5,8 @@ import express from 'express';
 import * as onboardingStore from '../stores/onboardingStore.js';
 import * as onboardingService from './onboardingService.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
+import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -123,13 +125,37 @@ router.delete('/template-steps/:id', requireAdmin, async (req, res, next) => {
 });
 
 // --- a run ------------------------------------------------------------------
+//
+// A run and a step each belong to a client and neither says so in the
+// url, so each is looked up before anything is read or changed.
+// Entitlement is checked against the client, and something has to say
+// which client that is.
+//
+// Each returns true when it has answered, like refuse itself. A row
+// that does not exist is left to the handler, so a missing one and a
+// refused one keep answering the same way they already did.
+async function refuseForRun(req, res, id) {
+  const run = await onboardingStore.findRun(req.user.tenantId, id);
+  if (!run) return false;
+  return refuse(req, res, run.clientId, { objectType: 'client_onboarding', objectId: id });
+}
+
+async function refuseForStep(req, res, stepId) {
+  const owner = await onboardingStore.stepOwner(req.user.tenantId, stepId);
+  if (!owner) return false;
+  return refuse(req, res, owner.clientId,
+    { objectType: 'client_onboarding_step', objectId: stepId });
+}
 
 router.get('/runs', async (req, res, next) => {
   try {
-    const runs = await onboardingStore.listRuns(req.user.tenantId, {
-      clientId: req.query.clientId ?? null,
-      status: req.query.status ?? null,
-    });
+    // Every run belongs to a client, so the list is narrowed the same
+    // way the client list is.
+    const runs = visibleRows(accessOf(req),
+      await onboardingStore.listRuns(req.user.tenantId, {
+        clientId: req.query.clientId ?? null,
+        status: req.query.status ?? null,
+      }));
     await req.audit({ action: Actions.ONBOARDING_READ, outcome: 'ok', detail: { count: runs.length } });
     return res.json({ runs });
   } catch (err) {
@@ -141,6 +167,7 @@ router.post('/runs', async (req, res, next) => {
   try {
     const { clientId, name } = req.body ?? {};
     if (!clientId || !name) return bad(res, 'clientId and name are required');
+    if (await refuse(req, res, clientId, { objectType: 'client' })) return undefined;
     const result = await onboardingService.start(req.user.tenantId, {
       ...req.body, ownerUserId: req.body.ownerUserId ?? req.user.id,
     });
@@ -157,6 +184,7 @@ router.post('/runs', async (req, res, next) => {
 
 router.get('/runs/:id', async (req, res, next) => {
   try {
+    if (await refuseForRun(req, res, req.params.id)) return undefined;
     const result = await onboardingService.runWithProgress(req.user.tenantId, req.params.id);
     if (!result) return res.status(404).json({ error: 'not found' });
     await req.audit({
@@ -177,6 +205,7 @@ router.get('/runs/:id', async (req, res, next) => {
 router.post('/runs/:id/steps', async (req, res, next) => {
   try {
     if (!req.body?.title) return bad(res, 'title is required');
+    if (await refuseForRun(req, res, req.params.id)) return undefined;
     const step = await onboardingStore.addRunStep(req.user.tenantId, req.params.id, req.body);
     return res.status(201).json({ step });
   } catch (err) {
@@ -193,6 +222,8 @@ router.patch('/steps/:id', async (req, res, next) => {
     if ((state === 'skipped' || state === 'blocked') && !String(note ?? '').trim()) {
       return bad(res, `a ${state} step needs a reason`);
     }
+
+    if (await refuseForStep(req, res, req.params.id)) return undefined;
 
     const result = await onboardingService.settle(req.user.tenantId, req.params.id, {
       ...req.body, settledBy: req.user.id,
@@ -211,6 +242,7 @@ router.patch('/steps/:id', async (req, res, next) => {
 
 router.get('/runs/:id/report', async (req, res, next) => {
   try {
+    if (await refuseForRun(req, res, req.params.id)) return undefined;
     const report = await onboardingService.report(req.user.tenantId, req.params.id);
     if (!report) return res.status(404).json({ error: 'not found' });
     await req.audit({
@@ -234,6 +266,7 @@ router.post('/runs/:id/finish', async (req, res, next) => {
       return bad(res, 'status must be in_progress, complete or abandoned');
     }
 
+    if (await refuseForRun(req, res, req.params.id)) return undefined;
     const result = await onboardingService.runWithProgress(req.user.tenantId, req.params.id);
     if (!result) return res.status(404).json({ error: 'not found' });
 
