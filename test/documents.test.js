@@ -19,6 +19,7 @@ import {
   normaliseMinutes,
   minutesInWords,
   setMinutes,
+  titleForKind,
 } from '../src/domain/documents.js';
 
 const NOW = new Date('2026-11-22T10:00:00Z');
@@ -179,6 +180,19 @@ test('standing in for a universal document is recorded by name', () => {
 
 test('a document that was never an exception says nothing about it', () => {
   assert.deepEqual(changedFields({ body: RUNBOOK }, { body: RUNBOOK }), []);
+});
+
+// The dialog types the prefix for you and leaves the caret after it.
+// Somebody who then pastes or types the whole title gets it twice, and
+// the server used to accept that because it does start with the prefix.
+test('a prefix typed twice is collapsed, not accepted', () => {
+  assert.deepEqual(titleForKind('how-to', 'How to How to restore a mailbox'),
+    { ok: true, title: 'How to restore a mailbox', error: null });
+  assert.deepEqual(titleForKind('how-to', 'how to how to how to dance'),
+    { ok: true, title: 'How to dance', error: null });
+  // One prefix is the convention, not a mistake.
+  assert.deepEqual(titleForKind('how-to', 'How to restore a mailbox'),
+    { ok: true, title: 'How to restore a mailbox', error: null });
 });
 
 test('saving nothing says so rather than inventing a change', () => {

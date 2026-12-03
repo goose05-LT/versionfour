@@ -95,13 +95,26 @@ export function startingBody(kind) {
 // having typed it.
 export function titleForKind(kind, title) {
   const entry = kindFor(kind);
-  const clean = cleanLine(title);
+  let clean = cleanLine(title);
   if (!clean) return { ok: false, title: null, error: 'a document needs a title' };
   if (!entry) return { ok: true, title: clean, error: null };
 
   const starts = (value, prefix) => value.toLowerCase().startsWith(prefix.toLowerCase());
 
   if (entry.prefix) {
+    // The prefix typed twice.
+    //
+    // The Add a document dialog types "How to " into the field for
+    // you and leaves the caret at the end, which is right until
+    // somebody pastes the whole title in, or types it out of habit.
+    // Then the document is called "How to How to restore a mailbox"
+    // and the server accepts it, because it does start with the
+    // prefix. Collapsed here rather than in the dialog, so the rename
+    // field and the API get the same answer.
+    const twice = (entry.prefix + entry.prefix).toLowerCase();
+    while (clean.toLowerCase().startsWith(twice)) {
+      clean = clean.slice(entry.prefix.length);
+    }
     if (starts(clean, entry.prefix)) {
       // "how to restore a file" becomes "How to restore a file". The
       // convention is the point; the shift key is not.
