@@ -2181,7 +2181,134 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 }
 
 button.tag.clickable { cursor: pointer; }
-button.tag.on { color: var(--accent-text); border-color: var(--accent-text); }
+
+/* Finding one document among a hundred.
+ *
+ * Glyn, 03/12/2026: "a client might have 10 documents or might have a
+ * 100 ... easy to search and view structure based on folder or groups
+ * etc. Technology domain makes sense so you can find documentation."
+ *
+ * The same furniture on a client's documentation, on the documents
+ * that apply everywhere, and in the Knowledge catalogue: a search, the
+ * domains as counted chips, and groups that open and close. */
+
+.finder-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+/* Every input is width: 100% by default, which here would put the
+   count on a line of its own. */
+.finder-search {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.finder-count {
+  color: var(--ink-faint);
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.finder-clear[hidden] { display: none; }
+
+/* The number on a chip. The whole point of the row is that the shape
+   of the documentation is readable in one line, so the counts line up
+   rather than wandering with the digits. */
+.tag .n {
+  margin-left: 6px;
+  font-weight: 600;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+.tag.on .n { opacity: 1; }
+
+/* Between the kinds and the tags, which are two different questions
+   on one row. */
+.tag-split {
+  width: 1px;
+  align-self: stretch;
+  min-height: 16px;
+  background: var(--border-strong);
+  margin: 0 4px;
+}
+
+button.tag.warn { color: var(--warn); border-color: var(--warn-bg); background: var(--warn-bg); }
+button.tag.bad { color: var(--bad); border-color: var(--bad-bg); background: var(--bad-bg); }
+
+/* Chosen beats coloured. Written after the two above and with a class
+   more, or a warn chip would look the same on as off. */
+button.tag.on,
+button.tag.warn.on,
+button.tag.bad.on {
+  color: var(--accent-text);
+  border-color: var(--accent-text);
+  background: var(--accent-tint);
+}
+
+/* A domain is a group you can shut.
+ *
+ * details and summary rather than a div and a click handler: the
+ * keyboard, the screen reader and the browser's own find-in-page all
+ * understand one and none of them understand the other. */
+.doc-group { border-top: 1px solid var(--border); }
+.doc-group:first-of-type { border-top: 0; }
+
+.doc-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 2px;
+  cursor: pointer;
+  font-weight: 600;
+  /* Our own mark, below, in both browsers' spellings. */
+  list-style: none;
+}
+.doc-group > summary::-webkit-details-marker { display: none; }
+.doc-group > summary::marker { content: ''; }
+
+.doc-group > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-left: 5px solid var(--ink-faint);
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  transition: transform 120ms ease;
+}
+.doc-group[open] > summary::before { transform: rotate(90deg); }
+
+.doc-group > summary:hover { color: var(--accent-text); }
+.doc-group > summary:hover::before { border-left-color: var(--accent); }
+
+.doc-group-name { flex: 1 1 auto; min-width: 0; }
+.doc-group > .doc-list { padding: 0 0 12px; }
+
+/* Why this row is in the list.
+ *
+ * The search reads the words inside a document, so a row can match on
+ * a sentence three screens down that nothing on the row shows. Saying
+ * where, and quoting it, is the difference between a result and a
+ * result somebody believes. */
+.doc-hit { font-size: 12px; }
+.doc-hit-where {
+  color: var(--ink-faint);
+  font-weight: 600;
+  margin-right: 6px;
+}
+.doc-hit-quote { color: var(--ink-soft); font-style: italic; }
+
+mark {
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  padding: 0 2px;
+  border-radius: 2px;
+}
 
 .field-label {
   display: block;
@@ -3609,9 +3736,23 @@ button.quiet:hover { color: var(--bad); }
   .doc-add,
   .doc-tools,
   .prereq-add,
+  .finder-bar,
+  .finder-domains,
+  .finder-flags,
+  .finder-more,
   #toasts,
   #modal-backdrop,
   #signin { display: none !important; }
+
+  /* Every group opens on paper, but not from here.
+     `.doc-group::details-content { content-visibility: visible }` does
+     work, and was measured working, in Chrome. It is Chrome and Safari
+     only, and it cannot put the groups back the way the reader had
+     them afterwards. So app.js opens them on beforeprint and closes
+     them again on afterprint, and this file only takes the marker off,
+     because a triangle saying "closed" above an open list is worse
+     than no triangle. */
+  .doc-group > summary::before { display: none; }
 
   /* The editor's own furniture inside a section. The words stay. */
   .doc-block-head button,

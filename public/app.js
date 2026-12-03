@@ -8,6 +8,14 @@
 // the same file the browser does rather than a copy of it.
 import { icon } from './icons.js';
 import { applyMark, renderMarkdown } from './markdown.js';
+// The rules for finding one document among a hundred. Pure, and in
+// public/ so the browser and test/ read the same file.
+import {
+  findDocuments,
+  tallyDocuments,
+  groupByDomain,
+  FLAGS,
+} from './finding.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -10387,8 +10395,279 @@ function documentChips(document_) {
   return chips;
 }
 
+// --- finding a document, on every screen that lists them --------------------
+//
+// Glyn, 03/12/2026: "a client might have 10 documents or might have a
+// 100. Same with our global documentation catalogue. We need to have
+// easy to search and view structure based on folder or groups etc."
+//
+// One component for a client's own documents, for the ones that apply
+// everywhere, and for the Knowledge catalogue, so there is one way of
+// finding a document rather than three that drift apart.
+//
+// The chrome appears when it earns its place. Under nine documents the
+// whole list is already on the screen and a search box over it is
+// furniture. Past twenty-five the groups start closed, because
+// fourteen headings with counts beside them is a contents page and
+// fourteen open lists is a scroll. The filters past the domain only
+// come out when there is enough to need them.
+//
+// The rules themselves are in finding.js, pure and tested.
+
+const FINDER_CHROME_FROM = 9;
+const FINDER_OPEN_TO = 25;
+const FINDER_MORE_FROM = 26;
+const FINDER_TAGS_SHOWN = 12;
+
+state.finders = {};
+
+function finderState(key) {
+  if (!state.finders[key]) {
+    state.finders[key] = {
+      q: '', domainId: '', kind: '', tag: '', flag: '',
+      // Which groups this person has opened and closed by hand. Two
+      // sets rather than one, because "I opened this" and "I closed
+      // this" both have to outrank the default without either one
+      // meaning the other.
+      opened: new Set(),
+      closed: new Set(),
+    };
+  }
+  return state.finders[key];
+}
+
+// Whether a list this long gets the search box and the chips, asked by
+// the screens around it so nothing draws the same numbers twice.
+function finderShowsChrome(n) {
+  return n >= FINDER_CHROME_FROM;
+}
+
+function finderFiltering(mine) {
+  return Boolean(mine.q.trim() || mine.domainId || mine.kind || mine.tag || mine.flag);
+}
+
+// A chip that turns a count into a way in.
+function finderChip(label, n, on, onPick, className = 'tag') {
+  const chip = document.createElement('button');
+  chip.type = 'button';
+  chip.className = `${className} clickable${on ? ' on' : ''}`;
+  chip.append(text('span', label));
+  if (n !== null) chip.append(text('span', String(n), 'n'));
+  chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+  chip.addEventListener('click', onPick);
+  return chip;
+}
+
+// Why this row is in the list, when the reason is not already on it.
+// A result with no visible reason for being there is a result nobody
+// trusts, and the words either side are usually the answer somebody
+// was actually looking for.
+function finderHitLine(hit) {
+  if (!hit || hit.where === 'the title' || hit.where === 'the purpose') return null;
+  const line = document.createElement('div');
+  line.className = 'doc-hit';
+  line.append(text('span', `Found in ${hit.where}`, 'doc-hit-where'));
+  if (hit.extract) {
+    const quote = document.createElement('span');
+    quote.className = 'doc-hit-quote';
+    quote.append(
+      text('span', hit.extract.before),
+      text('mark', hit.extract.match),
+      text('span', hit.extract.after),
+    );
+    line.append(quote);
+  }
+  return line;
+}
+
+function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
+  const mine = finderState(key);
+  const tally = tallyDocuments(documents);
+  const wrap = document.createElement('div');
+  wrap.className = 'finder';
+
+  const results = document.createElement('div');
+  results.className = 'finder-results';
+
+  if (!documents.length) {
+    if (nothing) wrap.append(nothing);
+    return wrap;
+  }
+
+  const count = text('span', '', 'finder-count');
+  const chrome = finderShowsChrome(documents.length);
+  const more = documents.length >= FINDER_MORE_FROM;
+  let rows = [];
+
+  const redraw = () => {
+    rows = findDocuments(documents, mine);
+    const filtering = finderFiltering(mine);
+
+    count.textContent = filtering
+      ? `${rows.length} of ${documents.length}`
+      : `${documents.length} document${documents.length === 1 ? '' : 's'}`;
+
+    for (const el of wrap.querySelectorAll('[data-field]')) {
+      const on = (mine[el.dataset.field] ?? '') === el.dataset.value;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const clear = wrap.querySelector('.finder-clear');
+    if (clear) clear.hidden = !filtering;
+
+    results.replaceChildren();
+
+    if (!rows.length) {
+      results.append(cpEmpty(
+        'Nothing matches that',
+        'There are documents here, just none answering this. The words inside them are searched too, so a narrower word usually finds more than a shorter one.',
+      ));
+      return;
+    }
+
+    for (const group of groupByDomain(rows)) {
+      const box = document.createElement('details');
+      box.className = 'doc-group';
+      // While a search is running, everything that survived it is
+      // open. Hiding a match behind a closed heading is the one thing
+      // a search must never do.
+      box.open = filtering
+        ? true
+        : (mine.opened.has(group.domainId)
+          || (!mine.closed.has(group.domainId) && documents.length <= FINDER_OPEN_TO));
+
+      const head = document.createElement('summary');
+      head.append(text('span', group.name, 'doc-group-name'));
+      head.append(text('span', String(group.rows.length), 'chip'));
+      box.append(head);
+
+      // The summary's click, not the details' toggle. Setting box.open
+      // above fires toggle too, and a default would then be recorded as
+      // a decision: every group pinned open by nobody.
+      head.addEventListener('click', () => {
+        if (finderFiltering(mine)) return;
+        if (box.open) { mine.closed.add(group.domainId); mine.opened.delete(group.domainId); }
+        else { mine.opened.add(group.domainId); mine.closed.delete(group.domainId); }
+      });
+
+      const list = document.createElement('div');
+      list.className = 'doc-list';
+      for (const row of group.rows) {
+        const el = drawRow(row.document);
+        const why = finderHitLine(row.hit);
+        if (why) el.append(why);
+        list.append(el);
+      }
+      box.append(list);
+      results.append(box);
+    }
+  };
+
+  const pick = (field, value) => {
+    // Clicking the one that is already on takes it off. Every chip is
+    // its own toggle, so there is no separate way to undo one.
+    mine[field] = mine[field] === value ? '' : value;
+    redraw();
+  };
+
+  if (chrome) {
+    const bar = document.createElement('div');
+    bar.className = 'finder-bar';
+
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'finder-search';
+    search.value = mine.q;
+    search.placeholder = 'Search these, including the words inside them';
+    search.addEventListener('input', () => { mine.q = search.value; redraw(); });
+    bar.append(search);
+    bar.append(count);
+
+    const clear = cpButton('Clear', () => {
+      mine.q = ''; mine.domainId = ''; mine.kind = ''; mine.tag = ''; mine.flag = '';
+      search.value = '';
+      redraw();
+    }, 'small finder-clear');
+    bar.append(clear);
+    if (extra) bar.append(extra);
+    wrap.append(bar);
+
+    // The structure, said as counts. Fourteen domains with a number
+    // each is the shape of the documentation in one line.
+    if (tally.domains.length > 1) {
+      const row = document.createElement('div');
+      row.className = 'tag-row finder-domains';
+      for (const domain of tally.domains) {
+        const chip = finderChip(domain.name, domain.count, mine.domainId === domain.domainId,
+          () => pick('domainId', domain.domainId));
+        chip.dataset.field = 'domainId';
+        chip.dataset.value = domain.domainId;
+        row.append(chip);
+      }
+      wrap.append(row);
+    }
+
+    // What needs somebody, and only when something does.
+    const flags = FLAGS.filter((flag) => tally.flags[flag.key] > 0);
+    if (flags.length) {
+      const row = document.createElement('div');
+      row.className = 'tag-row finder-flags';
+      for (const flag of flags) {
+        const chip = finderChip(flag.name, tally.flags[flag.key], mine.flag === flag.key,
+          () => pick('flag', flag.key), flag.key === 'empty' ? 'tag warn' : (flag.key === 'overdue' ? 'tag bad' : 'tag'));
+        chip.dataset.field = 'flag';
+        chip.dataset.value = flag.key;
+        row.append(chip);
+      }
+      wrap.append(row);
+    }
+
+    // The kinds and the tags are a third and fourth way to cut the
+    // same list, which is worth the room only once there is a lot of
+    // it. Under that, the search and the domains have already won.
+    if (more) {
+      const row = document.createElement('div');
+      row.className = 'tag-row finder-more';
+      if (tally.kinds.length > 1) {
+        for (const kind of tally.kinds) {
+          const chip = finderChip(kindName(kind.key), kind.count, mine.kind === kind.key,
+            () => pick('kind', kind.key));
+          chip.dataset.field = 'kind';
+          chip.dataset.value = kind.key;
+          row.append(chip);
+        }
+      }
+      const shown = tally.tags.slice(0, FINDER_TAGS_SHOWN);
+      if (shown.length) {
+        if (row.children.length) row.append(text('span', '', 'tag-split'));
+        for (const tag of shown) {
+          const chip = finderChip(tag.tag, tag.count, mine.tag === tag.tag,
+            () => pick('tag', tag.tag));
+          chip.dataset.field = 'tag';
+          chip.dataset.value = tag.tag;
+          row.append(chip);
+        }
+        if (tally.tags.length > shown.length) {
+          row.append(text('span', `and ${tally.tags.length - shown.length} more tags`, 'muted'));
+        }
+      }
+      if (row.children.length) wrap.append(row);
+    }
+  }
+
+  wrap.append(results);
+  redraw();
+  return wrap;
+}
+
 async function renderClientDocuments(pane) {
   const clientId = state.client.id;
+  // Before the rows are drawn, because every one of them says what
+  // kind it is. Without this the chips read "how-to, from before the
+  // convention", which is what kindName says when nobody has told it
+  // the kinds yet, and it is a sentence about a document that is
+  // perfectly in convention.
+  await ensureDocKinds();
   let result;
   try {
     result = await api(`/api/documents/clients/${clientId}`);
@@ -10412,7 +10691,10 @@ async function renderClientDocuments(pane) {
   }), 'small primary'));
   head.append(actions);
 
-  if (result.coverage.total) {
+  // Only while the finder is not saying the same thing one line lower.
+  // Over nine documents it draws a count and a coloured chip for each
+  // of these, and those can be clicked, which these cannot.
+  if (result.coverage.total && !finderShowsChrome(result.documents.length)) {
     const stats = document.createElement('div');
     stats.className = 'stat-row';
     stats.append(stat(result.coverage.total, 'documents'));
@@ -10432,75 +10714,75 @@ async function renderClientDocuments(pane) {
     return;
   }
 
-  for (const group of result.byDomain) {
-    const card_ = cpCard(null);
-    card_.append(text('h2', group.domainName));
-    const list = document.createElement('div');
-    list.className = 'doc-list';
-    for (const document_ of group.documents) {
-      // An anchor, so middle click opens it in a tab like any link.
-      const el = document.createElement('a');
-      el.className = 'doc clickable';
-      if (!document_.state.content.explained) el.classList.add('is-empty');
-      if (document_.state.review.state === 'overdue') el.classList.add('is-overdue');
-      if (document_.status === 'draft') el.classList.add('is-draft');
-
-      if (document_.insteadOfId) el.classList.add('is-exception');
-
-      const line = document.createElement('div');
-      line.className = 'doc-head';
-      line.append(text('span', document_.title, 'doc-title'));
-      // Flagged here too, because this list is where somebody looks
-      // first and a document that replaces the standard way should not
-      // look like one more document.
-      if (document_.insteadOfId) {
-        line.append(text('span', 'instead of the usual way', 'chip'));
-      }
-      for (const chip of documentChips(document_)) line.append(chip);
-      el.append(line);
-
-      if (document_.summary) el.append(text('div', document_.summary, 'muted'));
-      if (document_.insteadOfId) {
-        el.append(text('div',
-          `Instead of ${document_.insteadOfTitle ?? 'a document that applies everywhere'}`,
-          'doc-instead'));
-      }
-      const meta = [document_.state.origin.label];
-      if (document_.siteName) meta.push(document_.siteName);
-      if (document_.updatedByName) meta.push(`last edited by ${document_.updatedByName}`);
-      meta.push(when(document_.updatedAt) ?? '');
-      el.append(text('div', meta.filter(Boolean).join(' · '), 'doc-meta'));
-
-      openable(el, routeHref('clients', state.client.id, 'documents', document_.id),
-        () => openDocument(document_.id));
-      list.append(el);
-    }
-    card_.append(list);
-    pane.append(card_);
-  }
+  // One card holding the groups, rather than one card per domain.
+  // Fourteen cards was a page you scrolled past; fourteen headings you
+  // can open is a contents page.
+  const filed = cpCard(null);
+  filed.append(documentFinder({
+    key: `client:${clientId}`,
+    documents: result.documents,
+    drawRow: (document_) => clientDocumentRow(document_, clientId),
+  }));
+  pane.append(filed);
 
   drawUniversalGroup(pane, result, result.client);
+}
+
+// One row of a client's own documentation.
+function clientDocumentRow(document_, clientId) {
+  // An anchor, so middle click opens it in a tab like any link.
+  const el = document.createElement('a');
+  el.className = 'doc clickable';
+  if (!document_.state.content.explained) el.classList.add('is-empty');
+  if (document_.state.review.state === 'overdue') el.classList.add('is-overdue');
+  if (document_.status === 'draft') el.classList.add('is-draft');
+
+  if (document_.insteadOfId) el.classList.add('is-exception');
+
+  const line = document.createElement('div');
+  line.className = 'doc-head';
+  line.append(text('span', document_.title, 'doc-title'));
+  // Flagged here too, because this list is where somebody looks
+  // first and a document that replaces the standard way should not
+  // look like one more document.
+  if (document_.insteadOfId) {
+    line.append(text('span', 'instead of the usual way', 'chip'));
+  }
+  for (const chip of documentChips(document_)) line.append(chip);
+  el.append(line);
+
+  if (document_.summary) el.append(text('div', document_.summary, 'muted'));
+  if (document_.insteadOfId) {
+    el.append(text('div',
+      `Instead of ${document_.insteadOfTitle ?? 'a document that applies everywhere'}`,
+      'doc-instead'));
+  }
+  const meta = [document_.state.origin.label];
+  if (document_.siteName) meta.push(document_.siteName);
+  if (document_.updatedByName) meta.push(`last edited by ${document_.updatedByName}`);
+  meta.push(when(document_.updatedAt) ?? '');
+  el.append(text('div', meta.filter(Boolean).join(' · '), 'doc-meta'));
+
+  openable(el, routeHref('clients', clientId, 'documents', document_.id),
+    () => openDocument(document_.id));
+  return el;
 }
 
 // --- knowledge: the documents that apply everywhere -------------------------
 //
 // One list, filed by technology domain the same way a client's
 // documentation is, so there is one way of finding a document rather
-// than two. The search is over the title, the summary and the tags,
-// because those are the three things somebody half remembers.
+// than two. It had a search of its own, over the title, the summary
+// and the tags; it now uses the same finder as every other list, which
+// reads the words inside the documents as well.
 
-state.knowledge = { q: '', domainId: '', kind: '', tag: '', loaded: false };
-
-// The search, the filters and the counts belong to the list. While a
-// document is open they are a toolbar for a screen nobody is looking
-// at, and the count above an open document was stale the moment it
-// was created.
+// Adding a document belongs to the list. While one is open it is a
+// toolbar for a screen nobody is looking at. The search and the counts
+// used to be hidden here too, and no longer need to be: they are drawn
+// inside the pane, so opening a document takes them with it.
 function knowledgeChrome(show) {
-  for (const id of ['knowledge-filters', 'knowledge-tags']) {
-    const el = $(id);
-    if (el) el.hidden = !show;
-  }
-  if (!show) $('knowledge-counts').textContent = '';
+  const el = $('knowledge-filters');
+  if (el) el.hidden = !show;
 }
 
 async function loadKnowledge() {
@@ -10520,132 +10802,53 @@ async function loadKnowledge() {
     return;
   }
 
-  if (!state.knowledge.loaded) {
-    state.knowledge.loaded = true;
-    const domainSelect = $('knowledge-domain');
-    for (const d of result.domains ?? []) {
-      const option = document.createElement('option');
-      option.value = d.id;
-      option.textContent = d.name;
-      domainSelect.append(option);
-    }
-    const kindSelect = $('knowledge-kind');
-    for (const k of state.docKinds) {
-      const option = document.createElement('option');
-      option.value = k.key;
-      option.textContent = k.name;
-      kindSelect.append(option);
-    }
-  }
-
   const all = result.documents ?? [];
-  const q = state.knowledge.q.trim().toLowerCase();
-  const rows = all.filter((doc) => {
-    if (state.knowledge.domainId && doc.domainId !== state.knowledge.domainId) return false;
-    if (state.knowledge.kind && doc.kind !== state.knowledge.kind) return false;
-    if (state.knowledge.tag && !(doc.tags ?? []).includes(state.knowledge.tag)) return false;
-    if (!q) return true;
-    return [doc.title, doc.summary, ...(doc.tags ?? [])]
-      .filter(Boolean).some((v) => String(v).toLowerCase().includes(q));
-  });
-
-  $('knowledge-counts').textContent = rows.length === all.length
-    ? `${all.length} document${all.length === 1 ? '' : 's'}`
-    : `${rows.length} of ${all.length}`;
-
-  // Every tag in use, as a way in. A tag nobody can see is a tag
-  // nobody uses twice.
-  const tagBar = $('knowledge-tags');
-  tagBar.replaceChildren();
-  const counted = new Map();
-  for (const doc of all) {
-    for (const tag of doc.tags ?? []) counted.set(tag, (counted.get(tag) ?? 0) + 1);
-  }
-  for (const [tag, n] of [...counted.entries()].sort((a, b) => b[1] - a[1])) {
-    const chip = text('button', `${tag} ${n}`, `tag clickable${state.knowledge.tag === tag ? ' on' : ''}`);
-    chip.type = 'button';
-    chip.addEventListener('click', () => {
-      state.knowledge.tag = state.knowledge.tag === tag ? '' : tag;
-      loadKnowledge();
-    });
-    tagBar.append(chip);
-  }
-
-  pane.replaceChildren();
-
-  if (!all.length) {
-    pane.append(cpEmpty(
+  const card = cpCard(null);
+  card.append(documentFinder({
+    key: 'knowledge',
+    documents: all,
+    drawRow: knowledgeRow,
+    nothing: cpEmpty(
       'Nothing applies everywhere yet',
       'This is where a how-to that is true at every client lives, so the other sixty-four can find it. Nothing has been written, which is not the same as nothing being worth writing.',
-    ));
-    return;
-  }
-  if (!rows.length) {
-    pane.append(cpEmpty('Nothing matches that', 'There are documents here, just none answering this.'));
-    return;
-  }
-
-  const byDomain = new Map();
-  for (const doc of rows) {
-    const key = doc.domainId ?? 'none';
-    if (!byDomain.has(key)) {
-      byDomain.set(key, { name: doc.domainName ?? 'Not filed under a domain', docs: [] });
-    }
-    byDomain.get(key).docs.push(doc);
-  }
-
-  for (const group of byDomain.values()) {
-    const card = cpCard(null);
-    card.append(text('h2', group.name));
-    const list = document.createElement('div');
-    list.className = 'doc-list';
-    for (const doc of group.docs) {
-      const el = document.createElement('a');
-      el.className = 'doc clickable is-universal';
-      if (!doc.content?.explained) el.classList.add('is-empty');
-      if (doc.status === 'draft') el.classList.add('is-draft');
-      const line = document.createElement('div');
-      line.className = 'doc-head';
-      line.append(text('span', doc.title, 'doc-title'));
-      line.append(text('span', kindName(doc.kind), 'chip'));
-      if (doc.status === 'draft') line.append(text('span', 'draft', 'chip warn'));
-      if (!doc.content?.explained) line.append(text('span', 'nothing written', 'chip warn'));
-      // Before it is opened, not after it is edited.
-      if (doc.exceptionCount) {
-        line.append(text('span',
-          doc.exceptionCount === 1 ? '1 does this differently' : `${doc.exceptionCount} do this differently`,
-          'chip'));
-      }
-      for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
-      el.append(line);
-      if (doc.summary) el.append(text('div', doc.summary, 'muted'));
-      el.append(text('div', [
-        `written by ${doc.createdByName ?? 'somebody who has left'}`,
-        doc.reviewDue ? `read again by ${String(doc.reviewDue).slice(0, 10)}` : null,
-        when(doc.updatedAt),
-      ].filter(Boolean).join(' · '), 'doc-meta'));
-      openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id, {
-        paneId: 'knowledge-pane', back: () => loadKnowledge(),
-      }));
-      list.append(el);
-    }
-    card.append(list);
-    pane.append(card);
-  }
+    ),
+  }));
+  pane.replaceChildren(card);
 }
 
-$('knowledge-search').addEventListener('input', (event) => {
-  state.knowledge.q = event.target.value;
-  loadKnowledge();
-});
-$('knowledge-domain').addEventListener('change', (event) => {
-  state.knowledge.domainId = event.target.value;
-  loadKnowledge();
-});
-$('knowledge-kind').addEventListener('change', (event) => {
-  state.knowledge.kind = event.target.value;
-  loadKnowledge();
-});
+// One row of the catalogue, where the question is what this document
+// is rather than whether it applies here.
+function knowledgeRow(doc) {
+  const el = document.createElement('a');
+  el.className = 'doc clickable is-universal';
+  if (!doc.content?.explained) el.classList.add('is-empty');
+  if (doc.status === 'draft') el.classList.add('is-draft');
+  const line = document.createElement('div');
+  line.className = 'doc-head';
+  line.append(text('span', doc.title, 'doc-title'));
+  line.append(text('span', kindName(doc.kind), 'chip'));
+  if (doc.status === 'draft') line.append(text('span', 'draft', 'chip warn'));
+  if (!doc.content?.explained) line.append(text('span', 'nothing written', 'chip warn'));
+  // Before it is opened, not after it is edited.
+  if (doc.exceptionCount) {
+    line.append(text('span',
+      doc.exceptionCount === 1 ? '1 does this differently' : `${doc.exceptionCount} do this differently`,
+      'chip'));
+  }
+  for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
+  el.append(line);
+  if (doc.summary) el.append(text('div', doc.summary, 'muted'));
+  el.append(text('div', [
+    `written by ${doc.createdByName ?? 'somebody who has left'}`,
+    doc.reviewDue ? `read again by ${String(doc.reviewDue).slice(0, 10)}` : null,
+    when(doc.updatedAt),
+  ].filter(Boolean).join(' · '), 'doc-meta'));
+  openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id, {
+    paneId: 'knowledge-pane', back: () => loadKnowledge(),
+  }));
+  return el;
+}
+
 $('knowledge-new').addEventListener('click', () => addDocument({
   scope: 'universal', paneId: 'knowledge-pane', back: () => loadKnowledge(),
 }));
@@ -10679,50 +10882,58 @@ function drawUniversalGroup(pane, result, client) {
     return;
   }
 
-  const list = document.createElement('div');
-  list.className = 'doc-list';
-  for (const doc of universal) {
-    const el = document.createElement('a');
-    el.className = 'doc clickable is-universal';
-    const line = document.createElement('div');
-    line.className = 'doc-head';
-    line.append(text('span', doc.title, 'doc-title'));
-
-    // The one that does not apply here.
-    //
-    // Glyn, 02/12/2026: "Any exceptions should be flagged
-    // differently." The row stays, because knowing which standard this
-    // client departs from is the point of it, but the title is struck
-    // through, the flag is plain, and the link goes to the document
-    // that is actually true for them. A universal guide sitting here
-    // looking like it applies is the 2am failure this is for.
-    if (doc.exception) {
-      el.classList.add('is-replaced');
-      line.append(text('span', 'does not apply here', 'chip bad'));
-    }
-
-    for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
-    el.append(line);
-    if (doc.exception) {
-      el.append(text('div',
-        `${client?.name ?? 'This client'} does this differently: ${doc.exception.title}`,
-        'doc-instead'));
-    } else if (doc.summary) {
-      el.append(text('div', doc.summary, 'muted'));
-    }
-    el.append(text('div', [doc.domainName, `written by ${doc.createdByName ?? 'somebody who has left'}`]
-      .filter(Boolean).join(' · '), 'doc-meta'));
-
-    if (doc.exception) {
-      openable(el, routeHref('clients', client?.id, 'documents', doc.exception.id),
-        () => openDocument(doc.exception.id));
-    } else {
-      openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id));
-    }
-    list.append(el);
-  }
-  card.append(list);
+  // The catalogue is the list that grows without bound, so it is the
+  // one that most needs finding rather than scrolling. Same component,
+  // same domains, same search.
+  card.append(documentFinder({
+    key: `universal:${client?.id ?? 'none'}`,
+    documents: universal,
+    drawRow: (doc) => universalDocumentRow(doc, client),
+  }));
   pane.append(card);
+}
+
+// One row of the documentation that applies everywhere, drawn on a
+// client's page, where the question is whether it applies to them.
+function universalDocumentRow(doc, client) {
+  const el = document.createElement('a');
+  el.className = 'doc clickable is-universal';
+  const line = document.createElement('div');
+  line.className = 'doc-head';
+  line.append(text('span', doc.title, 'doc-title'));
+
+  // The one that does not apply here.
+  //
+  // Glyn, 02/12/2026: "Any exceptions should be flagged
+  // differently." The row stays, because knowing which standard this
+  // client departs from is the point of it, but the title is struck
+  // through, the flag is plain, and the link goes to the document
+  // that is actually true for them. A universal guide sitting here
+  // looking like it applies is the 2am failure this is for.
+  if (doc.exception) {
+    el.classList.add('is-replaced');
+    line.append(text('span', 'does not apply here', 'chip bad'));
+  }
+
+  for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
+  el.append(line);
+  if (doc.exception) {
+    el.append(text('div',
+      `${client?.name ?? 'This client'} does this differently: ${doc.exception.title}`,
+      'doc-instead'));
+  } else if (doc.summary) {
+    el.append(text('div', doc.summary, 'muted'));
+  }
+  el.append(text('div', [doc.domainName, `written by ${doc.createdByName ?? 'somebody who has left'}`]
+    .filter(Boolean).join(' · '), 'doc-meta'));
+
+  if (doc.exception) {
+    openable(el, routeHref('clients', client?.id, 'documents', doc.exception.id),
+      () => openDocument(doc.exception.id));
+  } else {
+    openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id));
+  }
+  return el;
 }
 
 // What the three kinds are called, and what they demand of a title.
@@ -11530,6 +11741,29 @@ function printedOn() {
 // Both the button and the browser's own Ctrl+P land here.
 window.addEventListener('beforeprint', () => {
   for (const el of document.querySelectorAll('.print-date')) el.textContent = printedOn();
+
+  // Every closed domain opens for the duration of the print, and is
+  // put back afterwards. A closed group prints as a heading with
+  // nothing under it, which reads as a domain that has no documents
+  // in it: absent and empty telling the same lie, on the one medium
+  // where nobody can click to find out.
+  //
+  // A print stylesheet can do the opening, through ::details-content,
+  // and that was measured working. It is here instead because that
+  // selector is Chrome and Safari only, and because something has to
+  // put the groups back the way the reader had them when the dialog
+  // closes.
+  for (const group of document.querySelectorAll('details.doc-group:not([open])')) {
+    group.dataset.wasShut = 'true';
+    group.open = true;
+  }
+});
+
+window.addEventListener('afterprint', () => {
+  for (const group of document.querySelectorAll('details.doc-group[data-was-shut]')) {
+    group.open = false;
+    delete group.dataset.wasShut;
+  }
 });
 
 // Printing a document, and the one question worth asking first.
