@@ -2593,15 +2593,45 @@ mark {
  * on his monitor left about a third of the screen empty on each side
  * and put the document back in the column this redesign was supposed to
  * get it out of. The sheet takes the width it is given. */
+/* The document workspace.
+ *
+ * Changed 03/12/2026, to the brief Glyn supplied. One white panel with
+ * the banner across the top of it, the writing in the wide column and
+ * the contextual rail at 260px beside it, 32px between them.
+ *
+ * It fills the width it is given. Glyn, 03/12/2026: "The overall
+ * document workspace should fill the available screen width ... Do not
+ * introduce a rigid 880px maximum width for the entire document." The
+ * measure that matters is on the paragraphs, further down, and not on
+ * the tables, the command blocks or the screenshots. That was the whole
+ * argument the last two times a cap went in and came out again. */
 .doc-page {
+  --doc-pad: 32px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 296px;
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  column-gap: 32px;
   align-items: start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
 }
+
+/* The banner and the row of facts under it run the whole width, the
+   rail included. */
+.doc-hero,
+.doc-metarow { grid-column: 1 / -1; }
+
+.doc-sheet { padding: 28px 0 44px var(--doc-pad); }
+.doc-rail { padding: 28px var(--doc-pad) 44px 0; }
 
 @media (max-width: 1040px) {
   .doc-page { grid-template-columns: minmax(0, 1fr); }
+  .doc-sheet { padding: 24px var(--doc-pad) 8px; }
+  .doc-rail { padding: 8px var(--doc-pad) 32px; }
+}
+
+@media (max-width: 760px) {
+  .doc-page { --doc-pad: 20px; }
 }
 
 /* Where you were, and the things you can do to the document as a whole.
@@ -2689,65 +2719,84 @@ mark {
  * cards are stacked in: no background, no border, nothing of its own.
  * The page colour shows between them and that gap is the separator. */
 .doc-sheet {
-  --sheet-pad: 34px;
-  /* No measure, and no cap. This is the third time: the sheet had a
-     1160px cap, that went, and an 880px one came back dressed up as a
-     reading measure. Glyn, 02/12/2026, with the editor open on a wide
-     screen: "wasted space as you can see on the documentation doesnt
-     fill across."
-     He is right, and the reasoning for a measure was reasoning about a
-     book. This is a runbook with tables, command blocks and
-     screenshots in it, read at a desk with a palette down one side and
-     a rail down the other. Those two are the margins. A third one made
-     of nothing, 380px of it between the cards and the rail, is not a
-     measure, it is a hole. */
+  /* Kept as a name because the flags row and the small screen rules
+     still measure themselves against the document's own gutter. It is
+     the workspace padding now rather than a card's. */
+  --sheet-pad: 0px;
   display: grid;
   /* minmax(0, 1fr) rather than the default: a grid track is as wide as
-     its widest child wants to be, and one wide table inside one card
-     would otherwise push every card past the edge of the window. */
+     its widest child wants to be, and one wide table in one section
+     would otherwise push the whole column past the edge of the
+     window. */
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  gap: 0;
   align-content: start;
 }
 
-/* One card. The bar across the top is the same bar, it is just the
-   top of a card now rather than a rule across a page. */
+/* Reading and writing are two different jobs, so they get two
+ * different treatments. Glyn, 03/12/2026:
+ *
+ *   "The document should be modular when editing but look
+ *    professionally published when reading."
+ *
+ * Reading: no card, no border, no shadow, no coloured bar. Sections are
+ * separated by whitespace and one hairline, the way an article is.
+ *
+ * Writing: the blocks come back as blocks, because a thing you reorder
+ * and delete has to have an edge you can see. A quiet one. */
 .doc-card {
-  background: var(--surface);
-  /* The strong border, not the soft one, and for the same reason the
-     client rail's group band uses it.
-   *
-   * Glyn, 02/12/2026, with a document open: "In my screen shot it all
-   * shows as one document not differnt pill sections right?" Right,
-   * and the cards were there all along. White on the page is 1.12:1,
-   * the soft border on the page is 1.10:1 and on the card 1.23:1. Three
-   * numbers within a whisker of each other, so the only visible edge a
-   * section had was the blue bar across its top, and a coloured rule
-   * with no container under it reads as a rule across one continuous
-   * document. Which is exactly what he was looking at.
-   *
-   * Dark mode was never the problem: the soft border is already 1.82:1
-   * against the page there. The strong one takes light mode to 1.32:1
-   * against the page and 1.48:1 against the card, and dark to 2.48:1.
-   *
-   * Only here. Elsewhere a card sits alone with its own kind of content
-   * in it; a document is four identical white panels stacked in a
-   * column, and that is the case where the edge has to do the work. */
-  border: 1px solid var(--border-strong);
-  border-top: 3px solid var(--accent);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow);
-  padding: 22px var(--sheet-pad) 26px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
 }
 
-@media (max-width: 760px) {
-  .doc-sheet { --sheet-pad: 18px; gap: 12px; }
-  .doc-card { border-radius: var(--radius); padding: 16px var(--sheet-pad) 20px; }
+/* --- reading ---------------------------------------------------------- */
+/*
+ * The marker is on the block, not on the page. Site notes are built
+ * from these same blocks with no document page around them, so a rule
+ * hung off .doc-page would have left that screen with no separation at
+ * all between one section and the next.
+ */
+.doc-block + .doc-block {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
 }
+
+/* A section the client never sees still has to say so while somebody is
+   reading it at 2am, so it keeps a mark. A rule down the edge, not a
+   container: it is a warning about the content, not furniture. */
+.doc-block.is-internal {
+  border-left: 3px solid var(--warn);
+  padding-left: 18px;
+}
+
+/* --- writing ---------------------------------------------------------- */
+
+.doc-page.is-writing .doc-surface { gap: 0; }
+.doc-block.is-writing,
+.doc-page.is-writing .doc-prereq {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px 20px;
+  transition: border-color 120ms ease;
+}
+.doc-block.is-writing + .doc-block.is-writing { margin-top: 14px; }
+.doc-page.is-writing .doc-prereq { margin-bottom: 14px; }
+/* The block under the cursor is the one with an edge you can see. The
+   rest wait their turn rather than all shouting at once. */
+.doc-block.is-writing:hover { border-color: var(--border-strong); }
+.doc-block.is-writing:focus-within,
+.doc-block.is-writing.is-editing { border-color: var(--accent-strong); }
+.doc-block.is-writing.is-internal { border-left: 3px solid var(--warn); padding-left: 20px; }
+
 
 /* The title, at the size a title is read at, typed where it is read.
    There is no Rename button any more: the heading is the field. */
-.doc-sheet textarea.doc-name {
+.doc-page textarea.doc-name {
   display: block;
   width: calc(100% + 12px);
   font-family: var(--font);
@@ -2765,8 +2814,8 @@ mark {
   overflow: hidden;
   outline: none;
 }
-.doc-sheet textarea.doc-name:hover { border-color: var(--border); }
-.doc-sheet textarea.doc-name:focus {
+.doc-page textarea.doc-name:hover { border-color: var(--border); }
+.doc-page textarea.doc-name:focus {
   border-color: var(--accent-strong);
   background: var(--surface-sunk);
   outline: none;
@@ -2883,7 +2932,10 @@ mark {
 .doc-surface {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 18px;
+  /* The space between sections is the margin on the block, so that the
+     hairline between them sits in the middle of it rather than at the
+     top of a gap. */
+  gap: 0;
   align-content: start;
 }
 .doc-add { padding: 0; }
@@ -2904,18 +2956,23 @@ mark {
 .doc-block { position: relative; }
 
 /* Amber on the section the client never sees, the accent on the one
-   being typed in. The bar carries the state. */
-.doc-card.is-internal { border-top-color: var(--warn); }
-.doc-card.is-editing { border-top-color: var(--accent-strong); }
+   being typed in. The bar across the top went on 03/12/2026, so the
+   state is carried by the block's own edge instead. Both are set with
+   the writing rules above, where the blocks have edges to carry it. */
 
+/* A section heading: a 24px outline icon, the heading, and 16px of air
+   under it. No rule under the heading any more. The divider that marks
+   a section is the one between sections, not one under every title,
+   and two hairlines a heading apart is the thing that made this read
+   as a dashboard. */
 .doc-block-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 0 0 12px;
-  padding: 0 0 8px;
+  margin: 0 0 16px;
+  padding: 0;
   background: none;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 0;
 }
 
 .doc-block textarea.doc-block-title {
@@ -3011,12 +3068,25 @@ button.quiet:hover { color: var(--bad); }
  * around it. Long lines want more leading, so the line height goes up
  * with the width. */
 
+/* The measure, and the argument that settled it.
+ *
+ * The block is not capped: a table, a command block or a screenshot
+ * uses the width it is given, which is what Glyn asked for on 02/12
+ * and again on 03/12/2026. The cap is on the prose alone, at 80
+ * characters, which is the brief's 75 to 85 and the same rule the rest
+ * of the application already follows for paragraphs.
+ *
+ * So a long paragraph stops where it stops being readable, and the
+ * table under it still runs the full width of the column. That is the
+ * thing an 880px wrapper could never do, and why one is not here. */
 .doc-sheet .md { max-width: none; font-size: var(--t-doc-body); }
 .doc-sheet .md .md-table,
 .doc-sheet .md .md-code,
 .doc-sheet .md .md-image { max-width: none; }
-.doc-sheet .md .md-p { margin: 0 0 15px; line-height: 1.8; }
-.doc-sheet .md .md-list { margin: 0 0 15px; line-height: 1.75; }
+.doc-sheet .md .md-p { margin: 0 0 15px; line-height: 1.65; max-width: 80ch; }
+.doc-sheet .md .md-list { margin: 0 0 15px; line-height: 1.65; max-width: 80ch; }
+.doc-sheet .md .md-quote-text,
+.doc-sheet .md .md-checks { max-width: 80ch; }
 .doc-sheet .md .md-list li { margin: 4px 0; }
 
 /* A heading inside a section. A hairline under it rather than a 2px
@@ -3122,14 +3192,19 @@ button.quiet:hover { color: var(--bad); }
 }
 .doc-rail .card + .card { border-top: 1px solid var(--border); padding-top: 22px; }
 
+/* Sentence case, not a row of shouted micro-labels. The brief,
+   03/12/2026: "Use sentence case rather than uppercase micro-labels
+   throughout the document." Uppercase at 11px with letter-spacing is
+   the typographic equivalent of a pill: it makes a label look like a
+   component. */
 .doc-rail .card > h2,
 .doc-rail .card > h3,
 .doc-rail h3 {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--ink-faint);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-soft);
   margin: 0 0 10px;
 }
 .doc-rail .card p { font-size: 12.5px; }
@@ -3309,20 +3384,29 @@ button.quiet:hover { color: var(--bad); }
      small print in the metadata row is readable and not just visible. */
   --hero-ink: #F8FAFC;
   --hero-ink-soft: #BFDBFE;
+  /* The waves. White at a whisper, two layers. Any stronger and the
+     banner stops being a banner with depth and becomes a picture of
+     water with a title on it. */
+  --hero-wave: rgb(255 255 255 / 0.07);
+  --hero-wave-soft: rgb(255 255 255 / 0.05);
 }
 
 /* Reading: the writing and a rail. Writing: a palette down the left as
    well, which is the half of the reference that is an editor. */
 .doc-page.is-writing {
-  grid-template-columns: 228px minmax(0, 1fr) 296px;
-  gap: 22px;
+  grid-template-columns: 228px minmax(0, 1fr) 260px;
+  column-gap: 32px;
 }
+/* The palette is a column of the workspace, so it gets the gutter the
+   writing column would have had. */
+.doc-page.is-writing .doc-palette { padding: 28px 0 44px var(--doc-pad); }
+.doc-page.is-writing .doc-sheet { padding-left: 0; }
 
 @media (max-width: 1320px) {
   /* Not enough room for three columns, so the palette lies down across
      the top rather than disappearing. A tool you cannot reach is worse
      than a tool in the wrong place. */
-  .doc-page.is-writing { grid-template-columns: minmax(0, 1fr) 296px; }
+  .doc-page.is-writing { grid-template-columns: minmax(0, 1fr) 260px; }
   .doc-page.is-writing .doc-palette {
     grid-column: 1 / -1;
     position: static;
@@ -3342,12 +3426,18 @@ button.quiet:hover { color: var(--bad); }
    screens. No Save button: a section saves itself two seconds after
    you stop typing, and a button claiming to do that would be a lie
    with a border round it. */
+/* Two tabs, underlined, not two halves of a pill.
+ *
+ * The brief, 03/12/2026: "Use underlined or minimally highlighted tabs
+ * for navigation." A segmented pill reads as a setting with an on and
+ * an off; these are two views of the same screen, which is what a tab
+ * is for. */
 .doc-mode {
   display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  padding: 2px;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
   margin-left: 4px;
 }
 .doc-crumb .doc-mode button {
@@ -3355,38 +3445,63 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 6px;
   border: 0;
-  border-radius: var(--radius-pill);
-  padding: 4px 12px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 4px 6px;
   font-size: 12.5px;
   color: var(--ink-faint);
   background: none;
 }
-.doc-crumb .doc-mode button:hover { color: var(--ink); background: var(--surface-sunk); }
+.doc-crumb .doc-mode button:hover { color: var(--ink); background: none; border-bottom-color: var(--border-strong); }
 .doc-crumb .doc-mode button.is-on {
-  background: var(--accent-strong);
-  color: var(--on-accent);
+  background: none;
+  color: var(--accent-text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
 }
-.doc-crumb .doc-mode button.is-on:hover { background: var(--accent-strong); color: var(--on-accent); }
+.doc-crumb .doc-mode button.is-on:hover { color: var(--accent-text); border-bottom-color: var(--accent); }
 
-/* The banner. */
+/* The banner.
+ *
+ * Navy to blue with the layered waves from the supplied mock-up. The
+ * waves are two SVG paths at a whisper of white: enough to give the
+ * band depth, not enough to become a picture of the sea. They stretch
+ * with the banner because preserveAspectRatio is none, which is what
+ * stops them looking like a graphic somebody dropped in.
+ *
+ * Nothing factual lives here any more. The brief, 03/12/2026: "Do not
+ * place all metadata inside the banner." */
 .doc-hero {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  padding: 26px var(--sheet-pad) 24px;
-  border-radius: var(--radius-lg);
+  position: relative;
+  overflow: hidden;
+  padding: 30px var(--doc-pad) 28px;
+  /* Sits on the panel's own edge, so the banner and the panel share one
+     corner rather than drawing two a pixel apart. */
+  margin: -1px -1px 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
   color: var(--hero-ink);
-  box-shadow: var(--shadow);
+}
+.doc-hero-waves {
+  position: absolute;
+  inset: auto 0 0 0;
+  width: 100%;
+  height: 72%;
+  pointer-events: none;
+}
+.doc-hero-wave { fill: var(--hero-wave); }
+.doc-hero-wave:last-child { fill: var(--hero-wave-soft); }
+
+.doc-hero-inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 18px;
 }
 .doc-hero-badge {
   flex: none;
-  width: 46px;
-  height: 46px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.14);
   color: var(--hero-ink);
 }
 .doc-hero-body { flex: 1 1 auto; min-width: 0; }
@@ -3408,37 +3523,50 @@ button.quiet:hover { color: var(--bad); }
   background: rgba(0, 0, 0, 0.18);
 }
 
-/* What kind of thing this is, how long it takes, when it was last
-   touched, and whether anybody has said it is still right. */
-.doc-meta {
+/* The white row under the banner. What kind of thing this is, how long
+   it takes, when it was last touched, which version, and whether
+   anybody has said it is still right.
+ *
+ * Plain text and outline icons, not pills. The brief, 03/12/2026: "Use
+ * plain text with outline icons for metadata." */
+.doc-metarow {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
-  font-size: 12.5px;
-  color: var(--hero-ink-soft);
+  gap: 8px 22px;
+  padding: 13px var(--doc-pad);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ink-soft);
 }
-.doc-meta-bit { display: inline-flex; align-items: center; gap: 6px; }
+.doc-fact { display: inline-flex; align-items: center; gap: 7px; }
+.doc-fact .doc-icon { color: var(--ink-faint); }
 /* Absent is not empty. A fact nobody has supplied says so, in the same
    row as the facts that are there, rather than leaving a gap that
    reads as "no time needed". */
-.doc-meta-bit.is-absent { font-style: italic; opacity: 0.75; }
-.doc-meta-bit.is-status { color: var(--hero-ink); font-weight: 600; }
+.doc-fact.is-absent { font-style: italic; color: var(--ink-faint); }
+.doc-fact.is-absent .doc-icon { opacity: 0.7; }
+.doc-fact.is-status { color: var(--warn); font-weight: 600; }
+.doc-fact.is-status .doc-icon { color: var(--warn); }
+.doc-fact.is-version { color: var(--ink-faint); }
 
+/* The one badge that earns its keep. "Compact semantic badges only for
+   meaningful statuses", and whether the documentation is still true is
+   the most meaningful status on the page. */
 .doc-verdict {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
+  padding: 2px 9px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--hero-ink);
+  background: var(--surface-sunk);
+  color: var(--ink-soft);
 }
 .doc-verdict.is-current { background: var(--ok-bg); color: var(--ok); }
 .doc-verdict.is-rewrite,
-.doc-verdict.is-never { background: rgba(255, 255, 255, 0.2); color: var(--hero-ink); }
+.doc-verdict.is-never { background: var(--warn-bg); color: var(--warn); }
 
 /* Purpose, as a bubble under the banner rather than a field in a
    form. */
@@ -3453,23 +3581,34 @@ button.quiet:hover { color: var(--bad); }
 }
 .doc-purpose .purpose-icon { flex: none; width: 20px; height: 20px; color: var(--accent-text); margin-top: 1px; }
 .doc-purpose-body { flex: 1 1 auto; min-width: 0; }
+/* Sentence case, like every other label on the document now. */
 .doc-purpose-label {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
   color: var(--accent-text);
-  margin-bottom: 2px;
+  margin-bottom: 3px;
 }
 .doc-purpose-body p { margin: 0; font-size: var(--t-doc-body); line-height: 1.55; color: var(--ink); }
 .doc-purpose-body .unwritten { color: var(--ink-faint); font-style: italic; }
 .doc-purpose textarea.doc-lede { margin: 0 0 0 -6px; font-size: var(--t-doc-body); color: var(--ink); }
 
-/* Icons. One size, drawn in the colour of whatever they sit in. */
-.doc-icon { width: 18px; height: 18px; flex: none; }
-.doc-icon.sm { width: 14px; height: 14px; }
-.doc-icon.lg { width: 26px; height: 26px; }
+/* Icons: Lucide, drawn in the colour of whatever they sit in.
+ *
+ * Four sizes, from the design brief of 03/12/2026: 18px for the
+ * application, 16px beside a piece of metadata, 24px at the head of a
+ * document section, 32px in the banner.
+ *
+ * Lucide draws on a 24 unit grid at stroke 2, so a 16px icon would come
+ * out at a 1.33px line and look thin beside 13px text. The stroke is
+ * therefore set per size rather than once: lighter as the icon grows,
+ * which is what keeps the weight looking the same at every size. */
+.doc-icon { width: 18px; height: 18px; flex: none; stroke-width: 2; }
+.doc-icon.sm { width: 16px; height: 16px; stroke-width: 2.1; }
+.doc-icon.lg { width: 24px; height: 24px; stroke-width: 1.85; }
+.doc-icon.xl { width: 32px; height: 32px; stroke-width: 1.75; }
 
 /* Before you start. */
 .doc-prereq-head { align-items: center; }
@@ -3490,10 +3629,17 @@ button.quiet:hover { color: var(--bad); }
   min-width: 0;
   margin: 0;
   font-size: var(--t-section);
-  font-weight: 600;
+  /* Inter is variable from 400 to 700 here, so 650 is a real weight and
+     not a rounded one. The brief asks for 650 to 700 on a section
+     heading, which is heavier than the 600 the rest of the application
+     uses, because this is the thing somebody scans for. */
+  font-weight: 650;
   line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--ink);
 }
+/* The section icon: 24px, the ink colour, not in a tinted tile. */
+.doc-block-head > .doc-icon { color: var(--ink); }
 
 /* Steps, as the numbered circles the reference draws rather than
    numbers in the margin. */
@@ -3502,7 +3648,7 @@ button.quiet:hover { color: var(--bad); }
   counter-reset: v4step;
   padding-left: 0;
   display: grid;
-  gap: 10px;
+  gap: 14px;
 }
 .doc-sheet .md ol.md-list li {
   counter-increment: v4step;
@@ -3510,6 +3656,25 @@ button.quiet:hover { color: var(--bad); }
   padding-left: 42px;
   margin: 0;
   min-height: 28px;
+}
+/* The connector: a hairline from one numbered circle down to the next,
+   so a procedure reads as one run of steps rather than five unrelated
+   numbers. Not drawn after the last one, because a line going nowhere
+   says there is another step. */
+.doc-sheet .md ol.md-list li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 32px;
+  bottom: -18px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+/* A step that opens with bold text is a step with a heading on it. */
+.doc-sheet .md ol.md-list li > strong:first-child {
+  font-weight: 650;
+  color: var(--ink);
 }
 .doc-sheet .md ol.md-list li::before {
   content: counter(v4step);
@@ -3658,7 +3823,12 @@ button.quiet:hover { color: var(--bad); }
   cursor: pointer;
 }
 .toc-link:hover { background: var(--surface-sunk); color: var(--ink); }
-.toc-link .doc-icon { color: var(--accent-text); }
+/* Secondary until it is the one you are reading. The brief keeps blue
+   for interactive and selected states, and every row in a list being
+   blue says none of them is selected. */
+.toc-link .doc-icon { color: var(--ink-faint); }
+.toc-link:hover .doc-icon { color: var(--ink-soft); }
+.toc-link.is-here .doc-icon { color: var(--accent-text); }
 
 /* The section you are reading. A tint and a mark down the left rather
    than bold text, because bold changes the width of the row and the
@@ -3669,9 +3839,85 @@ button.quiet:hover { color: var(--bad); }
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
-/* Quick info, and what else this is about. */
-.doc-quick .facts { gap: 8px 14px; }
-.doc-tagrow { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+/* Quick info, and what else this is about.
+ *
+ * These two keep a container while the document itself loses them. The
+ * brief, 03/12/2026: "Quick Info and Related Articles may use subtle
+ * neutral containers", and "Reserve tinted containers for callouts and
+ * meaningful contextual information." Which is what the rail is: it is
+ * beside the document, not part of it, and the tint is what says so. */
+.doc-rail .card.doc-quick,
+.doc-rail .doc-relcard {
+  background: var(--surface-sunk);
+  border-radius: var(--radius);
+  padding: 16px 16px 14px;
+}
+.doc-rail .card.doc-quick + .card,
+.doc-rail .doc-relcard + .card { border-top: 0; padding-top: 0; }
+/* Compact label and value, side by side, in sentence case.
+ *
+ * The brief, 03/12/2026: "Display metadata as compact label/value pairs
+ * rather than large stacks of uppercase labels", and "Use sentence case
+ * rather than uppercase micro-labels throughout the document."
+ *
+ * Only inside the document. The same .facts list is used on half the
+ * screens in this application and the brief is about this one, so the
+ * change is scoped rather than applied to all of them on a reading of a
+ * sentence that did not ask for it. */
+.doc-rail .facts,
+.doc-page .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.doc-rail .fact,
+.doc-page .fact {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 0;
+  border-top: 1px solid var(--border);
+}
+.doc-rail .fact:first-child,
+.doc-page .fact:first-child { border-top: 0; padding-top: 0; }
+.doc-rail .facts dt,
+.doc-page .facts dt {
+  flex: none;
+  font-size: 12.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-faint);
+  margin-bottom: 0;
+}
+.doc-rail .facts dd,
+.doc-page .facts dd {
+  min-width: 0;
+  text-align: right;
+  font-size: 12.5px;
+  color: var(--ink);
+}
+/* Tags, as words rather than pills.
+ *
+ * The brief, 03/12/2026: "Do not use pill-shaped components as the
+ * default presentation for metadata, navigation, buttons, tabs or
+ * document classifications." A tag is a classification, and a row of
+ * six of them in pills reads as six buttons nobody can press. */
+.doc-tagrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.doc-tag { display: inline-flex; align-items: center; }
+.doc-tag + .doc-tag::before {
+  content: '';
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+  margin-right: 10px;
+}
 
 .doc-related { display: contents; }
 .doc-relcard h3 {
@@ -3679,7 +3925,7 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 7px;
 }
-.doc-relcard h3 .doc-icon { color: var(--accent-text); }
+.doc-relcard h3 .doc-icon { color: var(--ink-faint); }
 .rel-row {
   display: flex;
   align-items: baseline;
@@ -3695,9 +3941,11 @@ button.quiet:hover { color: var(--bad); }
 .rel-row:hover .quiet, .rel-row:focus-within .quiet { opacity: 1; }
 
 @media (max-width: 760px) {
-  .doc-hero { padding: 18px var(--sheet-pad) 18px; border-radius: var(--radius); gap: 12px; }
+  .doc-hero { padding: 20px var(--doc-pad) 20px; border-radius: var(--radius) var(--radius) 0 0; }
+  .doc-hero-inner { gap: 12px; }
   .doc-hero .doc-name-read, .doc-hero textarea.doc-name { font-size: 26px; }
-  .doc-hero-badge { width: 38px; height: 38px; }
+  .doc-hero-badge .doc-icon.xl { width: 26px; height: 26px; }
+  .doc-metarow { padding: 12px var(--doc-pad); gap: 6px 16px; }
   .doc-purpose { border-radius: var(--radius); padding: 12px 16px; }
 }
 

@@ -879,3 +879,83 @@ Where it shows:
   pointing at nothing.
 
 Standards and processes are to work the same way. Not built.
+
+---
+
+# The visual refinement, 03/12/2026
+
+Glyn supplied a design brief written against the original mock-up, and
+it reversed two things he had asked for himself in the week before. He
+settled both rather than letting the brief quietly undo them.
+
+## Reading and writing are two different jobs
+
+> "The document should be modular when editing but look professionally
+> published when reading."
+
+So the section card is gone from **reading**: no container, no border,
+no shadow, no coloured bar across the top. Sections are separated by
+32px of air with one hairline in the middle of it, which is what an
+article does. Tinted containers survive only where they carry meaning:
+the purpose callout, a warning, Quick info and Related articles.
+
+In **writing** the blocks come back, because a thing you reorder and
+delete has to have an edge you can grab. A 1px border, an 8px radius,
+no permanent blue bar, no shadow, and the edge brightens on hover and
+on focus.
+
+The marker is a class on the block, not on the page. Site notes are
+built from these same blocks with no document page around them, and a
+rule hung off the page would have left that screen with no separation
+between one section and the next.
+
+## The width argument, settled
+
+The 880px measure in the brief was the third attempt to put a cap back
+on a document that has had one removed twice. Glyn:
+
+> "Use a fluid, responsive document layout with content-specific width
+> constraints rather than a fixed 880px document container ... Do not
+> introduce a rigid 880px maximum width for the entire document."
+
+So the workspace fills the width it is given. The banner spans all of
+it, the rail included. The rail is 260px with a 32px gap. The cap is on
+**paragraphs only**, at 80 characters, which is the brief's 75 to 85 and
+the rule the rest of the application already follows. A table, a command
+block or a screenshot under a capped paragraph still runs the full width
+of the column, which is the thing a wrapper could never do and the
+reason one is not there.
+
+## Icons
+
+Lucide, exclusively, on their 24 unit grid. Fetched once into
+`public/lucide.js` rather than installed: there is no bundler, and the
+content security policy is `default-src 'self'`, so a package would have
+had to become a file in here anyway.
+
+Four sizes: 18px in the application, 16px beside a fact, 24px at the
+head of a section, 32px in the banner. The stroke is set per size, from
+2.1 down to 1.75, because Lucide draws at stroke 2 on a 24 grid and a
+16px icon off that grid comes out at a 1.33px line and looks thin beside
+13px text.
+
+## What came off
+
+The banner carried eight facts; it now carries the title. The facts are
+in a white row under it. Pills went from the metadata, the mode switch
+(two underlined tabs now) and the tags. Uppercase micro-labels went to
+sentence case, **inside the document only**: the same `.facts` list is
+used on half the screens in this application and the brief was about
+this one.
+
+## Not changed
+
+- Every absence still says it is absent. "No content added" and
+  "Estimated duration not set" are shorter than what they replaced and
+  mean the same thing. The brief asked for concise labels and said not
+  to change the meaning, which is the same rule from the other side.
+- The review verdict is still a badge. "Compact semantic badges only for
+  meaningful statuses", and whether the documentation is still true is
+  the most meaningful status on the page.
+- A section the client never sees still carries an amber rule down its
+  edge in both modes.

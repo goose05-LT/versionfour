@@ -9,30 +9,39 @@
 //
 // One builder, one weight. The icon tables stay where they are used,
 // because what a "steps" icon looks like is the toolbar's business and
-// what a "firewall" icon looks like is the document's.
+// what a "firewall" icon looks like is the document's. What changed on
+// 03/12/2026 is that the drawings are Lucide's rather than ours: one
+// library, exclusively, as the design brief asks.
 //
-// Everything is on a 20 unit grid and rendered at 18px, which is the
-// size the supplied design system asks for and the size the CSS already
-// used. currentColor throughout, so an icon is the colour of the text it
-// sits with and never needs a rule of its own.
+// Everything is on Lucide's 24 unit grid. Size is CSS, not markup, so
+// the same call gives an 18px application icon, a 16px metadata icon
+// and a 24px section icon depending on the class it is given.
+// currentColor throughout, so an icon is the colour of the text it sits
+// with and never needs a rule of its own.
+
+import { LUCIDE } from './lucide.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 
-export function icon(d, className) {
+export function icon(name, className) {
   const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  // A presentation attribute, so any CSS rule beats it. That is how a
+  // 16px metadata icon gets a slightly heavier stroke than a 32px
+  // banner one without a second builder.
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
   if (className) svg.setAttribute('class', className);
   // Decorative without exception. Every icon in this product sits beside
   // a word that already says what it means, so reading it out loud would
   // say everything twice.
   svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(NS, 'path');
-  path.setAttribute('d', d);
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.75');
-  path.setAttribute('stroke-linecap', 'round');
-  path.setAttribute('stroke-linejoin', 'round');
-  svg.append(path);
+  // Lucide's own markup, a build time constant in lucide.js. Never a
+  // value from a person, a vendor or the database: those go through
+  // textContent everywhere else in this product and still do.
+  svg.innerHTML = LUCIDE[name] ?? LUCIDE.page;
   return svg;
 }

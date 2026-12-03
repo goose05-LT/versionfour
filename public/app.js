@@ -11237,7 +11237,7 @@ async function documentAside(doc, result, reopen, live, minutes = null) {
 
   const status = document.createElement('select');
   for (const [value, label] of [
-    ['draft', 'Draft, still being written'],
+    ['draft', 'Draft'],
     ['current', 'Current'],
     ['superseded', 'Superseded, kept for the record'],
   ]) {
@@ -11590,36 +11590,47 @@ function regrowOnResize(sheet) {
 // name on it. A Save button would be a button claiming to do what has
 // already happened.
 
-// Icons are inline SVG. The content security policy is script-src
-// 'self', so an icon set from a CDN cannot load, and vendoring one
-// would mean a bundler this project does not have. Paths in a file we
-// own is the smaller thing.
+// Which Lucide drawing each thing on a document gets.
+//
+// The key is ours and stays stable; the drawing behind it is in
+// lucide.js. A name on the left that is not a key in there falls
+// through to the page icon rather than drawing nothing, because a
+// missing icon beside a heading is a gap somebody reads as meaning
+// something.
 const DOC_ICONS = {
-  info: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1',
-  clock: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 5.6V10l3 2',
-  checks: 'M3 5.5l2 2 3.5-3.5M3 12.5l2 2 3.5-3.5M11 5.5h6M11 12.5h6',
-  steps: 'M3 4h2.5v4H3zM3 12h2.5v4H3zM8.5 6h8.5M8.5 14h8.5',
-  page: 'M5 2.5h7l3 3v12H5zM12 2.5v3h3M7.5 10h5M7.5 13h3.5',
-  system: 'M3.5 4h13v4h-13zM3.5 12h13v4h-13zM6 6h.01M6 14h.01',
-  process: 'M3 3.5h5v4H3zM12 12.5h5v4h-5zM5.5 7.5v6h6.5',
-  standard: 'M10 2.5 4 4.8v5c0 3.9 2.7 6.2 6 7.4 3.3-1.2 6-3.5 6-7.4v-5zM7.4 9.7l2 2 3.6-3.7',
-  link: 'M8 12a3 3 0 0 0 4 0l3-3a3 3 0 0 0-4-4l-1 1M12 8a3 3 0 0 0-4 0l-3 3a3 3 0 0 0 4 4l1-1',
-  lock: 'M6 9V6.5a4 4 0 0 1 8 0V9M4.5 9h11v8.5h-11z',
-  people: 'M7 9.5a2.6 2.6 0 1 0 0-5.2 2.6 2.6 0 0 0 0 5.2M2.5 17v-1.4A3.6 3.6 0 0 1 6.1 12h1.8a3.6 3.6 0 0 1 3.6 3.6V17M13.5 5.2a2.4 2.4 0 0 1 0 4.6M14.5 12h.5a3 3 0 0 1 3 3V17',
-  place: 'M10 17.5s5.5-5 5.5-9a5.5 5.5 0 1 0-11 0c0 4 5.5 9 5.5 9M10 7.2a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2',
-  list: 'M4 5h.01M4 10h.01M4 15h.01M8 5h8M8 10h8M8 15h8',
-  text: 'M4 4.5h12M4 9h12M4 13.5h8',
-  table: 'M3 5h14v10H3zM3 9h14M8 5v10',
-  code: 'M7 6l-4 4 4 4M13 6l4 4-4 4',
-  image: 'M3 5h14v10H3zM3 13l4-4 3 3 3-3 4 4M7 8h.01',
-  rule: 'M3 10h14',
-  card: 'M3.5 4.5h13v11h-13zM3.5 8h13',
-  fold: 'M3.5 4.5h13v11h-13zM7 11.5l3 2.5 3-2.5',
-  warn: 'M10 2.8 2.2 16.4h15.6zM10 8v3.6M10 13.8v.1',
-  tick: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M6.6 10.2l2.3 2.3 4.5-4.7',
-  cross: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4',
-  pencil: 'M13.5 3.5l3 3L7 16H4v-3zM11.5 5.5l3 3',
-  read: 'M2.5 10s3-5 7.5-5 7.5 5 7.5 5-3 5-7.5 5-7.5-5-7.5-5M10 12.4a2.4 2.4 0 1 0 0-4.8 2.4 2.4 0 0 0 0 4.8',
+  info: 'info',
+  clock: 'clock',
+  checks: 'checks',
+  steps: 'steps',
+  page: 'page',
+  system: 'system',
+  process: 'process',
+  standard: 'standard',
+  link: 'link',
+  lock: 'lock',
+  people: 'people',
+  place: 'place',
+  list: 'list',
+  text: 'text',
+  table: 'table',
+  code: 'code',
+  image: 'image',
+  rule: 'rule',
+  card: 'card',
+  fold: 'fold',
+  warn: 'warn',
+  tick: 'tick',
+  cross: 'cross',
+  pencil: 'pencil',
+  read: 'read',
+  // The brief's own mappings, 03/12/2026.
+  prereq: 'prereq',
+  quick: 'quick',
+  updated: 'updated',
+  history: 'history',
+  approved: 'approved',
+  share: 'share',
+  more: 'more',
 };
 
 // A named icon from the table above. The drawing is in icons.js, which
@@ -11681,21 +11692,72 @@ function setDocMode(mode) {
   }
 }
 
-// The banner. What it is called, what kind of thing it is, how long it
-// takes, when it was last touched, and whether anybody has said it is
-// still right.
+// A fact about the document: an outline icon and some words.
+//
+// Plain text, never a pill. The design brief of 03/12/2026: "Do not use
+// pill-shaped components as the default presentation for metadata." A
+// pill is for a status somebody has to act on. "Reference, 12 minutes,
+// edited on Tuesday" is not that, and five of them in a row is a row of
+// buttons that cannot be pressed.
+function docFact(iconName, label, className = '') {
+  const el = document.createElement('span');
+  el.className = `doc-fact ${className}`.trim();
+  if (iconName) el.append(docIcon(iconName, 'doc-icon sm'));
+  el.append(text('span', label));
+  return el;
+}
+
+// The wave shapes across the bottom of the banner.
+//
+// Drawn rather than an image: one colour variable in the stylesheet,
+// nothing to load, and no file to lose. preserveAspectRatio is none on
+// purpose, so the waves stretch with the banner and read as background
+// rather than as a picture of water somebody has put there.
+function heroWaves() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'doc-hero-waves');
+  svg.setAttribute('viewBox', '0 0 1200 160');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  const shapes = [
+    'M0 86c168-54 392 44 608 2 216-42 384-58 592-18v250H0z',
+    'M0 118c214-48 468 38 700-6 232-44 340-50 500-10v218H0z',
+  ];
+  for (const d of shapes) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('class', 'doc-hero-wave');
+    svg.append(path);
+  }
+  return svg;
+}
+
+// The banner: navy to blue, the waves, what kind of thing this is, and
+// what it is called. Nothing else.
+//
+// Changed 03/12/2026. It used to carry every fact about the document.
+// Glyn's brief: "Use a separate white metadata row beneath the banner
+// ... Do not place all metadata inside the banner." A banner holding
+// eight facts is a dashboard tile, and the one thing a banner is for is
+// the title.
 function documentHero(doc, result, live, editing) {
   const hero = document.createElement('header');
   hero.className = 'doc-hero';
+  hero.append(heroWaves());
+
+  const inner = document.createElement('div');
+  inner.className = 'doc-hero-inner';
+  hero.append(inner);
 
   const badge = document.createElement('div');
   badge.className = 'doc-hero-badge';
-  badge.append(docIcon(kindIconName(doc.kind), 'doc-icon lg'));
-  hero.append(badge);
+  badge.append(docIcon(kindIconName(doc.kind), 'doc-icon xl'));
+  inner.append(badge);
 
   const body = document.createElement('div');
   body.className = 'doc-hero-body';
-  hero.append(body);
+  inner.append(body);
 
   if (editing) {
     // The title is the field, as it has been since the rename dialog
@@ -11747,59 +11809,68 @@ function documentHero(doc, result, live, editing) {
     body.append(text('h1', doc.title, 'doc-name-read'));
   }
 
-  const meta = document.createElement('div');
-  meta.className = 'doc-meta';
+  return hero;
+}
 
-  const fact = (icon, label, className = '') => {
-    const el = document.createElement('span');
-    el.className = `doc-meta-bit ${className}`.trim();
-    if (icon) el.append(docIcon(icon, 'doc-icon sm'));
-    el.append(text('span', label));
-    return el;
-  };
+// The white row under the banner. What kind of document this is, how
+// long it takes, when it was last changed, which version, and whether
+// anybody has said it is still right.
+//
+// Every one of these was in the banner until 03/12/2026. They are the
+// same facts, with the same absences said out loud: "No content added"
+// and "Estimated duration not set" are answers, and leaving the row out
+// is not.
+function documentMetaRow(doc, result, live, editing) {
+  const row = document.createElement('div');
+  row.className = 'doc-metarow';
 
-  meta.append(fact(kindIconName(doc.kind), kindName(doc.kind)));
+  row.append(docFact(kindIconName(doc.kind), kindName(doc.kind)));
 
   if (doc.status !== 'current') {
-    meta.append(fact('warn',
-      doc.status === 'draft' ? 'Draft, still being written' : 'Superseded, kept for the record',
+    row.append(docFact('warn',
+      doc.status === 'draft' ? 'Draft' : 'Superseded, kept for the record',
       'is-status'));
   }
 
   if (!result.content?.explained) {
-    meta.append(fact(null, 'nothing written yet', 'is-absent'));
+    row.append(docFact(null, 'No content added', 'is-absent'));
   }
 
   // How long the job takes. Typed, never counted: absent is absent,
   // and while writing it is a question on the screen rather than a
   // silence nobody notices.
   if (result.minutesLabel) {
-    meta.append(fact('clock', result.minutesLabel));
+    row.append(docFact('clock', result.minutesLabel));
   } else if (editing) {
-    meta.append(fact('clock', 'nobody has said how long', 'is-absent'));
+    row.append(docFact('clock', 'Estimated duration not set', 'is-absent'));
   }
 
   const edited = doc.updatedAt ? new Date(doc.updatedAt) : null;
-  meta.append(fact('pencil', edited && !Number.isNaN(edited.getTime())
-    ? `Edited ${edited.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`
+  row.append(docFact('updated', edited && !Number.isNaN(edited.getTime())
+    ? `Updated ${edited.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}`
     : 'Never edited'));
+
+  const version = live?.version ?? doc.version;
+  if (version) row.append(docFact('history', `Version ${version}`, 'is-version'));
 
   // The green tick on the reference is an Approved chip. Here it is
   // the verdict of the last review, and "nobody has reviewed this" is
   // a different fact from "somebody read it and it was right", so it
-  // gets its own words rather than no chip at all.
+  // gets its own words rather than no chip at all. This one stays a
+  // badge: the brief keeps "compact semantic badges only for meaningful
+  // statuses", and whether the documentation is still true is the most
+  // meaningful status on the page.
   const verdict = result.review?.verdict;
   if (verdict) {
     const chip = document.createElement('span');
     chip.className = `doc-verdict is-${verdict.state}`;
-    chip.append(docIcon(verdict.state === 'current' ? 'checks' : 'warn', 'doc-icon sm'));
+    chip.append(docIcon(verdict.state === 'current' ? 'approved' : 'warn', 'doc-icon sm'));
     chip.append(text('span', verdict.label));
     chip.title = verdict.detail;
-    meta.append(chip);
+    row.append(chip);
   }
 
-  body.append(meta);
-  return hero;
+  return row;
 }
 
 // What is wrong with it, if anything. Kept in both modes: a document
@@ -12028,7 +12099,7 @@ function purposeBubble(doc, live, editing) {
       ? text('p', doc.summary)
       // Absent is not empty. A document with no purpose written is a
       // job, and saying so is how it gets done.
-      : text('p', 'Nobody has said what this is for yet.', 'unwritten'));
+      : text('p', 'Purpose not defined.', 'unwritten'));
     return bubble;
   }
 
@@ -12186,8 +12257,8 @@ function quickInfo(doc, result) {
   const rows = [
     ['Kind', kindName(doc.kind)],
     ['Status', doc.status === 'current' ? 'Current' : doc.status],
-    ['How long it takes', result.minutesLabel ?? 'nobody has said'],
-    ['Filed under', doc.domainName ?? 'not filed yet'],
+    ['Estimated duration', result.minutesLabel ?? 'Not set'],
+    ['Category', doc.domainName ?? 'Not set'],
     ['Applies to', doc.scope === 'universal'
       ? 'every client'
       : (doc.clientName ?? 'this client')],
@@ -12201,9 +12272,9 @@ function quickInfo(doc, result) {
       ? (doc.insteadOfTitle ?? 'a document that applies everywhere')
       : 'nothing, this is their own subject']);
   }
-  rows.push(['Read it again by', doc.reviewDue
+  rows.push(['Next review', doc.reviewDue
     ? new Date(doc.reviewDue).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })
-    : 'nobody has said']);
+    : 'Not set']);
   // Both names, not only the last one. Who wrote it left the editing
   // rail on 03/12/2026 and this is where it landed; a document whose
   // only name is the last person to fix a typo credits the wrong one.
@@ -12215,7 +12286,7 @@ function quickInfo(doc, result) {
   if ((doc.tags ?? []).length) {
     const chips = document.createElement('div');
     chips.className = 'doc-tagrow';
-    for (const tag of doc.tags) chips.append(text('span', tag, 'chip'));
+    for (const tag of doc.tags) chips.append(text('span', tag, 'doc-tag'));
     card.append(chips);
   }
   return card;
@@ -12612,6 +12683,19 @@ async function openDocument(id, options = {}) {
   page.className = editing ? 'doc-page is-writing' : 'doc-page';
   pane.append(page);
 
+  // The banner spans the whole workspace, the rail included. Glyn,
+  // 03/12/2026: "The blue document banner should span the full document
+  // workspace, including above the contextual sidebar." Then the white
+  // row of facts under it, also full width, because the facts belong to
+  // the document rather than to the column its prose is in.
+  //
+  // Both go in before the palette, because a grid places things in the
+  // order they arrive: a full width row appended after a column would
+  // be pushed down below it, and the banner would start halfway down
+  // the page while writing.
+  page.append(documentHero(doc, result, live, editing));
+  page.append(documentMetaRow(doc, result, live, editing));
+
   // Glyn, 02/12/2026: "see how this has been designed with the editors
   // on the left and the content on the [right]." The palette is only
   // drawn while writing, because a column of things to insert is noise
@@ -12622,14 +12706,17 @@ async function openDocument(id, options = {}) {
   sheet.className = 'doc-sheet';
   page.append(sheet);
 
-  sheet.append(documentHero(doc, result, live, editing));
   sheet.append(documentPrintHead(doc));
 
   const flags = documentFlags(doc, result);
   if (flags) sheet.append(flags);
 
   sheet.append(purposeBubble(doc, live, editing));
-  regrowOnResize(sheet);
+  // The whole workspace, not the sheet: the title is a textarea in the
+  // banner and the banner moved out of the sheet on 03/12/2026, so a
+  // watcher on the sheet would stop regrowing the one field most likely
+  // to wrap.
+  regrowOnResize(page);
 
   // What you need before you start, directly under the banner, which
   // is where somebody about to do the thing is looking.
@@ -12979,6 +13066,11 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
   const internal = (sec) => home.internal && isInternal(sec);
   const block = document.createElement('section');
   block.className = 'doc-card doc-block';
+  // Which treatment this block gets: a published section with air and a
+  // hairline round it, or a block with an edge you can grab. The marker
+  // is on the block rather than the page because site notes use these
+  // same blocks without a document page around them.
+  if (editing) block.classList.add('is-writing');
   // Named, so On this page can jump to it. Scoped by document id
   // because a knowledge pane and a client pane can both be in the page
   // at once and two sections called "steps" would collide.
@@ -12990,7 +13082,7 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
 
   const head = document.createElement('div');
   head.className = 'doc-block-head';
-  head.append(docIcon(sectionIconName(section.title), 'doc-icon doc-block-icon'));
+  head.append(docIcon(sectionIconName(section.title), 'doc-icon lg doc-block-icon'));
 
   const read = document.createElement('div');
   read.className = 'md doc-read';
@@ -13008,7 +13100,7 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
       // Unwritten and empty are opposite facts, and while writing this
       // one is also an invitation.
       read.append(text('p',
-        editing ? 'Nothing written here yet. Click to start.' : 'Nothing written here yet.',
+        editing ? 'No content added. Click to start.' : 'No content added.',
         'unwritten'));
     }
   };
@@ -13233,21 +13325,21 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
 // Ten text buttons repeated under every heading was the thing that
 // read as a form. One strip, icons, grouped.
 const TOOL_ICONS = {
-  heading: 'M4 4v12M12 4v12M4 10h8',
-  bold: 'M5 4h5a3 3 0 0 1 0 6H5zM5 10h6a3 3 0 0 1 0 6H5z',
-  italic: 'M8 4h6M6 16h6M11 4l-2 12',
-  bullet: 'M4 6h.01M4 10h.01M4 14h.01M8 6h8M8 10h8M8 14h8',
-  steps: 'M3 5h1v3M3 10h2l-2 3h2M8 6h8M8 10h8M8 14h8',
-  check: 'M3 5l2 2 3-3M3 12l2 2 3-3M11 6h6M11 13h6',
-  link: 'M8 12a3 3 0 0 0 4 0l3-3a3 3 0 0 0-4-4l-1 1M12 8a3 3 0 0 0-4 0l-3 3a3 3 0 0 0 4 4l1-1',
-  code: 'M7 6l-4 4 4 4M13 6l4 4-4 4',
-  quote: 'M6 6h4v4H6zM6 10c0 2 1 3 3 3M12 6h4v4h-4zM12 10c0 2 1 3 3 3',
-  table: 'M3 5h14v10H3zM3 9h14M8 5v10',
-  image: 'M3 5h14v10H3zM3 13l4-4 3 3 3-3 4 4M7 8h.01',
+  heading: 'heading',
+  bold: 'bold',
+  italic: 'italic',
+  bullet: 'list',
+  steps: 'steps',
+  check: 'check',
+  link: 'link',
+  code: 'code',
+  quote: 'quote',
+  table: 'table',
+  image: 'image',
 };
 
 function toolIcon(mark) {
-  return icon(TOOL_ICONS[mark] ?? '');
+  return icon(TOOL_ICONS[mark] ?? 'page');
 }
 
 function documentToolbar(subject, live) {

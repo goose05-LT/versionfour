@@ -330,12 +330,13 @@ function inlineInto(node, text) {
 // So a document gets the lab's shape by being written normally.
 // Inline SVG, because the content security policy is script-src
 // 'self': an icon font from a CDN is not an option, and vendoring one
-// would mean a build step this project does not have.
+// would mean a build step this project does not have. The drawings are
+// Lucide's, in lucide.js, and these are the names of them.
 const CALLOUT_ICONS = {
-  note: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M10 9v5M10 6.2v.1',
-  warn: 'M10 2.8 2.2 16.4h15.6zM10 8v3.6M10 13.8v.1',
-  ok: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M6.6 10.2l2.3 2.3 4.5-4.7',
-  bad: 'M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M7.3 7.3l5.4 5.4M12.7 7.3l-5.4 5.4',
+  note: 'info',
+  warn: 'warn',
+  ok: 'approved',
+  bad: 'bad',
 };
 
 function calloutIcon(tone) {
