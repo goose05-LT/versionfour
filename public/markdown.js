@@ -369,6 +369,12 @@ function copyButton(said) {
   return button;
 }
 
+// The name at the front of a numbered step: a bold run, then the rest
+// of the line. Deliberately refuses a name with a * inside it, because
+// the alternative is a greedy match that swallows every bold word in
+// the step and calls the lot of it a heading.
+const STEP_TITLE = /^\*\*([^*]+)\*\*[ \t]*([\s\S]*)$/;
+
 export function renderMarkdown(text) {
   const frag = document.createDocumentFragment();
   // Where the next block goes: the document, or the open card.
@@ -419,7 +425,29 @@ export function renderMarkdown(text) {
       el.className = 'md-list';
       for (const item of block.items) {
         const li = document.createElement('li');
-        inlineInto(li, item);
+        // A numbered step that opens in bold is a step with a name on
+        // it, and the name goes on its own line with the instruction
+        // under it. Glyn's mock-up of 03/12/2026 draws them that way
+        // and it is the right way round: the names are what somebody
+        // skims to find the step they are up to, and a name buried at
+        // the front of a paragraph cannot be skimmed.
+        //
+        // Only when there is something after the name. A step that is
+        // one bold line is a step, not a heading with nothing under
+        // it, and it stays as it was written.
+        const named = block.type === 'steps' ? STEP_TITLE.exec(item) : null;
+        if (named && named[2].trim()) {
+          const title = document.createElement('span');
+          title.className = 'md-step-title';
+          inlineInto(title, named[1].trim());
+          li.append(title);
+          const body = document.createElement('span');
+          body.className = 'md-step-body';
+          inlineInto(body, named[2].trim());
+          li.append(body);
+        } else {
+          inlineInto(li, item);
+        }
         el.append(li);
       }
       target.append(el);

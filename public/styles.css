@@ -2605,8 +2605,23 @@ mark {
  * measure that matters is on the paragraphs, further down, and not on
  * the tables, the command blocks or the screenshots. That was the whole
  * argument the last two times a cap went in and came out again. */
+/* The workspace, centred.
+ *
+ * It used to fill the pane, so on a wide monitor the document ran from
+ * one edge of the window to the other with 16px either side and read as
+ * a page that had been stretched. Glyn, 03/12/2026, against the
+ * mock-up: "it sill does not look exactly like this in term of
+ * alignmetn and desing. like too left aligned."
+ *
+ * A cap and auto margins. 1440px, and under that a pair of margins
+ * rather than the cap, so the air never disappears on a 1300px laptop
+ * and never grows to a corridor on a 4K screen. The text inside stays
+ * left aligned: centring a document's workspace and centring its
+ * paragraphs are different things and only the first was asked for. */
 .doc-page {
-  --doc-pad: 32px;
+  --doc-pad: 40px;
+  max-width: 1440px;
+  margin-inline: auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;
   column-gap: 32px;
@@ -2616,17 +2631,26 @@ mark {
   border-radius: var(--radius-lg);
 }
 
+@media (min-width: 1100px) {
+  .doc-page { max-width: min(1440px, calc(100% - 112px)); }
+}
+
 /* The banner and the row of facts under it run the whole width, the
    rail included. */
 .doc-hero,
 .doc-metarow { grid-column: 1 / -1; }
 
-.doc-sheet { padding: 28px 0 44px var(--doc-pad); }
+/* The rule between the article and the rail. Drawn on the article,
+   which runs the length of the document, rather than on the rail,
+   which is sticky and would carry a short line up and down the page
+   with it. 32px of air on each side of it: the column gap on the rail
+   side, the sheet's own padding on the article side. */
+.doc-page > .doc-sheet { padding: 28px 32px 44px var(--doc-pad); border-right: 1px solid var(--border); }
 .doc-rail { padding: 28px var(--doc-pad) 44px 0; }
 
 @media (max-width: 1040px) {
   .doc-page { grid-template-columns: minmax(0, 1fr); }
-  .doc-sheet { padding: 24px var(--doc-pad) 8px; }
+  .doc-page > .doc-sheet { padding: 24px var(--doc-pad) 8px; border-right: 0; }
   .doc-rail { padding: 8px var(--doc-pad) 32px; }
 }
 
@@ -3250,14 +3274,17 @@ button.quiet:hover { color: var(--bad); }
    throughout the document." Uppercase at 11px with letter-spacing is
    the typographic equivalent of a pill: it makes a label look like a
    component. */
+/* Sentence case still, but in ink and a size up. They were the same
+   grey as the labels underneath them, so the rail read as one long
+   column of small print with no way in. */
 .doc-rail .card > h2,
 .doc-rail .card > h3,
 .doc-rail h3 {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 650;
   text-transform: none;
   letter-spacing: 0;
-  color: var(--ink-soft);
+  color: var(--ink);
   margin: 0 0 10px;
 }
 .doc-rail .card p { font-size: 12.5px; }
@@ -3561,13 +3588,17 @@ button.quiet:hover { color: var(--bad); }
 .doc-hero .doc-name-read {
   margin: 0 0 10px;
   font-size: var(--t-doc-title);
-  font-weight: 600;
+  /* 700, the top of the variable range. The brief of 03/12/2026 asks
+     for it, and the title is the only thing in the banner now, so
+     there is nothing beside it for the weight to shout over. */
+  font-weight: 700;
   line-height: 1.22;
   letter-spacing: -0.015em;
   color: var(--hero-ink);
 }
 .doc-hero textarea.doc-name {
   color: var(--hero-ink);
+  font-weight: 700;
   margin-bottom: 10px;
 }
 .doc-hero textarea.doc-name:hover { border-color: rgba(255, 255, 255, 0.3); }
@@ -3607,6 +3638,10 @@ button.quiet:hover { color: var(--bad); }
    meaningful statuses", and whether the documentation is still true is
    the most meaningful status on the page. */
 .doc-verdict {
+  /* Pushed to the far end of the row, the way the mock-up draws it.
+     The facts to its left are what the document is; this is the one
+     thing in the row that is a judgement about it. */
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3620,6 +3655,9 @@ button.quiet:hover { color: var(--bad); }
 .doc-verdict.is-current { background: var(--ok-bg); color: var(--ok); }
 .doc-verdict.is-rewrite,
 .doc-verdict.is-never { background: var(--warn-bg); color: var(--warn); }
+/* Somebody approved a version of this, and it is not this one. Not
+   green, because green here is read as "this page is right". */
+.doc-verdict.is-stale { background: var(--warn-bg); color: var(--warn); }
 
 /* Purpose, as a bubble under the banner rather than a field in a
    form. */
@@ -3627,22 +3665,25 @@ button.quiet:hover { color: var(--bad); }
   display: flex;
   gap: 12px;
   align-items: flex-start;
-  padding: 14px 20px 16px;
+  padding: 20px;
   border-radius: var(--radius-lg);
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--surface));
   background: color-mix(in srgb, var(--accent) 13%, var(--surface));
 }
-.doc-purpose .purpose-icon { flex: none; width: 20px; height: 20px; color: var(--accent-text); margin-top: 1px; }
+.doc-purpose .purpose-icon { flex: none; width: 24px; height: 24px; stroke-width: 1.85; color: var(--accent-text); margin-top: 1px; }
 .doc-purpose-body { flex: 1 1 auto; min-width: 0; }
-/* Sentence case, like every other label on the document now. */
+/* Sentence case, like every other label on the document now, and read
+   as a heading rather than a caption: it names the one line somebody
+   reads to decide whether this is the right document at all. */
 .doc-purpose-label {
   display: block;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
   letter-spacing: 0;
   text-transform: none;
-  color: var(--accent-text);
-  margin-bottom: 3px;
+  color: var(--ink);
+  margin-bottom: 4px;
 }
 .doc-purpose-body p { margin: 0; font-size: var(--t-doc-body); line-height: 1.55; color: var(--ink); }
 .doc-purpose-body .unwritten { color: var(--ink-faint); font-style: italic; }
@@ -3663,14 +3704,43 @@ button.quiet:hover { color: var(--bad); }
 .doc-icon.lg { width: 24px; height: 24px; stroke-width: 1.85; }
 .doc-icon.xl { width: 32px; height: 32px; stroke-width: 1.75; }
 
-/* Before you start. */
-.doc-prereq-head { align-items: center; }
-.doc-prereq-icon { width: 20px; height: 20px; color: var(--accent-text); }
+/* Before you start.
+ *
+ * A peer of the sections now, not a sub-heading: the same 22px, the
+ * same 24px icon, the same ink. It is one of the four things somebody
+ * scans a runbook for, and it was set two sizes down from them.
+ *
+ * The icon is a clipboard with a check on it. Glyn, 03/12/2026, with
+ * the Lucide card in hand: "the icon for pre-reqs is not right". It was
+ * a shield, which is the icon this product uses for checking and
+ * verifying, and a shield on a list of what you need is the wrong
+ * word. */
+.doc-prereq-head { align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+.doc-prereq-head h2 {
+  font-size: var(--t-section);
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.doc-prereq-icon { width: 24px; height: 24px; stroke-width: 1.85; color: var(--ink); margin-top: 2px; }
 .prereq-list li::before { content: none; }
+
+/* No rule between one requirement and the next. They were a table of
+   one column, which is how a list of five short lines turns into a
+   schedule. Glyn, 03/12/2026: read as a clean checklist.
+
+   Green, and still not a checkbox: nothing here is tickable, because
+   confirming a prerequisite belongs to a run of the process that
+   points at this document, where it gets a client, a person and a
+   date. The line under the list says exactly that, and it stays. */
+.prereq-list { gap: 0; }
+.prereq-list li { border-top: 0; padding: 4px 0; gap: 12px; align-items: flex-start; }
 .prereq-mark {
-  width: 17px;
-  height: 17px;
-  color: var(--accent-text);
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--ok);
 }
 
 /* One section: an icon beside its heading, so the shape of the page is
@@ -3724,11 +3794,23 @@ button.quiet:hover { color: var(--bad); }
   border-radius: 1px;
   background: var(--border);
 }
-/* A step that opens with bold text is a step with a heading on it. */
+/* A step that opens with bold text is a step with a heading on it. The
+   name goes on its own line and the instruction sits under it, both
+   starting at the same margin, which is how the mock-up draws it. */
 .doc-sheet .md ol.md-list li > strong:first-child {
   font-weight: 650;
   color: var(--ink);
 }
+.doc-sheet .md ol.md-list .md-step-title {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+.doc-sheet .md ol.md-list .md-step-body { display: block; }
 .doc-sheet .md ol.md-list li::before {
   content: counter(v4step);
   position: absolute;
@@ -3919,17 +4001,18 @@ button.quiet:hover { color: var(--bad); }
  * sentence that did not ask for it. */
 .doc-rail .facts,
 .doc-page .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+/* No rule between one fact and the next. Six labels and six values do
+   not need twelve lines around them, and the rail had one per row. */
 .doc-rail .fact,
 .doc-page .fact {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 14px;
-  padding: 5px 0;
-  border-top: 1px solid var(--border);
+  padding: 4px 0;
 }
 .doc-rail .fact:first-child,
-.doc-page .fact:first-child { border-top: 0; padding-top: 0; }
+.doc-page .fact:first-child { padding-top: 0; }
 .doc-rail .facts dt,
 .doc-page .facts dt {
   flex: none;

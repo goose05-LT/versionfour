@@ -11590,54 +11590,25 @@ function regrowOnResize(sheet) {
 // name on it. A Save button would be a button claiming to do what has
 // already happened.
 
-// Which Lucide drawing each thing on a document gets.
+// A named icon from lucide.js.
 //
-// The key is ours and stays stable; the drawing behind it is in
-// lucide.js. A name on the left that is not a key in there falls
-// through to the page icon rather than drawing nothing, because a
-// missing icon beside a heading is a gap somebody reads as meaning
-// something.
-const DOC_ICONS = {
-  info: 'info',
-  clock: 'clock',
-  checks: 'checks',
-  steps: 'steps',
-  page: 'page',
-  system: 'system',
-  process: 'process',
-  standard: 'standard',
-  link: 'link',
-  lock: 'lock',
-  people: 'people',
-  place: 'place',
-  list: 'list',
-  text: 'text',
-  table: 'table',
-  code: 'code',
-  image: 'image',
-  rule: 'rule',
-  card: 'card',
-  fold: 'fold',
-  warn: 'warn',
-  tick: 'tick',
-  cross: 'cross',
-  pencil: 'pencil',
-  read: 'read',
-  // The brief's own mappings, 03/12/2026.
-  prereq: 'prereq',
-  quick: 'quick',
-  updated: 'updated',
-  history: 'history',
-  approved: 'approved',
-  share: 'share',
-  more: 'more',
-};
-
-// A named icon from the table above. The drawing is in icons.js, which
-// the toolbar and the callouts use as well, so all three are the same
-// weight on the same grid.
+// There used to be a table here mapping every name to itself: 34 lines
+// of `info: 'info'`, left over from when our names and Lucide's were
+// different. It did nothing except reject a name that was not already
+// in it, which it did silently, by drawing the generic page icon.
+//
+// It cost a detour on 03/12/2026. A correct name for a drawing that
+// was in lucide.js rendered as a sheet of paper, and every obvious
+// suspect got checked first: the file on disk, the file the server
+// sent, the module the page had loaded. All three were right. The
+// table in the middle was the last thing looked at, because a list of
+// names that match themselves looks like it cannot be wrong.
+//
+// icons.js already falls through to the page icon for a name it does
+// not know, which is the behaviour this was for. So it is gone, and
+// adding a drawing is now one line in one file.
 function docIcon(name, className = 'doc-icon') {
-  return icon(DOC_ICONS[name] ?? DOC_ICONS.page, className);
+  return icon(name, className);
 }
 
 // Which icon a section gets, read off its heading.
@@ -11862,11 +11833,24 @@ function documentMetaRow(doc, result, live, editing) {
   // meaningful status on the page.
   const verdict = result.review?.verdict;
   if (verdict) {
+    // A review is of a version, and the document can move on. When it
+    // has, a green Reviewed badge is a claim about a page nobody is
+    // looking at any more, sitting two inches above a flag that says
+    // so in a sentence. The flag was right and the badge was wrong.
+    //
+    // Glyn's brief, 03/12/2026: "Do not imply that the current draft
+    // has been approved when the review relates to an older version."
+    const at = result.review?.latest?.documentVersion;
+    const stale = Boolean(result.review?.stale) && verdict.state === 'current';
     const chip = document.createElement('span');
-    chip.className = `doc-verdict is-${verdict.state}`;
-    chip.append(docIcon(verdict.state === 'current' ? 'approved' : 'warn', 'doc-icon sm'));
-    chip.append(text('span', verdict.label));
-    chip.title = verdict.detail;
+    chip.className = `doc-verdict is-${stale ? 'stale' : verdict.state}`;
+    chip.append(docIcon(!stale && verdict.state === 'current' ? 'approved' : 'warn', 'doc-icon sm'));
+    // Still says somebody read it, because they did. It just stops
+    // saying they read this.
+    chip.append(text('span', stale ? `Reviewed at v${at}` : verdict.label));
+    chip.title = stale
+      ? `${verdict.detail} It is on v${version} now, so that is not a verdict on what is on the screen.`
+      : verdict.detail;
     row.append(chip);
   }
 
@@ -12087,6 +12071,8 @@ function printDocument(doc) {
 function purposeBubble(doc, live, editing) {
   const bubble = document.createElement('div');
   bubble.className = 'doc-purpose';
+  // Named like a section, so On this page can jump to it.
+  bubble.id = `lead-${doc.id}-purpose`;
   bubble.append(docIcon('info', 'doc-icon purpose-icon'));
 
   const body = document.createElement('div');
@@ -12154,15 +12140,32 @@ function onThisPage(doc, sections) {
   const list = document.createElement('nav');
   list.className = 'toc-list';
   const rows = new Map();
-  for (const section of sections) {
-    const row = text('button', section.title, 'toc-link');
+
+  // Everything on the page, not only the sections. Purpose and what
+  // has to be true first are two of the things somebody scans a
+  // runbook for, and the outline named neither of them: the rail
+  // started at the first heading and the top of the document was
+  // somewhere you could only get to by scrolling. Both are always
+  // drawn on a document, so both are always listed.
+  const entries = [
+    { id: `lead-${doc.id}-purpose`, title: 'Purpose', icon: 'info' },
+    { id: `lead-${doc.id}-prereq`, title: 'Before you start', icon: 'prereq' },
+    ...sections.map((section) => ({
+      id: `sec-${doc.id}-${section.key}`,
+      title: section.title,
+      icon: sectionIconName(section.title),
+    })),
+  ];
+
+  for (const entry of entries) {
+    const row = text('button', entry.title, 'toc-link');
     row.type = 'button';
-    row.prepend(docIcon(sectionIconName(section.title), 'doc-icon sm'));
+    row.prepend(docIcon(entry.icon, 'doc-icon sm'));
     row.addEventListener('click', () => {
-      const target = document.getElementById(`sec-${doc.id}-${section.key}`);
+      const target = document.getElementById(entry.id);
       if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-    rows.set(`sec-${doc.id}-${section.key}`, row);
+    rows.set(entry.id, row);
     list.append(row);
   }
   card.append(list);
@@ -12970,12 +12973,18 @@ async function saveSection(subject, section, live, patch) {
 function prerequisiteCard(doc, result, reopen, live, editing = true) {
   const card = document.createElement('div');
   card.className = 'doc-card doc-prereq';
+  // Named the way a section is, so On this page can jump to it. Scoped
+  // by document id for the same reason sections are: two documents can
+  // be in the page at once.
+  card.id = `lead-${doc.id}-prereq`;
 
   const head = document.createElement('div');
   head.className = 'doc-prereq-head';
-  // Glyn, 02/12/2026: "Love the icon for pre-requistites and how it
-  // displays."
-  head.append(docIcon('checks', 'doc-icon doc-prereq-icon'));
+  // A clipboard with a check on it. Glyn, 03/12/2026, holding up the
+  // Lucide card: "the icon for pre-reqs is not right". It was a
+  // shield, which is this product's icon for checking and verifying,
+  // and a shield over a list of what you need says the wrong word.
+  head.append(docIcon('prereq', 'doc-icon doc-prereq-icon'));
   head.append(text('h2', 'Before you start'));
   card.append(head);
   card.append(text('p',
@@ -12996,11 +13005,14 @@ function prerequisiteCard(doc, result, reopen, live, editing = true) {
 
   for (const item of items) {
     const row = document.createElement('li');
-    // Squares, not checkboxes. The tick belongs to a process run, not
-    // a document: a document says what is needed, and a run records
-    // who confirmed it, when, and at which client. A box you could
-    // tick here would be one answer for 64 clients.
-    row.append(docIcon('checks', 'doc-icon prereq-mark'));
+    // A check-square in green, from the mock-up of 03/12/2026. Still
+    // not a checkbox: there is no input here and nothing to click,
+    // because the tick belongs to a process run, not a document. A
+    // document says what is needed; a run records who confirmed it,
+    // when, and at which client. A box you could tick here would be
+    // one answer for 64 clients, which is why the line under the list
+    // says where confirming actually happens, and why it stays.
+    row.append(docIcon('ticked', 'doc-icon prereq-mark'));
     row.append(text('span', item.text, 'prereq-text'));
     if (editing) {
       const drop = cpButton('Remove', async () => {
