@@ -11733,28 +11733,21 @@ function kindIconName(kind) {
   return 'page';
 }
 
-// Reading or writing, remembered per browser the way the theme is.
+// Reading or writing.
 //
-// A document is read far more often than it is written, so opening one
-// gives you the read. The exception is a document with nothing in it:
-// there is nothing to read, and the only reason anybody opened it is
-// to write.
-function docMode() {
-  try {
-    return window.localStorage.getItem('v4-doc-mode') === 'write' ? 'write' : 'read';
-  } catch {
-    return 'read';
-  }
-}
-
-function setDocMode(mode) {
-  try {
-    window.localStorage.setItem('v4-doc-mode', mode === 'write' ? 'write' : 'read');
-  } catch {
-    // A browser that refuses storage still gets a working screen. It
-    // just forgets which way round it was next time.
-  }
-}
+// This was remembered per browser, the way the theme is, and that was
+// wrong. Writing one document once meant every document after it
+// opened in writing, for as long as the browser remembered, and what
+// you got on opening a runbook depended on something you did to a
+// different document on a different day. Glyn, 03/12/2026: "when i
+// open a document it moves to writing it and not read first."
+//
+// So it is not remembered. A document opens in reading, every time,
+// because that is what a documentation platform is for. Writing is an
+// act you choose, and the button is above.
+//
+// The one exception is a document with nothing in it. There is nothing
+// to read, and the only reason anybody is on the screen is to write.
 
 // A fact about the document: an outline icon and some words.
 //
@@ -12658,7 +12651,7 @@ async function openDocument(id, options = {}) {
   // writing, because there is nothing to read and that is the only
   // reason anybody is here.
   const nothingWritten = !sections.some((s) => s.text);
-  const mode = options.mode ?? (nothingWritten ? 'write' : docMode());
+  const mode = options.mode ?? (nothingWritten ? 'write' : 'read');
   const editing = mode === 'write';
   const reopen = () => openDocument(id, { ...options, mode });
   const again = (next) => openDocument(id, { ...options, mode: next });
@@ -12724,29 +12717,37 @@ async function openDocument(id, options = {}) {
   trail.append(text('span', doc.title, 'trail-here'));
   crumb.append(trail);
 
-  // Two states, not a Save button. The reference has Draft, Save and
-  // Preview; a section here saves itself two seconds after you stop
-  // typing and every save is a version with a name on it, so a Save
-  // button would claim to do what has already happened.
-  const toggle = document.createElement('div');
-  toggle.className = 'doc-mode';
-  for (const [key, label, icon] of [['read', 'Reading', 'read'], ['write', 'Writing', 'pencil']]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    if (mode === key) button.className = 'is-on';
-    button.append(docIcon(icon, 'doc-icon sm'), text('span', label));
-    button.addEventListener('click', () => {
-      if (mode === key) return;
-      setDocMode(key);
-      again(key);
-    });
-    toggle.append(button);
-  }
-  crumb.append(toggle);
-
   const spacer = document.createElement('span');
   spacer.className = 'spacer';
   crumb.append(spacer);
+
+  // One button, not a Save button and not a pair of tabs.
+  //
+  // It was two underlined tabs, Reading and Writing, in the faint ink
+  // at 12.5px. That reads as a view preference sitting next to the
+  // theme switcher, and Glyn, 03/12/2026: "It is also not obvious,
+  // maybe it should be in writing only after selecting an obvious
+  // button to edit the document?" So: Edit, with a pencil on it, in
+  // the row of things you can do to the document.
+  //
+  // Still not a Save button. A section saves itself two seconds after
+  // you stop typing and every save is a version with a name on it, so
+  // Save would claim to do what has already happened. Done just puts
+  // the page back the way it is read.
+  const swap = document.createElement('button');
+  swap.type = 'button';
+  swap.className = `doc-swap ${editing ? 'is-writing' : ''}`.trim();
+  swap.append(
+    // Not a tick. A tick on a document means a review approved it, and
+    // this button only changes which way round the screen is.
+    docIcon(editing ? 'read' : 'pencil', 'doc-icon sm'),
+    text('span', editing ? 'Done' : 'Edit'),
+  );
+  swap.title = editing
+    ? 'Back to reading. Everything written is already saved.'
+    : 'Edit this document.';
+  swap.addEventListener('click', () => again(editing ? 'read' : 'write'));
+  crumb.append(swap);
 
   if (editing) crumb.append(cpButton('Add a section', () => addDocumentSection(doc, live, reopen)));
 
@@ -15623,25 +15624,24 @@ function renderSiteNotes(pane, site) {
   line.className = 'doc-head';
   line.append(text('h2', 'Getting in, and what to know'));
 
-  // The same two states as a document, and deliberately not the same
-  // remembered choice: somebody who writes runbooks all morning is
-  // still reading when they open a site at the front door of it.
-  const toggle = document.createElement('div');
-  toggle.className = 'doc-mode';
-  for (const [key, label, mark] of [['read', 'Reading', 'read'], ['write', 'Writing', 'pencil']]) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    const on = editing === (key === 'write');
-    if (on) button.className = 'is-on';
-    button.append(docIcon(mark, 'doc-icon sm'), text('span', label));
-    button.addEventListener('click', () => {
-      if (on) return;
-      state.client.siteWriting = key === 'write';
-      refreshClientSection();
-    });
-    toggle.append(button);
-  }
-  line.append(toggle);
+  // The same one button as a document, in the same words, because a
+  // note on a site and a section of a runbook are written the same way
+  // and a second vocabulary for it would be a second thing to learn.
+  const swap = document.createElement('button');
+  swap.type = 'button';
+  swap.className = `doc-swap ${editing ? 'is-writing' : ''}`.trim();
+  swap.append(
+    docIcon(editing ? 'read' : 'pencil', 'doc-icon sm'),
+    text('span', editing ? 'Done' : 'Edit'),
+  );
+  swap.title = editing
+    ? 'Back to reading. Everything written is already saved.'
+    : 'Edit these notes.';
+  swap.addEventListener('click', () => {
+    state.client.siteWriting = !editing;
+    refreshClientSection();
+  });
+  line.append(swap);
   if (editing) {
     line.append(cpButton('Add a section', () => addDocumentSection(subject, live, reopen), 'small'));
   }

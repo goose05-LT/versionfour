@@ -3531,44 +3531,41 @@ button.quiet:hover { color: var(--bad); }
   .doc-page.is-writing { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* Reading and writing, as two states of one screen rather than two
-   screens. No Save button: a section saves itself two seconds after
-   you stop typing, and a button claiming to do that would be a lie
-   with a border round it. */
-/* Two tabs, underlined, not two halves of a pill.
- *
- * The brief, 03/12/2026: "Use underlined or minimally highlighted tabs
- * for navigation." A segmented pill reads as a setting with an on and
- * an off; these are two views of the same screen, which is what a tab
- * is for. */
-.doc-mode {
-  display: inline-flex;
-  gap: 4px;
-  border: 0;
-  background: none;
-  padding: 0;
-  margin-left: 4px;
-}
-.doc-crumb .doc-mode button {
+/* Edit, and Done. One button, in the row of things done to the whole
+   document, not a pair of tabs that read as a view preference.
+
+   Glyn, 03/12/2026: "maybe it should be in writing only after
+   selecting an obvious button to edit the document?"
+
+   No Save button: a section saves itself two seconds after you stop
+   typing, and a button claiming to do that would be a lie with a
+   border round it. Done only puts the page back the way it is read. */
+.doc-crumb .doc-swap,
+.doc-head .doc-swap {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  padding: 4px 6px;
-  font-size: 12.5px;
-  color: var(--ink-faint);
-  background: none;
-}
-.doc-crumb .doc-mode button:hover { color: var(--ink); background: none; border-bottom-color: var(--border-strong); }
-.doc-crumb .doc-mode button.is-on {
-  background: none;
-  color: var(--accent-text);
+  padding: 5px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  font-size: 13px;
   font-weight: 600;
-  border-bottom-color: var(--accent);
+  color: var(--accent-text);
+  background: var(--accent-wash);
 }
-.doc-crumb .doc-mode button.is-on:hover { color: var(--accent-text); border-bottom-color: var(--accent); }
+.doc-crumb .doc-swap:hover,
+.doc-head .doc-swap:hover {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+/* The same button either way round. Filled, it would be a second
+   blue slab beside Review document, and the page behind it already
+   says which way round it is: the palette is out and the boxes are
+   open. The word on it is the rest of the answer. */
+/* On a site note the heading comes first and the acts go right,
+   the same way round as the row above a document. */
+.doc-head .doc-swap { margin-left: auto; }
 
 /* The banner.
  *
