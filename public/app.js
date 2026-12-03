@@ -11269,7 +11269,7 @@ async function documentAside(doc, result, reopen, live, minutes = null) {
     domain.append(option);
   }
   domain.addEventListener('change', () => save({ domainId: domain.value || null }));
-  aside.append(text('label', 'Technology domain', 'field-label'));
+  aside.append(text('label', 'Category', 'field-label'));
   aside.append(domain);
 
   const tags = document.createElement('input');
@@ -11299,7 +11299,7 @@ async function documentAside(doc, result, reopen, live, minutes = null) {
   // is held to: when it is next due, and how often it comes round.
   const period = result?.review ?? { tenantMonths: 12, months: 12, overridden: false };
 
-  aside.append(text('h3', 'Read again'));
+  aside.append(text('h3', 'Next review'));
 
   const review = document.createElement('input');
   review.type = 'date';
@@ -12496,7 +12496,7 @@ function documentPalette(live) {
 // swap takes two hours.
 function minutesField(doc, live, reopen) {
   const wrap = document.createElement('div');
-  wrap.append(text('label', 'How long it takes, in minutes', 'field-label'));
+  wrap.append(text('label', 'Estimated duration, in minutes', 'field-label'));
   const field = document.createElement('input');
   field.type = 'number';
   field.min = '1';
