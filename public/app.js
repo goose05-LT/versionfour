@@ -114,7 +114,46 @@ function emptyState(node, title, detail) {
 
 // --- sign in ----------------------------------------------------------------
 
+// Where you were when the sign in screen took over.
+//
+// The hash never reaches the server, so it cannot ride the OIDC round
+// trip in the next parameter the way a path can. It waits here in the
+// tab instead, which is exactly as long as that round trip takes.
+const RETURN_KEY = 'v4.returnTo';
+const RETURN_GOOD_FOR = 10 * 60 * 1000;
+
+function rememberWhereYouWere() {
+  if (!location.hash || location.hash === '#/') return;
+  try {
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify({ hash: location.hash, at: Date.now() }));
+  } catch {
+    // Storage turned off is a worse landing, not a failed sign in.
+  }
+}
+
+function takeWhereYouWere() {
+  let saved = null;
+  try {
+    saved = sessionStorage.getItem(RETURN_KEY);
+    sessionStorage.removeItem(RETURN_KEY);
+  } catch {
+    return null;
+  }
+  if (!saved) return null;
+  try {
+    const { hash, at } = JSON.parse(saved);
+    // Old means somebody signed in, worked, and has come back to the
+    // front door on purpose. Throwing them somewhere else then is
+    // worse than landing on the overview.
+    if (!hash || !at || Date.now() - at > RETURN_GOOD_FOR) return null;
+    return hash;
+  } catch {
+    return null;
+  }
+}
+
 function showSignIn(info) {
+  rememberWhereYouWere();
   $('app').hidden = true;
   $('signin').hidden = false;
 
@@ -221,17 +260,32 @@ const VIEWS = ['overview', 'clients', 'client', 'self', 'knowledge', 'search', '
 //   #/admin/integrations
 //   #/admin/integrations/huntress/mapping
 //
-// replaceState rather than pushState, deliberately. Back and forward
-// are not wired, and a history entry per click that the back button
-// then cannot honour is worse than no history at all. The address bar
-// says where you are; it does not claim to remember where you were.
+// pushState, so back and forward mean what they mean everywhere else.
+//
+// This used to be replaceState, on the grounds that a history entry
+// the back button could not honour was worse than no history at all.
+// The trouble is that a single page application which writes no
+// history has not opted out of the back button: it has handed it to
+// whatever came before, which after an Entra sign in is the Microsoft
+// sign in page. Glyn, 03/12/2026: "select the back in a browser
+// forces you to sign in and takes you to overview page when you do."
+//
+// So the entries go in and popstate honours them, below.
+
+// Going back is still arriving somewhere, and the screen that draws
+// itself on arrival calls setRoute on the way. Those calls must not
+// write further entries or the back button would spend them one per
+// press and never leave the page.
+let restoring = 0;
 
 function setRoute(...parts) {
   const path = parts.filter(Boolean).map(encodeURIComponent).join('/');
   const next = path ? `#/${path}` : location.pathname;
   if (location.hash === next) return;
+  if (!path && !location.hash) return;
   try {
-    history.replaceState(null, '', next);
+    if (restoring) history.replaceState(null, '', next);
+    else history.pushState(null, '', next);
   } catch {
     // A browser that will not let us is a browser that still works.
   }
@@ -277,6 +331,28 @@ function readRoute() {
     try { return decodeURIComponent(part); } catch { return part; }
   });
 }
+
+// restoreRoute, with the history writing held off while it runs. This
+// is what boot and the back button both call; restoreRoute itself is
+// left alone so it stays readable as "draw what the address says".
+async function followRoute() {
+  restoring += 1;
+  try {
+    await restoreRoute();
+  } finally {
+    restoring -= 1;
+  }
+}
+
+// Back and forward. The address bar has already changed by the time
+// this runs, so there is nothing to do but draw what it now says.
+window.addEventListener('popstate', () => {
+  // Before sign in there is nothing to go back through, and drawing
+  // the application behind the sign in screen would be worse than
+  // doing nothing.
+  if (!state.user) return;
+  followRoute();
+});
 
 // Put the app back where the address bar says it was. Anything it
 // cannot make sense of falls through to the overview rather than
@@ -4240,7 +4316,24 @@ async function start() {
   }
 
   renderAccount(payload);
-  await restoreRoute();
+
+  // Signing in through Entra leaves and comes back, and what comes
+  // back is the bare address with no hash on it. If we put one aside
+  // on the way out, this is where it goes back in, before anything
+  // draws, so the screen that appears is the one you were sent away
+  // from rather than the overview.
+  // Taken either way, so a note left by a password sign in that never
+  // left the page cannot sit there waiting to move somebody later.
+  const back = takeWhereYouWere();
+  if (back && (!location.hash || location.hash === '#/')) {
+    try {
+      history.replaceState(null, '', back);
+    } catch {
+      // Then it is the overview, which is where it was going anyway.
+    }
+  }
+
+  await followRoute();
 }
 
 // --- phase 5: standards, plans and onboarding -------------------------------
