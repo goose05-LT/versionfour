@@ -25,25 +25,30 @@ router.get('/', async (req, res, next) => {
     const term = String(req.query.q ?? '').trim();
     if (term.length < MIN_TERM) {
       // Not an error. Asking for everything is not a search, and saying so
-      // beats returning the first eight of each table.
+      // beats returning the first few of each table.
       return res.json({
-        term, tooShort: true, results: null, counts: { total: 0 },
+        term, tooShort: true, results: null, counts: { total: 0 }, found: { total: 0 },
       });
     }
 
-    const found = await searchStore.search(req.user.tenantId, term);
-    const results = {
-      ...found,
-      sites: found.sites.map((site) => ({ ...site, address: formatAddress(site.address) })),
-    };
-    const counts = {
-      clients: results.clients.length,
-      sites: results.sites.length,
-      assets: results.assets.length,
-      documents: results.documents.length,
-      networks: results.networks.length,
-    };
-    counts.total = Object.values(counts).reduce((a, b) => a + b, 0);
+    const perType = req.query.perType ? Number(req.query.perType) : undefined;
+    const found = await searchStore.search(req.user.tenantId, term, { perType });
+
+    const results = {};
+    const counts = {};
+    const shown = {};
+    for (const type of searchStore.TYPES) {
+      const rows = type === 'sites'
+        ? found.sites.rows.map((site) => ({ ...site, address: formatAddress(site.address) }))
+        : found[type].rows;
+      results[type] = rows;
+      // How many there are, which is not how many came back. A screen that
+      // cannot tell those apart tells the reader they have seen everything.
+      counts[type] = found[type].total;
+      shown[type] = rows.length;
+    }
+    counts.total = searchStore.TYPES.reduce((n, type) => n + counts[type], 0);
+    shown.total = searchStore.TYPES.reduce((n, type) => n + shown[type], 0);
 
     await req.audit({
       action: Actions.SEARCH_RUN, outcome: 'ok',
@@ -54,12 +59,12 @@ router.get('/', async (req, res, next) => {
       term,
       tooShort: false,
       results,
+      // counts is how many exist, shown is how many are in this response,
+      // and the difference is what the screen has to say out loud.
       counts,
-      // Each list is capped, so a full one means there are probably more.
-      // Saying so is better than letting somebody believe they saw it all.
-      capped: Object.entries(counts)
-        .filter(([key, n]) => key !== 'total' && n >= 8)
-        .map(([key]) => key),
+      shown,
+      more: searchStore.TYPES.filter((type) => counts[type] > shown[type]),
+      max: searchStore.MAX_PER_TYPE,
     });
   } catch (err) {
     return next(err);

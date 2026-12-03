@@ -1998,18 +1998,28 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* --- search ----------------------------------------------------------------- */
 
 .search-group { margin-bottom: var(--gap); }
+
+/* A result is an anchor, like every other way of opening something
+   here. It was a div with a click handler, and middle clicking one
+   did nothing.
+
+   A grid rather than a row, because a result now has a third line:
+   where in the thing the words actually were. */
 .search-hit {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
   align-items: baseline;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
-  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
 }
 .search-hit:first-of-type { border-top: 0; }
 .search-hit:hover { background: var(--surface-sunk); }
 .search-hit .what { font-weight: 600; }
 .search-hit .where { color: var(--ink-faint); font-size: 13px; }
+.search-hit .doc-hit { grid-column: 1 / -1; }
 
 /* --- the Import rail: one block per integration ------------------------
    Grouped by what kind of system it is, because adding a vendor should

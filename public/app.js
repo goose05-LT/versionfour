@@ -14,6 +14,8 @@ import {
   findDocuments,
   tallyDocuments,
   groupByDomain,
+  searchHit,
+  extractAround,
   FLAGS,
 } from './finding.js';
 
@@ -10462,8 +10464,12 @@ function finderChip(label, n, on, onPick, className = 'tag') {
 // A result with no visible reason for being there is a result nobody
 // trusts, and the words either side are usually the answer somebody
 // was actually looking for.
-function finderHitLine(hit) {
-  if (!hit || hit.where === 'the title' || hit.where === 'the purpose') return null;
+// `shown` is what the row already displays, so saying the words were
+// found there would be telling somebody what is in front of them. A
+// document list shows the purpose under the title; a search result
+// does not, so the two screens pass different lists.
+function finderHitLine(hit, shown = ['the title', 'the purpose']) {
+  if (!hit || shown.includes(hit.where)) return null;
   const line = document.createElement('div');
   line.className = 'doc-hit';
   line.append(text('span', `Found in ${hit.where}`, 'doc-hit-where'));
@@ -15421,14 +15427,116 @@ async function renderClientRoadmap(pane, data) {
 }
 
 // --- search --------------------------------------------------------------------
+//
+// Glyn, 03/12/2026, having seen the finder on the document lists: give
+// the header's Search everything the same treatment.
+//
+// Three things it did not do. It capped each type at eight and said
+// "there may be more", which is the same failure as a stale page that
+// looks fresh: the reader cannot tell what they did not see. It sent
+// you to the neighbourhood rather than the thing, so finding a
+// document put you on that client's list of documents to find it
+// again. And it never said why a row was there, which matters most
+// here, because the search reads the words inside documents and the
+// reason is usually three screens down inside one.
+
+state.search = { term: '', type: '' };
 
 $('search-form').addEventListener('submit', (event) => {
   event.preventDefault();
   runSearch($('global-search').value);
 });
 
-async function runSearch(term) {
+// What was searched in each type that the row does not already show.
+//
+// Only those. A site row carries its address, so "Found in the address"
+// under it, quoting the address back, is a line that tells somebody
+// what is already in front of them. The ones here are the fields a
+// person cannot see and would otherwise be left guessing about: an
+// inventory number, a user name, the notes on a network.
+const SEARCHED_OUT_OF_SIGHT = {
+  clients: [['the accounts id', 'accountsId'], ['the ITGlue id', 'itglueId']],
+  sites: [],
+  assets: [['the inventory number', 'inventoryNumber'], ['the user name', 'username']],
+  networks: [['the gateway', 'gateway'], ['the notes', 'notes']],
+  documents: [],
+};
+
+function searchWhy(type, hit, term) {
+  // A document is asked with the same rules the document lists use, so
+  // "Found in Steps" means the same thing on both screens.
+  // The purpose is not drawn on a search row, so unlike a document
+  // list this one does want to be told when the words were in it.
+  if (type === 'documents') return finderHitLine(searchHit(hit, term), ['the title']);
+
+  for (const [where, field] of SEARCHED_OUT_OF_SIGHT[type] ?? []) {
+    const extract = extractAround(hit[field], term);
+    if (extract) return finderHitLine({ where, extract }, []);
+  }
+  return null;
+}
+
+const SEARCH_GROUPS = [
+  ['clients', 'Clients', (hit) => ({
+    what: hit.name,
+    where: [hit.topLevelName, hit.status !== 'active' ? hit.status : null].filter(Boolean).join(' · '),
+    href: routeHref('clients', hit.id),
+    go: () => openClient(hit.id, 'overview'),
+  })],
+  ['documents', 'Documents', (hit) => {
+    // A universal document does not belong to the client whose row owns
+    // it. Sending somebody to that client's documentation to look for
+    // it is sending them somewhere it has never been.
+    const universal = hit.scope === 'universal';
+    return {
+      what: hit.title,
+      where: [
+        universal ? 'Applies everywhere' : hit.clientName,
+        hit.domainName,
+        kindName(hit.kind),
+        hit.status !== 'current' ? hit.status : null,
+      ].filter(Boolean).join(' · '),
+      href: universal
+        ? routeHref('knowledge', hit.id)
+        : routeHref('clients', hit.clientId, 'documents', hit.id),
+      // The document itself, not the list it is on. Landing on a list
+      // of sixty and being told one of them matched is not an answer.
+      go: universal
+        ? () => {
+          showView('knowledge', { load: false });
+          openDocument(hit.id, { paneId: 'knowledge-pane', back: () => loadKnowledge() });
+        }
+        : () => openClient(hit.clientId, 'documents', hit.id),
+    };
+  }],
+  ['networks', 'Networks', (hit) => ({
+    what: hit.name,
+    where: [hit.clientName, hit.siteName, hit.cidr, hit.ssid].filter(Boolean).join(' · '),
+    href: routeHref('clients', hit.clientId, 'networks'),
+    go: () => openClient(hit.clientId, 'networks'),
+  })],
+  ['assets', 'Assets', (hit) => ({
+    what: hit.name,
+    where: [hit.clientName, hit.typeName ?? hit.sourceTypeName].filter(Boolean).join(' · '),
+    href: routeHref('clients', hit.clientId, 'assets'),
+    go: () => openClient(hit.clientId, 'assets'),
+  })],
+  ['sites', 'Sites', (hit) => ({
+    what: hit.name,
+    where: [hit.clientName, hit.address].filter(Boolean).join(' · '),
+    href: routeHref('clients', hit.clientId, 'sites'),
+    go: () => openClient(hit.clientId, 'sites'),
+  })],
+];
+
+async function runSearch(term, { perType = null } = {}) {
   showView('search');
+  // A document hit says what kind it is, and kindName answers "how-to,
+  // from before the convention" until it has been told the kinds.
+  // Awaited, not started alongside the search: whichever request wins
+  // the race decides what the rows say, and a race that is usually won
+  // is the same bug on a slower morning. It is fetched once and kept.
+  await ensureDocKinds();
   const holder = $('search-results');
   const empty = $('search-empty');
   holder.replaceChildren();
@@ -15437,7 +15545,7 @@ async function runSearch(term) {
 
   let result;
   try {
-    result = await api(`/api/search?q=${encodeURIComponent(term)}`);
+    result = await api(`/api/search?q=${encodeURIComponent(term)}${perType ? `&perType=${perType}` : ''}`);
   } catch (err) {
     toast(err.message, 'bad');
     return;
@@ -15445,71 +15553,92 @@ async function runSearch(term) {
 
   if (result.tooShort) {
     emptyState(empty, 'Two letters at least',
-      'Asking for everything is not a search, and the first eight of each table would not be an answer.');
+      'Asking for everything is not a search, and the first few of each table would not be an answer.');
     return;
   }
 
-  $('search-counts').textContent = `${result.counts.total} found`;
-
   if (result.counts.total === 0) {
+    $('search-counts').textContent = '0 found';
     emptyState(empty, `Nothing matches "${result.term}"`,
       'Nothing written down here matches. That is not a statement about what exists.');
     return;
   }
 
-  const groups = [
-    ['clients', 'Clients', (hit) => ({
-      what: hit.name,
-      where: hit.topLevelName ?? '',
-      go: () => openClient(hit.id, 'overview'),
-    })],
-    ['documents', 'Documents', (hit) => ({
-      what: hit.title,
-      where: [hit.clientName, hit.domainName, hit.kind].filter(Boolean).join(' · '),
-      go: () => openClient(hit.clientId, 'documents'),
-    })],
-    ['networks', 'Networks', (hit) => ({
-      what: hit.name,
-      where: [hit.clientName, hit.siteName, hit.cidr, hit.ssid].filter(Boolean).join(' · '),
-      go: () => openClient(hit.clientId, 'networks'),
-    })],
-    ['assets', 'Assets', (hit) => ({
-      what: hit.name,
-      where: [hit.clientName, hit.typeName ?? hit.sourceTypeName].filter(Boolean).join(' · '),
-      go: () => openClient(hit.clientId, 'assets'),
-    })],
-    ['sites', 'Sites', (hit) => ({
-      what: hit.name,
-      where: [hit.clientName, hit.address].filter(Boolean).join(' · '),
-      go: () => openClient(hit.clientId, 'sites'),
-    })],
-  ];
+  // How many there are, and how many of them are on this page. The two
+  // are different numbers and the old screen only ever had one.
+  $('search-counts').textContent = result.shown.total < result.counts.total
+    ? `${result.counts.total} found, ${result.shown.total} shown`
+    : `${result.counts.total} found`;
 
-  for (const [key, label, shape] of groups) {
-    const hits = result.results[key] ?? [];
-    if (!hits.length) continue;
-    const group = document.createElement('div');
-    group.className = 'card flush search-group';
-    const title = document.createElement('div');
-    title.className = 'page-head';
-    title.append(text('h2', label));
-    // A capped list that looks complete is the same lie as a stale page that
-    // looks fresh.
-    if (result.capped.includes(key)) {
-      title.append(text('span', 'first few, there may be more', 'chip warn'));
+  if (state.search.term !== result.term) state.search.type = '';
+  state.search.term = result.term;
+
+  const chips = document.createElement('div');
+  chips.className = 'tag-row';
+  const groups = document.createElement('div');
+  groups.className = 'search-groups';
+  holder.replaceChildren(chips, groups);
+
+  const draw = () => {
+    chips.replaceChildren();
+    const everything = finderChip('Everything', result.counts.total, !state.search.type, () => {
+      state.search.type = '';
+      draw();
+    });
+    chips.append(everything);
+    for (const [key, label] of SEARCH_GROUPS) {
+      if (!result.counts[key]) continue;
+      chips.append(finderChip(label, result.counts[key], state.search.type === key, () => {
+        state.search.type = state.search.type === key ? '' : key;
+        draw();
+      }));
     }
-    group.append(title);
-    for (const hit of hits) {
-      const shaped = shape(hit);
-      const el = document.createElement('div');
-      el.className = 'search-hit';
-      el.append(text('span', shaped.what, 'what'));
-      el.append(text('span', shaped.where, 'where'));
-      el.addEventListener('click', shaped.go);
-      group.append(el);
+
+    groups.replaceChildren();
+    for (const [key, label, shape] of SEARCH_GROUPS) {
+      if (state.search.type && state.search.type !== key) continue;
+      const hits = result.results[key] ?? [];
+      if (!hits.length) continue;
+
+      const group = document.createElement('div');
+      group.className = 'card flush search-group';
+      const title = document.createElement('div');
+      title.className = 'page-head';
+      title.append(text('h2', label));
+      const short = result.shown[key] < result.counts[key];
+      title.append(text('span',
+        short ? `${result.shown[key]} of ${result.counts[key]}` : String(result.counts[key]),
+        short ? 'chip warn' : 'chip'));
+      if (short) {
+        // Labelled with what it will actually do. "Show all 793" on a
+        // button that can only ever return 200 of them is the same lie
+        // as the cap it replaced, told louder.
+        const reachable = Math.min(result.counts[key], result.max);
+        title.append(cpButton(
+          reachable < result.counts[key] ? `Show the first ${reachable}` : `Show all ${reachable}`,
+          () => runSearch(result.term, { perType: result.max }), 'small'));
+      }
+      group.append(title);
+
+      for (const hit of hits) {
+        const shaped = shape(hit);
+        // An anchor, so a search result opens in a new tab like any
+        // other link. It was a div with a click handler, which is the
+        // one thing a link is not allowed to be here.
+        const el = document.createElement('a');
+        el.className = 'search-hit';
+        el.append(text('span', shaped.what, 'what'));
+        if (shaped.where) el.append(text('span', shaped.where, 'where'));
+        const why = searchWhy(key, hit, result.term);
+        if (why) el.append(why);
+        openable(el, shaped.href, shaped.go);
+        group.append(el);
+      }
+      groups.append(group);
     }
-    holder.append(group);
-  }
+  };
+
+  draw();
 }
 
 start();
