@@ -2765,6 +2765,40 @@ mark {
   border-top: 1px solid var(--border);
 }
 
+/* The lead-in: what is wrong with the document, what it is for, and
+ * what has to be true before you start. Added 03/12/2026, Glyn looking
+ * at the first document with real content in it: "see the gaps between
+ * the purpose and the next section before you start and then the steps
+ * section", and asking for dividers or more space.
+ *
+ * Correct, and they were touching. The separation rule above only
+ * reaches one .doc-block to the next, and none of these three is one.
+ *
+ * Space between them and a rule under them, rather than a rule between
+ * every pair. The three are different kinds of thing stacked up, and a
+ * hairline between a tinted bubble and a heading is furniture. Where
+ * the lead-in ends and the first section begins is a real boundary, and
+ * it is the same boundary as one section to the next, so it is drawn
+ * the same way: 32px, a hairline, 32px. */
+.doc-flags:empty { display: none; }
+
+.doc-sheet > .doc-flags + .doc-purpose,
+.doc-sheet > .doc-flags + .doc-prereq,
+.doc-sheet > .doc-purpose + .doc-prereq {
+  margin-top: 24px;
+}
+
+/* Named one by one rather than with a universal sibling, because site
+   notes build a .doc-sheet out of blocks alone and must keep taking
+   their spacing from the rule above this one. */
+.doc-sheet > .doc-flags + .doc-surface,
+.doc-sheet > .doc-purpose + .doc-surface,
+.doc-sheet > .doc-prereq + .doc-surface {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+
 /* A section the client never sees still has to say so while somebody is
    reading it at 2am, so it keeps a mark. A rule down the edge, not a
    container: it is a warning about the content, not furniture. */
@@ -2786,6 +2820,25 @@ mark {
 }
 .doc-block.is-writing + .doc-block.is-writing { margin-top: 14px; }
 .doc-page.is-writing .doc-prereq { margin-bottom: 14px; }
+/* Writing keeps its own rhythm: every edge is already drawn, so the
+   lead-in sits on the same 14px as the blocks and the hairline under it
+   would be a second line against the first card's top border. */
+.doc-page.is-writing .doc-sheet > .doc-flags + .doc-purpose,
+.doc-page.is-writing .doc-sheet > .doc-flags + .doc-prereq,
+.doc-page.is-writing .doc-sheet > .doc-purpose + .doc-prereq {
+  margin-top: 14px;
+}
+.doc-page.is-writing .doc-sheet > .doc-flags + .doc-surface,
+.doc-page.is-writing .doc-sheet > .doc-purpose + .doc-surface,
+.doc-page.is-writing .doc-sheet > .doc-prereq + .doc-surface {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+/* Add section was touching the last card, on the same 0px the lead-in
+   was. The dashed button is the next thing in the stack, so it takes
+   the stack's spacing. */
+.doc-sheet > .doc-surface + .doc-add { margin-top: 14px; }
 /* The block under the cursor is the one with an edge you can see. The
    rest wait their turn rather than all shouting at once. */
 .doc-block.is-writing:hover { border-color: var(--border-strong); }
