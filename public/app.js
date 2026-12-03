@@ -11822,7 +11822,10 @@ function documentMetaRow(doc, result, live, editing) {
     : 'Never edited'));
 
   const version = live?.version ?? doc.version;
-  if (version) row.append(docFact('history', `Version ${version}`, 'is-version'));
+  // No icon on this one: it is in a pill, and a pill with an icon and
+  // two words in it is a button nobody can press. The mock-up draws it
+  // as the text alone.
+  if (version) row.append(docFact(null, `Version ${version}`, 'is-version'));
 
   // The green tick on the reference is an Approved chip. Here it is
   // the verdict of the last review, and "nobody has reviewed this" is
