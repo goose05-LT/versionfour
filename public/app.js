@@ -13102,22 +13102,34 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
   const read = document.createElement('div');
   read.className = 'md doc-read';
 
-  const draw = () => {
+  // What the words look like. Called with the saved text when the
+  // section is at rest, and with whatever is in the editor while
+  // somebody is typing into it.
+  //
+  // Glyn, 03/12/2026, on teaching technicians the marks: "ideally i
+  // dont want the techs to think." The marks were only ever learnable
+  // by typing one, clicking away, and seeing what happened. Now the
+  // button presses and the shape appears underneath, so the toolbar
+  // teaches itself and there is nothing to learn beforehand.
+  const draw = (said = current.text, typing = false) => {
     read.replaceChildren();
-    if (current.text) {
-      read.append(renderMarkdown(current.text));
+    if (said) {
+      read.append(renderMarkdown(said));
       if (read.querySelector('.md-checks')) {
         read.append(text('p',
           'Things to confirm. Ticking them off against a client happens on a run of the process this supports, which records who did it and when.',
           'muted doc-note'));
       }
-    } else {
-      // Unwritten and empty are opposite facts, and while writing this
-      // one is also an invitation.
-      read.append(text('p',
-        editing ? 'No content added. Click to start.' : 'No content added.',
-        'unwritten'));
+      return;
     }
+    // Nothing to show. While somebody is typing that is a blank
+    // preview and not an invitation to start, because they have.
+    if (typing) return;
+    // Unwritten and empty are opposite facts, and while writing this
+    // one is also an invitation.
+    read.append(text('p',
+      editing ? 'No content added. Click to start.' : 'No content added.',
+      'unwritten'));
   };
 
   // Reading: the heading, the icon and the words. Nothing on this
@@ -13176,6 +13188,20 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
     write.style.height = `${Math.max(72, write.scrollHeight + 2)}px`;
   };
 
+  // The preview, redrawn once a frame rather than once a keystroke. A
+  // long section is a lot of DOM to rebuild and nobody can see more
+  // than one repaint a frame anyway.
+  let painting = false;
+  const preview = () => {
+    if (painting) return;
+    painting = true;
+    requestAnimationFrame(() => {
+      painting = false;
+      if (!block.classList.contains('is-editing')) return;
+      draw(write.value, true);
+    });
+  };
+
   let timer = null;
   const commit = async () => {
     clearTimeout(timer);
@@ -13190,7 +13216,11 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
       section.title = heading.value;
       says.textContent = 'Saved';
       says.className = 'save-state is-saved';
-      draw();
+      // An autosave lands mid sentence. Redrawing from the saved text
+      // would put the "No content added" invitation under somebody
+      // who is halfway through their first line.
+      if (block.classList.contains('is-editing')) draw(write.value, true);
+      else draw();
     } catch (err) {
       says.textContent = err.message;
       says.className = 'save-state is-bad';
@@ -13212,6 +13242,7 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
     }
     write.value = current.text;
     grow();
+    draw(write.value, true);
     live.focus = write;
     // After the click that got us here, the browser puts focus back
     // where it thinks it belongs, and the paragraph it was on has
@@ -13225,7 +13256,14 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
 
   // A click in the text is the whole of "start editing". No button,
   // no mode, no dialog.
-  read.addEventListener('click', () => setEditing(true));
+  //
+  // Except while it is the preview, where it is a picture of the words
+  // and a click in it must not drag the caret back to the end of the
+  // box somebody is typing in the middle of.
+  read.addEventListener('click', () => {
+    if (block.classList.contains('is-editing')) return;
+    setEditing(true);
+  });
   write.addEventListener('focus', () => {
     live.focus = write;
     // One editor at a time. Blur normally closes the last one, but a
@@ -13236,7 +13274,7 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
     }
     block.classList.add('is-editing');
   });
-  write.addEventListener('input', () => { grow(); touched(); });
+  write.addEventListener('input', () => { grow(); touched(); preview(); });
   write.addEventListener('blur', async () => {
     await commit();
     if (live.focus === write) live.focus = null;
@@ -13299,6 +13337,7 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
       // an image is on its way that never arrives.
       write.value = write.value.replace(mark, '');
       grow();
+      preview();
       says.textContent = err.message;
       says.className = 'save-state is-bad';
     }

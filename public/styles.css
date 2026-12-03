@@ -3111,8 +3111,37 @@ mark {
   line-height: 1.8;
 }
 
-.doc-block.is-editing .doc-read { display: none; }
 .doc-block.is-editing .doc-write { display: block; }
+
+/* The preview, under the box you are typing in.
+ *
+ * It used to be hidden while editing, so the only way to find out what
+ * a mark did was to type one, click away, and look. Glyn, 03/12/2026:
+ * "ideally i dont want the techs to think." Nobody can learn a markup
+ * they cannot see happening.
+ *
+ * The block becomes a column so the preview can sit after the editor
+ * while staying before it in the markup, where it belongs: at rest it
+ * is the section, and the editor is the thing that appears. */
+.doc-block.is-editing { display: flex; flex-direction: column; }
+.doc-block.is-editing .doc-read {
+  order: 2;
+  cursor: default;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+/* Nothing typed yet, so nothing to show. The label without a preview
+   under it is a promise of something that is not there. */
+.doc-block.is-editing .doc-read:empty { display: none; }
+.doc-block.is-editing .doc-read::before {
+  content: 'Preview';
+  display: block;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-faint);
+}
 
 /* Inset, because the section now reaches the edges of the sheet and an
    outline outside it would be drawn over the page. */
