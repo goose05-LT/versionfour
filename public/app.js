@@ -12988,6 +12988,10 @@ const SECTION_HOMES = {
     // What the route calls the row it hands back.
     key: 'document',
     images: true,
+    // A document is written on a page wide enough for the palette down
+    // the left, and that palette is the full list of marks with their
+    // names written out. The strip in the card does not repeat it.
+    palette: true,
     // Internal notes are a document's idea. A site has no half the
     // client never sees, so nothing on one is banded amber.
     internal: true,
@@ -13001,6 +13005,10 @@ const SECTION_HOMES = {
     // of work: the access check has to be the site's client, not the
     // document's.
     images: false,
+    // A site note is a card on a client tab, not a page of its own, so
+    // there is no column beside it to put a palette in. The strip in
+    // the card is the whole editor here and carries the full set.
+    palette: false,
     internal: false,
     removeWarning: 'A site note has no version history behind it yet.',
   },
@@ -13292,6 +13300,10 @@ function documentBlock(subject, section, live, reopen, { editing = true, open = 
   // up to make a heading in the section you were already typing in.
   // This one is in the card, under the heading, and it is only drawn
   // out when that card is the one being written in.
+  //
+  // What is on it depends on what else the page offers. Beside the
+  // palette it is the four marks that go inside a line; on a site
+  // note, where there is no palette, it is the whole set.
   const tools = documentToolbar(subject, live);
   block.append(tools);
 
@@ -13508,7 +13520,6 @@ const TOOL_ICONS = {
   code: 'code',
   quote: 'quote',
   table: 'table',
-  image: 'image',
 };
 
 function toolIcon(mark) {
@@ -13554,44 +13565,26 @@ function documentToolbar(subject, live) {
     return el;
   };
 
-  bar.append(group([['heading', 'Heading'], ['bold', 'Bold'], ['italic', 'Italic'], ['code', 'Exact text']]));
-  bar.append(group([['bullet', 'Bullets'], ['steps', 'Numbered steps'], ['check', 'Things to confirm']]));
-  bar.append(group([['link', 'Link'], ['quote', 'A note that stands out'], ['table', 'Table']]));
+  // The marks that shape whole lines, but only where nothing else
+  // offers them. A document has the palette down the left, which is
+  // this same list with the names written out, so a second row of the
+  // same icons under the heading was two toolbars doing one job.
+  if (!home.palette) {
+    bar.append(group([['heading', 'Heading'], ['bullet', 'Bullets'], ['steps', 'Numbered steps'], ['check', 'Things to confirm']]));
+    bar.append(group([['quote', 'A note that stands out'], ['table', 'Table']]));
+  }
 
-  // The one button that is not markup: it opens the file picker,
-  // because not every screenshot is on the clipboard. Left off where
-  // there is nowhere to put the bytes, rather than drawn and refused.
-  if (!home.images) return bar;
+  // The marks that go inside a line rather than around it. These are
+  // here wherever the writing is, because they act on the words that
+  // are selected, and a column down the side of the page is a long
+  // way to move to make two words bold.
+  bar.append(group([['bold', 'Bold'], ['italic', 'Italic'], ['code', 'Exact text'], ['link', 'Link']]));
 
-  const picker = document.createElement('input');
-  picker.type = 'file';
-  picker.accept = 'image/png,image/jpeg,image/gif,image/webp';
-  picker.hidden = true;
-  const imageGroup = document.createElement('div');
-  imageGroup.className = 'tool-group';
-  const imageButton = document.createElement('button');
-  imageButton.type = 'button';
-  imageButton.className = 'tool';
-  imageButton.title = 'An image, or paste one straight in';
-  imageButton.setAttribute('aria-label', 'Add an image');
-  imageButton.append(toolIcon('image'));
-  imageButton.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    if (!live.focus) {
-      toast('Click into the section the image belongs in first', 'bad');
-      return;
-    }
-    live.pickInto = live.focus;
-    picker.click();
-  });
-  picker.addEventListener('change', () => {
-    const file = picker.files?.[0];
-    picker.value = '';
-    if (!file || !live.pickInto) return;
-    live.pickInto.dispatchEvent(new CustomEvent('v4-image', { detail: file }));
-  });
-  imageGroup.append(imageButton, picker);
-  bar.append(imageGroup);
+  // No image button on the strip. The only subject that takes images
+  // is a document, and a document has the palette, which has one. A
+  // site note cannot take them at all yet, so the picker here was
+  // never drawn. If something gains images without gaining a palette,
+  // it comes back.
 
   // No sentence on the end of the strip. It made the toolbar as wide
   // as the page and said what the empty section's placeholder already

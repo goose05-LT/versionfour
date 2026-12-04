@@ -2962,9 +2962,23 @@ mark {
  * is the form again.
  *
  * Bigger, and not hiding. It sits on the sunk colour with a border, so
- * it reads as a thing you press rather than four grey smudges. */
+ * it reads as a thing you press rather than four grey smudges.
+ *
+ * Glyn, 04/12/2026: two toolbars, one job. On a document the palette
+ * down the left already listed every mark with its name on it, and
+ * this strip repeated nine of them as icons a few pixels away. The
+ * strip is now the four marks that go inside a line, which is why it
+ * is a short pill rather than a row across the card. On a site note
+ * there is no palette, so it still carries the full set and the
+ * dividers between the groups still earn their place. */
 .doc-toolbar {
   display: none;
+  /* As wide as what is on it. Four icons in a box drawn across the
+     whole card is mostly empty box, and the card is a flex column, so
+     without this the strip stretches to the full width whatever is on
+     it. */
+  align-self: flex-start;
+  max-width: 100%;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
