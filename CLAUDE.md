@@ -42,8 +42,10 @@ src/
   <feature>/       services that orchestrate stores and connectors
 migrations/        NNN_name.sql, ordered, append only
 public/            index.html, app.js, styles.css
+  vendor/          the shared design system, vendored. Do not edit
 test/              node --test
 scripts/check.js   node --check over every file
+scripts/design-system.js  has our copy of the system drifted
 ```
 
 **Stores** take `tenantId` first, scope every query, and return plain objects
@@ -216,19 +218,49 @@ page every filled button was lime with dark ink on it. One blue carries white
 text at 5.3:1 filled and reads at 5.3:1 as text on white, which the green
 could never do in both forms at once.
 
-All of it is CSS variables on `:root` in `public/styles.css`, redefined for
-dark mode. **Never write a hex value anywhere but that file.**
+All of it is CSS variables on `:root`, and since 04/12/2026 they live in the
+shared design system rather than here: `public/vendor/tokens.css`, a vendored
+copy of `lindentech-ui`. **Never write a hex value anywhere but that file.**
+The one exception in this repository is the `--hero-*` block in
+`public/styles.css`, for the document banner, which is deliberately not a
+tint of the action colour and so cannot be derived from the shared tokens.
 
 Light, dark or follow the machine, picked in the header and remembered per
 browser. The dark palette is written once as `--d-*` variables and applied by
 two selectors, `@media (prefers-color-scheme: dark)` guarded with
 `:root:not([data-theme="light"])` and `:root[data-theme="dark"]`, so a colour
-is still only ever typed once. `public/theme.js` applies the saved choice
-synchronously in the head, because a module would be deferred and the page
-would paint in the wrong theme first.
+is still only ever typed once. That is in `tokens.css` too.
+`public/theme.js` is ours, and applies the saved choice synchronously in the
+head, because a module would be deferred and the page would paint in the
+wrong theme first.
 
 Vocabulary: cards with a subtle border, chips for status, one generic
 `openModal()`, accordions for long forms, toasts for feedback.
+
+### The shared design system
+
+That vocabulary is not VersionFour's alone any more. It lives in
+`lindentech-ui`, a repository beside this one, so that Runway and VersionFour
+look like one company's products a year from now and not just on the day they
+launched. It holds the fonts, the colour tokens, the dark palette, the shell,
+cards, modals, chips, forms, buttons, tables, empty states, notices and sign
+in. **Screens are not in it.** A client documentation page and a person's
+development record are different jobs: the two applications share a
+vocabulary, not a layout.
+
+`public/vendor/tokens.css` and `public/vendor/base.css` are vendored copies,
+**never edited here**. Change the system there and run
+`node ../lindentech-ui/sync.js .`, which rewrites them and leaves a reviewable
+diff in this repository. `npm run check` then asks whether our copy has
+drifted, and says so plainly rather than passing quietly when the system is
+not on the machine.
+
+`index.html` loads the two vendored files **before** `public/styles.css`. The
+order is the whole arrangement: a tie on specificity is settled by which rule
+the browser read last, so this application's sheet can override the system and
+never the other way round. Copies rather than a package because there is no
+bundler and the Content Security Policy is `default-src 'self'`, and because
+a VersionFour deploy must never restyle Runway without somebody choosing it.
 
 ---
 
