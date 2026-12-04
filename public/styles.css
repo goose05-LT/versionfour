@@ -865,10 +865,21 @@ button:focus-visible {
    link in the top nav, all of which set their own padding and are not
    36px tall by design. Padding only reaches the buttons that have not
    said otherwise, which is exactly the set this is about. */
-button {
+/* a.row-open is here rather than in a rule of its own because it is a
+   button that happens to be a link. The name in a table row is
+   navigation, so where the thing it opens has an address it is an
+   anchor and middle click is the browser's job again, and it still has
+   to look like the button beside it. One rule, two selectors, the same
+   way button.link and a.link share theirs. */
+button,
+a.row-open {
   font-family: inherit;
   font-size: var(--t-button);
   font-weight: 500;
+  /* Anchors are inline and underlined; buttons are neither, and these
+     two lines say nothing a button was not already doing. */
+  display: inline-block;
+  text-decoration: none;
   /* A round 20px rather than 1.5, so the three tiers land on 36, 32 and
      28 exactly instead of near them. 1.5 of 13px is 19.5, which Inter
      rounds to 18.8, which is how a 36px button turns out 34.8. */
@@ -881,7 +892,8 @@ button {
   cursor: pointer;
 }
 
-button:hover:not(:disabled) { border-color: var(--accent-strong); }
+button:hover:not(:disabled),
+a.row-open:hover { border-color: var(--accent-strong); }
 button:disabled { opacity: 0.55; cursor: default; }
 
 /* The action colour. White on #2563EB is 5.3:1 and white on the #1D4ED8

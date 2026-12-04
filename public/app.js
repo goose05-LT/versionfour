@@ -602,10 +602,15 @@ async function loadClients() {
 
     // The whole point of the client page: start from the client, not from a
     // feature.
+    //
+    // An anchor, because a client has an address and this is the list
+    // somebody opens four of at once. Glyn, 27/11/2026: "I want for the
+    // whole platform to be able to middle click and open in new tab."
+    // This was the one list it was asked about and the one list that
+    // still could not do it.
     const nameCell = document.createElement('td');
-    const open = text('button', client.name, 'link');
-    open.type = 'button';
-    open.addEventListener('click', () => openClient(client.id));
+    const open = text('a', client.name, 'link');
+    openable(open, routeHref('clients', client.id), () => openClient(client.id));
     nameCell.append(open);
     tr.append(nameCell);
 
@@ -15758,8 +15763,14 @@ function renderClientSites(pane, data) {
     // The name opens the site. A button rather than the whole row,
     // because a row that is a link means the Halo link inside it cannot
     // be clicked without opening two things.
+    //
+    // An anchor for the same reason the client's name is one: a site
+    // is part of the address, so it can be opened in a tab of its own.
     const nameCell = document.createElement('td');
-    nameCell.append(cpButton(site.name, () => openSite(site.id), 'row-open'));
+    const openIt = text('a', site.name, 'row-open');
+    openable(openIt, routeHref('clients', state.client.id, 'sites', site.id),
+      () => openSite(site.id));
+    nameCell.append(openIt);
     tr.append(nameCell);
     // No address fetched and a site with no address are different facts.
     tr.append(text('td', site.addressLine ?? 'none recorded', site.addressLine ? '' : 'muted'));
@@ -16364,10 +16375,9 @@ function inPlaceCell(row) {
   // A number on its own is a dead end. Which three of the four, and
   // which one is not, is a click away on the section that lists them.
   if (row.inPlace?.source === 'easydmarc' && ['active', 'partial', 'inactive'].includes(state)) {
-    const go = document.createElement('button');
-    go.className = 'link';
-    go.textContent = 'See the domains';
-    go.addEventListener('click', () => showClientSection('domains'));
+    const go = text('a', 'See the domains', 'link');
+    openable(go, routeHref('clients', state.client.id, 'domains'),
+      () => showClientSection('domains'));
     cell.append(go);
   }
 
