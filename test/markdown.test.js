@@ -155,6 +155,38 @@ describe('the toolbar', () => {
     assert.equal(applyMark('## one', 0, 6, 'check').text, '- [ ] one');
   });
 
+  test('a command block fences the lines that are selected', () => {
+    const out = applyMark('az webapp list', 0, 14, 'codeblock');
+    assert.equal(out.text, '```\naz webapp list\n```');
+    // The caret lands on the command, not on the backticks.
+    assert.equal(out.text.slice(out.start, out.end), 'az webapp list');
+    // And it is read back as one, rather than as a paragraph with
+    // backticks in it.
+    const [block] = parseBlocks(out.text);
+    assert.equal(block.type, 'code');
+    assert.equal(block.text, 'az webapp list');
+  });
+
+  test('a command block on an empty line is an empty one to type into', () => {
+    const out = applyMark('', 0, 0, 'codeblock');
+    assert.equal(out.text, '```\n\n```');
+    assert.equal(out.start, 4);
+    assert.equal(out.end, 4);
+  });
+
+  test('a command block leaves the lines around it alone', () => {
+    const text = 'Sign in first.\naz login\nThen deploy.';
+    const out = applyMark(text, 15, 23, 'codeblock');
+    assert.equal(out.text, 'Sign in first.\n```\naz login\n```\nThen deploy.');
+    const kinds = parseBlocks(out.text).map((b) => b.type);
+    assert.deepEqual(kinds, ['paragraph', 'code', 'paragraph']);
+  });
+
+  test('Exact text is still the one that goes inside a line', () => {
+    const out = applyMark('run az login now', 4, 12, 'code');
+    assert.equal(out.text, 'run `az login` now');
+  });
+
   test('a table arrives ready to fill in', () => {
     const out = applyMark('', 0, 0, 'table');
     assert.match(out.text, /\| Thing \| Value \|/);

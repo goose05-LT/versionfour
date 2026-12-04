@@ -12535,7 +12535,11 @@ const PALETTE = [
   { mark: 'ok', icon: 'tick', name: 'Do it this way', detail: 'The way that works' },
   { mark: 'bad', icon: 'cross', name: 'Never do this', detail: 'The way that breaks it' },
   { mark: 'table', icon: 'table', name: 'Table', detail: 'Label and value' },
-  { mark: 'code', icon: 'code', name: 'Command', detail: 'Exactly as typed' },
+  // The fenced block, not backticks around a word. The palette is the
+  // marks that shape whole lines; backticks inside a line are Exact
+  // text, on the strip in the card. This button said Command and gave
+  // you the other one.
+  { mark: 'codeblock', icon: 'code', name: 'Command', detail: 'On lines of its own' },
   { mark: 'link', icon: 'link', name: 'Link', detail: 'Somewhere else' },
   { mark: 'rule', icon: 'rule', name: 'Divider', detail: 'A line across' },
 ];

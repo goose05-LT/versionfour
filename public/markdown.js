@@ -577,6 +577,25 @@ export function applyMark(text, selectionStart, selectionEnd, mark) {
         end: end + rule.length,
       };
     }
+    // A command on lines of its own, fenced, which is what a button
+    // called Command has to produce. Backticks around a word are the
+    // other thing and they are on the strip, as Exact text.
+    //
+    // The lines that are selected go inside the fence rather than the
+    // fence going after them: what somebody has typed and then marked
+    // is the command, not something to put a command underneath.
+    case 'codeblock': {
+      const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+      const lineEnd = value.indexOf('\n', end) === -1 ? value.length : value.indexOf('\n', end);
+      const chunk = value.slice(lineStart, lineEnd);
+      const open = '```\n';
+      const marked = `${open}${chunk}\n\`\`\``;
+      return {
+        text: value.slice(0, lineStart) + marked + value.slice(lineEnd),
+        start: lineStart + open.length,
+        end: lineStart + open.length + chunk.length,
+      };
+    }
     case 'table': {
       const table = '\n| Thing | Value |\n| --- | --- |\n|  |  |\n';
       return {
