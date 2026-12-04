@@ -1,495 +1,29 @@
-/* The only file in VersionFour that contains a hex value. Everything else
-   reads these variables. */
-
-/* Two typefaces, served from /public/fonts rather than from a CDN.
-   The content security policy is default-src 'self' with no font-src of
-   its own, so a font from fonts.gstatic.com would be blocked and the
-   policy would have to be widened to let somebody else serve a file on
-   every page load. Self hosting also means the app renders the same with
-   no internet, which matters for a thing somebody opens at 2am during an
-   outage.
-
-   Both are variable fonts covering 400 to 700 in one file, so there is no
-   file per weight. The unicode-range lines are copied from the Google
-   Fonts css2 stylesheet the files came from, so the subsets and the ranges
-   cannot drift apart. See public/fonts/README.md, and the two OFL licences
-   beside the files. Do not hand edit a range. */
-
-@font-face {
-  font-family: Inter;
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/inter-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: Inter;
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/inter-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-
-/* The dark palette is written once here and applied by the two selectors
-   below, so there is one place a colour is ever typed. */
-:root {
-  /* Tell the browser which theme its own controls are drawn in.
-   *
-   * Glyn, 03/12/2026, looking at a document on the dark theme: "I dont
-   * like the date picker it is too XP looking."
-   *
-   * It was. Without color-scheme, Chrome draws every native control
-   * and every popup it owns in the legacy light skin, whatever the
-   * page around it is: the date field, the calendar that drops out of
-   * it, the select popups and the scrollbars. A white 2003 calendar on
-   * a near black page is not a styling choice anybody made, it is the
-   * default nobody turned off. One declaration here, redefined with
-   * the rest of the dark palette below, and the browser draws its own
-   * furniture to match. */
-  color-scheme: light;
-
-  /* Lindentech green. Glyn, 02/12/2026, with a supplied design system:
-     "Blue everywhere." So the green is down to the wordmark. It is
-     still defined here and nowhere else, because it is still the brand;
-     it is just no longer the colour of every button in the product. */
-  --brand: #9FCF67;
-  --brand-dark: #5B9B25;
-  /* The wordmark, which has to be legible on both themes. #4a7f1e is
-     4.8:1 on white; the light green is 9.4:1 on the dark surface. */
-  --brand-ink: var(--l-brand-ink);
-  --l-brand-ink: #4a7f1e;
-
-  /* The action colour: buttons, links, selection, focus, step numerals.
-     #2563EB is 5.3:1 as text on white AND carries white text at 5.3:1,
-     so the one blue works filled and as text, which the green never
-     managed. Hover goes darker to #1D4ED8, where white reaches 6.9:1,
-     so the same text colour holds in both states. */
-  --accent: #2563EB;
-  --accent-strong: #1D4ED8;
-  /* The accent as text. Dark mode needs its own: #2563EB on #111827 is
-     2.5:1 and unreadable, #60A5FA is 6.9:1. Same reasoning the green
-     needed, same shape of fix. */
-  --accent-text: var(--l-accent-text);
-  --accent-tint: var(--l-accent-tint);
-  --accent-line: var(--l-accent-line);
-  --l-accent-text: #2563EB;
-  --l-accent-tint: #EFF6FF;
-  --l-accent-line: #DBEAFE;
-  --on-accent: #ffffff;
-
-  /* Named, not literal. Dark has had --d-* names since it was written;
-     light had none, because nothing ever needed to ask for light while
-     dark was on. Print does: a dark page prints as white text on white
-     paper, since browsers drop the background and keep the ink. */
-  --ink: var(--l-ink);
-  --ink-soft: var(--l-ink-soft);
-  --ink-faint: var(--l-ink-faint);
-  --l-ink: #0F172A;
-  --l-ink-soft: #475569;
-  --l-ink-faint: #64748B;
-
-  --surface: var(--l-surface);
-  --surface-sunk: var(--l-surface-sunk);
-  --l-surface: #ffffff;
-  --l-surface-sunk: #F1F5F9;
-  /* Deeper than the cards on it, and that gap is the whole of light
-     mode's structure. The supplied design system asks for #F8FAFC here,
-     which against a #FFFFFF card is a 1.03 ratio: two whites, no edges,
-     everything flat. That is the exact fault this page colour was
-     changed to fix once already, so it keeps a deeper slate instead.
-     Recorded as a deliberate deviation in docs/DESIGN_ALIGNMENT_ASSESSMENT.md. */
-  --page: var(--l-page);
-  --border: var(--l-border);
-  --border-strong: var(--l-border-strong);
-  --l-page: #EEF2F7;
-  --l-border: #E2E8F0;
-  --l-border-strong: #CBD5E1;
-
-  --ok: var(--l-ok);
-  --warn: var(--l-warn);
-  --bad: var(--l-bad);
-  --ok-bg: var(--l-ok-bg);
-  --warn-bg: var(--l-warn-bg);
-  --bad-bg: var(--l-bad-bg);
-  --l-ok: #15803D;
-  --l-warn: #B45309;
-  --l-bad: #DC2626;
-  --l-ok-bg: #F0FDF4;
-  --l-warn-bg: #FFFBEB;
-  --l-bad-bg: #FEF2F2;
-
-  /* A command block. Dark in both themes and so, like the logo tile and
-     the document banner below, not redefined under the dark palette. A
-     terminal is a terminal: a block that is a pale card in light mode
-     and a dark card in dark mode stops looking like the thing it is
-     quoting. #E2E8F0 on #0F172A is 14.1:1. */
-  --code-bg: #0F172A;
-  --code-ink: #E2E8F0;
-  --code-edge: #1E293B;
-
-  /* The tile a vendor's logo sits on. White in both themes on purpose,
-     and so NOT redefined under the dark palette below: a mark drawn
-     for white paper disappears on a dark background, and recolouring
-     somebody else's trademark to fix that is altering it. Giving it a
-     tile is not. */
-  --logo-tile: #ffffff;
-
-  /* Three radii and a pill. The supplied design system asks for 6 on a
-     control, 8 on a card and 12 on a modal, which is a smaller card and
-     a flatter modal than this file had. Everything that is one of those
-     three things now reads one of these.
-
-     Three shapes keep their own number and are meant to: the 8px
-     progress bar, and the two small checkboxes at 13px and 14px. A 6px
-     radius on a 13px square is not a rounded corner, it is a blob. */
-  --radius-sm: 6px;       /* an input, a button, a chip with square ends */
-  --radius: 8px;          /* a card, a panel, anything with content in it */
-  --radius-lg: 12px;      /* a modal, and the furniture on a document sheet */
-  --radius-pill: 999px;   /* a chip, a toggle, a count */
-  --gap: 16px;
-  /* Two stops rather than one. A single 1px shadow at 6% on a page that
-     was almost the same colour as the card did nothing at all. */
-  --shadow: var(--l-shadow);
-  --l-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 1px rgba(15, 23, 42, 0.04);
-  /* For a surface that is genuinely above the page rather than on it,
-     which is a modal and nothing else. It was typed into the modal rule
-     in black, which is a colour this file does not otherwise use. */
-  --shadow-pop: var(--l-shadow-pop);
-  --l-shadow-pop: 0 8px 28px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
-
-  /* Inter first, then what was here before it. The fallbacks are not
-     decoration: a font file that fails to arrive must not leave the page
-     in Times New Roman. */
-  --font: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
-  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, "SF Mono", monospace;
-
-  /* The type scale, from the supplied design system. Ten sizes, each
-     with the one job named after it, so a new screen picks a role rather
-     than inventing a number.
-
-     Honest about the limit: the dense internals of this file still type
-     their own sizes, because a chip, a column header and a breadcrumb
-     are not roles in anybody's scale and forcing them into one would
-     cost the density these screens are good at. What is below is the
-     text a person reads, not every string on the screen.
-
-     One size from the supplied scale is missing on purpose: its 16/600
-     step. A step in the reference is a titled block. A step here is a
-     list item of prose with a numbered circle beside it, so 16/600
-     would set every instruction in semibold. Steps read at the prose
-     size, and the numeral carries the weight. */
-  --t-doc-title: 32px;    /* a document, which is the thing itself */
-  --t-page-title: 28px;   /* a screen, which is a way in to things */
-  --t-section: 22px;      /* a section of a document */
-  --t-subhead: 18px;      /* a card heading, a heading inside prose */
-  --t-doc-body: 15px;     /* prose, set a size above the application */
-  --t-body: 14px;         /* the application itself */
-  --t-button: 13px;       /* a control, which is a label and not prose */
-  --t-table: 13px;        /* a row, where the count matters more than the size */
-  --t-meta: 12px;         /* when it was synced, who wrote it, what it is */
-
-  /* Dark, named but not applied.
-
-     Every accent token has one. That is the whole of the fault Glyn
-     found: the greens were never given dark variants, only the text
-     one was, so on a near black page every filled button was bright
-     lime with dark ink on it and every link was lime. */
-  --d-ink: #F1F5F9;
-  --d-ink-soft: #CBD5E1;
-  --d-ink-faint: #94A3B8;
-  --d-surface: #111827;
-  --d-surface-sunk: #1E293B;
-  --d-page: #0B1120;
-  --d-border: #334155;
-  --d-border-strong: #475569;
-  --d-ok: #4ADE80;
-  --d-warn: #FBBF24;
-  --d-bad: #F87171;
-  --d-ok-bg: #0E2A1B;
-  --d-warn-bg: #2C2109;
-  --d-bad-bg: #331618;
-  --d-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --d-shadow-pop: 0 12px 36px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
-  --d-brand-ink: #9FCF67;
-  /* The fill stays #2563EB in both themes, because white on it is
-     5.3:1 either way and a button that changes colour with the theme
-     is a button nobody recognises. Only the text form and the tints
-     lighten. */
-  --d-accent-text: #60A5FA;
-  --d-accent-tint: #15233F;
-  --d-accent-line: #1E3A68;
-
-}
-
-/* Dark because the machine is set that way, unless somebody chose light. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --ink: var(--d-ink);
-    --ink-soft: var(--d-ink-soft);
-    --ink-faint: var(--d-ink-faint);
-    --surface: var(--d-surface);
-    --surface-sunk: var(--d-surface-sunk);
-    --page: var(--d-page);
-    --border: var(--d-border);
-    --border-strong: var(--d-border-strong);
-    --ok: var(--d-ok);
-    --warn: var(--d-warn);
-    --bad: var(--d-bad);
-    --ok-bg: var(--d-ok-bg);
-    --warn-bg: var(--d-warn-bg);
-    --bad-bg: var(--d-bad-bg);
-    --shadow: var(--d-shadow);
-    --shadow-pop: var(--d-shadow-pop);
-    --brand-ink: var(--d-brand-ink);
-    --accent-text: var(--d-accent-text);
-    --accent-tint: var(--d-accent-tint);
-    --accent-line: var(--d-accent-line);
-    color-scheme: dark;
-  }
-}
-
-/* Dark because somebody chose it, whatever the machine says. */
-:root[data-theme="dark"] {
-  --ink: var(--d-ink);
-  --ink-soft: var(--d-ink-soft);
-  --ink-faint: var(--d-ink-faint);
-  --surface: var(--d-surface);
-  --surface-sunk: var(--d-surface-sunk);
-  --page: var(--d-page);
-  --border: var(--d-border);
-  --border-strong: var(--d-border-strong);
-  --ok: var(--d-ok);
-  --warn: var(--d-warn);
-  --bad: var(--d-bad);
-  --ok-bg: var(--d-ok-bg);
-  --warn-bg: var(--d-warn-bg);
-  --bad-bg: var(--d-bad-bg);
-  --shadow: var(--d-shadow);
-  --shadow-pop: var(--d-shadow-pop);
-  --brand-ink: var(--d-brand-ink);
-  --accent-text: var(--d-accent-text);
-  --accent-tint: var(--d-accent-tint);
-  --accent-line: var(--d-accent-line);
-  color-scheme: dark;
-}
-
-* { box-sizing: border-box; }
-
-body {
-  margin: 0;
-  background: var(--page);
-  color: var(--ink);
-  font-family: var(--font);
-  /* 14px, down from 15px, because Inter has a taller x-height than Segoe
-     UI and sets about a size larger at the same number. The apparent
-     size of the application is unchanged; the measured one is smaller,
-     which is what buys the density back. */
-  font-size: var(--t-body);
-  line-height: 1.5;
-  /* Inter ships several alternates. tnum lines figures up in columns,
-     which a screen full of counts and dates needs. */
-  font-variant-numeric: tabular-nums;
-}
-
-/* --accent-text, which is defined once and overridden in BOTH dark
-   selectors. This was the brand colour with a dark override written
-   only inside the prefers-color-scheme media query, so somebody on a
-   light machine who chose Dark in the header got the dark shade on a
-   dark surface and the header's own choice was ignored.
-
-   Not anchors that are drawn as buttons: this rule is (0,2,1) in the
-   old form and beat .psa-button's (0,1,0), which turned the Open in
-   HaloPSA label the same colour as its own fill. */
-a:not(.psa-button) { color: var(--accent-text); }
-
-[hidden] { display: none !important; }
-
-/* Layout */
-
-.app-header {
-  display: flex;
-  align-items: center;
-  gap: var(--gap);
-  padding: 12px 24px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-}
-
-.brand-mark {
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-/* The one place Lindentech green survives. Glyn, 02/12/2026: "Blue
-   everywhere", which leaves the brand where a brand belongs, on the
-   name. A token rather than two rules, because the two rules had the
-   fault described above: the dark one was inside prefers-color-scheme
-   only, so a light machine plus Dark in the header kept the dark green
-   on near black. --brand-ink is set in both dark selectors. */
-.brand-mark span { color: var(--brand-ink); }
-
-.app-header nav {
-  display: flex;
-  gap: 4px;
-  margin-left: 16px;
-}
-
-/* The nav in four groups: the way in, who it is about, what we know,
-   and the settings. A hairline between them rather than a heading or a
-   menu, because the grouping is worth saying and is not worth a click.
-
-   .header-group and not .nav-group, which is taken: the client rail's
-   collapsible section heading is a .nav-group, and borrowing the name
-   gave the top nav an 11px uppercase letter spaced treatment meant for
-   something else entirely. Found by looking at it. */
-.header-group {
-  display: flex;
-  align-items: center;
-  /* Wrapping inside the group as well as between them. The nav used to
-     wrap link by link; grouping made each group one unbreakable flex
-     item, and the five item group is 457px, which ran a phone off the
-     side of its own screen. Measured at 390. */
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.header-group[hidden] { display: none; }
-.header-group + .header-group {
-  margin-left: 10px;
-  padding-left: 10px;
-  border-left: 1px solid var(--border);
-}
-
-/* Wrapped onto its own line the rule would sit at the start of a row
-   and separate nothing, so it comes off and the gap carries it. */
-@media (max-width: 1100px) {
-  .app-header nav { flex-wrap: wrap; row-gap: 2px; }
-  .header-group + .header-group { margin-left: 6px; padding-left: 6px; }
-}
-
-.app-header .spacer { flex: 1; }
-
-.identity {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  font-size: 13px;
-  line-height: 1.3;
-}
-
-.identity .who { font-weight: 600; }
-.identity .how { color: var(--ink-faint); }
-
-/* The application shell uses the window.
+/* VersionFour's own styles: the screens, which are its alone.
  *
- * This was a 1040px column centred in the viewport, which is the right
- * shape for a documentation site and the wrong one for an application: on
- * a 1900px screen it left 430px of nothing down each side and pushed the
- * section navigation into the middle of the page. Every SaaS application
- * worth copying pins its navigation to an edge and lets tables use the
- * width, because a table is read across and a paragraph is read down.
+ * The vocabulary underneath this file is not here any more. Fonts,
+ * the colour tokens, the dark palette, the shell, cards, modals,
+ * chips, forms, buttons, tables, empty states, notices and sign in
+ * live in lindentech-ui and are vendored into public/vendor, so
+ * VersionFour and Runway look like one company's products a year
+ * from now and not just on the day they launched.
  *
- * So the shell is full width and the prose is capped instead. Line length
- * still matters: .lede and the explanatory paragraphs stay at 64 to 80
- * characters, which is where reading speed stops improving.
+ * index.html loads public/vendor/tokens.css and public/vendor/base.css
+ * before this file, so a rule here overrides one there and never the
+ * other way round. Do not edit the vendored copies: change the system
+ * and run `node ../lindentech-ui/sync.js .`, which `npm run check`
+ * then verifies.
+ *
+ * The shared palette's hex values are in lindentech-ui's tokens.css
+ * now, which is the only file in the system that has any. This file
+ * has one block of its own, the --hero-* variables for the document
+ * banner, which are deliberately not any tint of the action colour
+ * and so cannot be derived from the shared tokens. They are declared
+ * on :root in one place, like everything else, and the reasoning is
+ * written beside them. A colour anywhere else in here is a mistake.
  */
-main {
-  max-width: none;
-  margin: 0;
-  padding: 24px 28px 64px;
-}
-
-/* Read down, so capped. Tables and grids are read across, so they are not. */
-main > p,
-.client-pane > p,
-.card > p {
-  max-width: 80ch;
-}
-
-.page-head {
-  display: flex;
-  align-items: baseline;
-  /* The row wraps. A title and three buttons is 454px of content on a
-     390px screen, and without this the buttons stayed on the title's
-     line and took the page off the side with them. margin-left: auto
-     below still sends them hard right when they fit, and drops them
-     onto a line of their own when they do not. */
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-/* The actions go hard right. They were sitting against the title, which
-   put "Open in HaloPSA" in the middle of nowhere: an action belongs
-   where actions are, not trailing the thing it acts on. */
-.page-head > .head-actions { margin-left: auto; }
-
-h1 { font-size: var(--t-page-title); margin: 0; font-weight: 600; letter-spacing: -0.018em; }
-h2 { font-size: var(--t-subhead); margin: 0 0 8px; font-weight: 600; letter-spacing: -0.008em; }
-
-.lede { color: var(--ink-soft); margin: 0 0 20px; max-width: 64ch; }
-
-/* Cards */
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  /* No shadow. The page is a deeper slate than the card on it and the
-     card has a border, so a shadow is a third way of saying the same
-     thing and it is the one that makes a screen of cards look soft.
-     --shadow stays for what genuinely floats: the sheet's furniture,
-     and --shadow-pop for the modal. */
-  padding: 20px;
-  margin-bottom: var(--gap);
-}
-
-/* A card whose only child is a table, so the table meets its edges.
-
-   The table scrolls sideways rather than the page, because a column of
-   client names is worth more than a page that fits: the clients table
-   is 858px at its narrowest and on a phone it used to drag the whole
-   document, header and all, off the side of the screen. Measured at
-   390.
-
-   Nothing in a flush card is positioned outside it, so there is no
-   popup for the scroll container to clip, and the 8px cell padding
-   keeps a focus ring off the edge. */
-.card.flush { padding: 0; overflow-x: auto; }
-
-/* And a table in a card that is not flush. Same reason, same answer:
-   the clients list and the overview both hold one wider than a phone.
-   :has rather than a wrapper div around every table in app.js, which
-   would be sixty edits to say one thing. */
-.card:has(> table) { overflow-x: auto; }
-
-/* Small print under a control. The Content Security Policy is script-src
-   and style-src 'self', so there are no inline style attributes anywhere in
-   index.html and these have to be classes. */
-.hint { font-size: 13px; margin: 0 0 8px; }
-.hint.centred { margin: 10px 0 0; text-align: center; }
-.wide { width: 100%; margin-top: 8px; }
 
 /* Checklists and inline labels, for the import filter. */
+
 .checklist {
   display: grid;
   gap: 6px;
@@ -520,6 +54,7 @@ input[type="checkbox"] {
 }
 
 /* Counts across the top of the preview. */
+
 .stat-row {
   display: flex;
   flex-wrap: wrap;
@@ -536,27 +71,39 @@ input[type="checkbox"] {
 }
 
 .stat .n { font-size: 20px; font-weight: 600; display: block; line-height: 1.2; }
+
 .stat .k { font-size: 12px; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.04em; }
+
 .stat.good .n { color: var(--ok); }
+
 .stat.warn .n { color: var(--warn); }
+
 .stat.bad .n { color: var(--bad); }
+
 .stat.ok .n { color: var(--ok); }
 
 /* A tile that is also the filter. The numbers were already there and
    already counted the right things, so they become the control rather
    than growing a second row of buttons that could disagree with them. */
+
 .stat.is-filter { cursor: pointer; }
+
 .stat.is-filter:hover { border-color: var(--border-strong); }
+
 .stat.is-filter[aria-pressed="true"] {
   border-color: var(--accent-strong);
   box-shadow: inset 0 -3px 0 var(--accent-strong);
 }
+
 /* A filter that would empty the table. The nought still has to be
    readable, so it is drawn and simply does not take the click. */
+
 .stat.is-filter.is-empty { cursor: default; opacity: 0.55; }
+
 .stat.is-filter.is-empty:hover { border-color: var(--border); }
 
 /* A field that changed, on the preview. */
+
 .change {
   display: block;
   font-family: var(--mono);
@@ -567,6 +114,7 @@ input[type="checkbox"] {
 .change b { color: var(--ink); font-weight: 600; }
 
 /* The integrations list: apps you add from. */
+
 .app-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -593,63 +141,41 @@ input[type="checkbox"] {
 }
 
 .app-card .app-name { font-weight: 600; font-size: 15px; }
+
 .app-card .app-cat {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--ink-faint);
 }
+
 .app-card .app-blurb { color: var(--ink-soft); font-size: 13.5px; margin: 0; }
 
 .scopes { display: flex; flex-wrap: wrap; gap: 4px; }
+
 .scopes .chip { font-weight: 500; font-size: 11px; }
 
 .app-card .app-actions { margin-top: auto; padding-top: 6px; display: flex; gap: 8px; }
 
 .app-state { font-size: 12.5px; color: var(--ink-faint); }
+
 .app-state.ok { color: var(--ok); }
+
 .app-state.bad { color: var(--bad); }
 
-/* The one generic modal. */
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  /* Slate, not the green tinted black this was. Nothing else in the
-     file carries a hue from the old palette and neither should the
-     thing that covers the whole screen. */
-  background: rgba(15, 23, 42, 0.55);
-  display: grid;
-  place-items: center;
-  padding: 20px;
-  z-index: 60;
-  overflow-y: auto;
-}
-
-.modal {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-pop);
-  width: min(520px, 100%);
-  padding: 20px;
-  max-height: calc(100dvh - 40px);
-  overflow-y: auto;
-}
-
-/* A dialog that is a screen rather than a question: a plan inclusion, a
-   standard. Two columns where there is room, one where there is not. */
-.modal.wide { width: min(920px, 100%); }
-
 /* A name and the chip saying whether it is a team, a role or a person. */
+
 .who-line { display: flex; align-items: center; gap: 8px; }
 
 /* A retired system is kept and shown, because it is part of why a standard
    says what it says. It is just not the first thing the eye lands on. */
+
 tr.is-retired td { opacity: 0.6; }
 
 /* A row changed on screen and not yet saved. Visible, because a screen
    full of pending changes that looks identical to a saved one is how
    somebody closes the tab and loses the lot. */
+
 .map-row.is-changed {
   box-shadow: inset 3px 0 0 var(--accent-strong);
   background: var(--surface-sunk);
@@ -676,6 +202,7 @@ tr.is-retired td { opacity: 0.6; }
 
 /* Process steps. The three origins have to be tellable apart at a glance:
    flattening them into one list loses the only thing that matters. */
+
 .steps { display: grid; gap: 8px; }
 
 .step {
@@ -689,12 +216,16 @@ tr.is-retired td { opacity: 0.6; }
 }
 
 .step.is-standard { border-left-color: var(--border-strong); }
+
 .step.is-overridden { border-left-color: var(--warn); }
+
 .step.is-extra { border-left-color: var(--accent-strong); }
+
 .step.is-removed {
   border-left-color: var(--bad);
   background: var(--surface-sunk);
 }
+
 .step.is-removed .step-title { text-decoration: line-through; color: var(--ink-faint); }
 
 .step-head {
@@ -703,26 +234,32 @@ tr.is-retired td { opacity: 0.6; }
   gap: 8px;
   flex-wrap: wrap;
 }
+
 .step-n {
   font-family: var(--mono);
   font-size: 12px;
   color: var(--ink-faint);
   min-width: 1.8em;
 }
+
 .step-title { font-weight: 600; flex: 1 1 auto; min-width: 0; }
+
 .step-detail { color: var(--ink-soft); font-size: 14px; }
 
 /* What the standard says, next to what this client does instead. */
+
 .step-was {
   font-size: 13px;
   color: var(--ink-faint);
   border-left: 2px solid var(--border);
   padding-left: 10px;
 }
+
 .step-why {
   font-size: 13px;
   color: var(--ink-soft);
 }
+
 .step-why b { color: var(--ink); font-weight: 600; }
 
 .step-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
@@ -735,6 +272,7 @@ tr.is-retired td { opacity: 0.6; }
   overflow: hidden;
   margin-bottom: 12px;
 }
+
 .meter-bar i {
   display: block;
   height: 100%;
@@ -754,348 +292,12 @@ tr.is-retired td { opacity: 0.6; }
   flex-wrap: wrap;
   cursor: pointer;
 }
+
 .process-row:hover { border-color: var(--accent-strong); }
+
 .process-row .pr-name { font-weight: 600; flex: 1 1 auto; min-width: 0; }
+
 .process-row .pr-meta { font-size: 13px; color: var(--ink-faint); }
-
-/* Chips */
-
-.chip {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 12px;
-  font-weight: 600;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-sunk);
-  color: var(--ink-soft);
-  white-space: nowrap;
-}
-
-.chip.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
-.chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
-.chip.bad { background: var(--bad-bg); color: var(--bad); border-color: transparent; }
-
-/* Forms and buttons */
-
-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 4px;
-  color: var(--ink-soft);
-}
-
-/* Every field that takes typing, by exception rather than by list.
- *
- * Glyn, 03/12/2026, on a document in dark mode: "I dont like the date
- * picker it is too XP looking."
- *
- * It was not a picker problem. This rule named four types, so the
- * date field, the minutes field and the search box at the top of the
- * app were never styled at all: 21px tall against 36px, square
- * corners against rounded, 13.3px Arial against the page font, and
- * the browser's own grey against our surface. Three raw controls in
- * among the styled ones.
- *
- * Named by what is excluded now, so the next type somebody reaches
- * for arrives dressed. Checkboxes, radios and file inputs have their
- * own treatment; buttons have a great deal of their own. */
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]),
-select {
-  width: 100%;
-  /* 36px, the same for both. An input and a select were 38.3 and 35.3,
-     so a filter bar never quite lined up. A min-height rather than
-     padding, because the two controls round their own line boxes
-     differently and no padding makes them agree. */
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-}
-
-/* The gap stays on the four that already had it. Widening the rule
-   above must not push a search box in a toolbar 12px down the page:
-   that would be a layout change arriving inside a colour fix.
- *
- * Still here, and it should still not be. Spacing between fields
- * belongs to the thing stacking them, not to the control. Taking it
- * off means giving every form in app.js a field wrapper to carry the
- * gap, which is a markup change across a dozen screens and deserves
- * its own commit. Glyn, 02/12/2026: noted, not done. */
-input[type="text"],
-input[type="email"],
-input[type="password"],
-select {
-  margin-bottom: 12px;
-}
-
-/* The little calendar and the spinner the browser draws inside the
-   field. color-scheme already makes them dark; this makes them the
-   same ink as everything else rather than a flat white glyph. */
-input[type="date"]::-webkit-calendar-picker-indicator {
-  cursor: pointer;
-  opacity: 0.65;
-}
-input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
-
-/* 2px at 2px offset, the same ring everywhere, in the one blue that
-   lightens for dark mode. --accent-strong would be #1D4ED8 on #0B1120,
-   which is a ring you have to go looking for. */
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-
-/* Three heights and nothing in between: 36 is a button, 32 is a button
-   in a toolbar, 28 is a button pretending to be a link. The label is
-   13/500, which is the design system's control size and is smaller and
-   lighter than the 14/600 this was. A control's label is a name, not
-   prose, and it was competing with the text it sat beside.
-
-   The heights come out of padding rather than a min-height, on purpose.
-   A min-height on the bare button element reaches every icon button in
-   the document toolbar, every item in the add-content palette and every
-   link in the top nav, all of which set their own padding and are not
-   36px tall by design. Padding only reaches the buttons that have not
-   said otherwise, which is exactly the set this is about. */
-/* a.row-open is here rather than in a rule of its own because it is a
-   button that happens to be a link. The name in a table row is
-   navigation, so where the thing it opens has an address it is an
-   anchor and middle click is the browser's job again, and it still has
-   to look like the button beside it. One rule, two selectors, the same
-   way button.link and a.link share theirs. */
-button,
-a.row-open {
-  font-family: inherit;
-  font-size: var(--t-button);
-  font-weight: 500;
-  /* Anchors are inline and underlined; buttons are neither, and these
-     two lines say nothing a button was not already doing. */
-  display: inline-block;
-  text-decoration: none;
-  /* A round 20px rather than 1.5, so the three tiers land on 36, 32 and
-     28 exactly instead of near them. 1.5 of 13px is 19.5, which Inter
-     rounds to 18.8, which is how a 36px button turns out 34.8. */
-  line-height: 20px;
-  padding: 7px 14px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--ink);
-  cursor: pointer;
-}
-
-button:hover:not(:disabled),
-a.row-open:hover { border-color: var(--accent-strong); }
-button:disabled { opacity: 0.55; cursor: default; }
-
-/* The action colour. White on #2563EB is 5.3:1 and white on the #1D4ED8
-   hover is 6.9:1, so the one text colour works in both states and in
-   both themes. The green this replaced could not do that: it needed
-   dark ink on the fill in light mode, which is why --on-brand existed. */
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  /* 600 where everything else is 500. A label reversed out of a solid
-     colour loses weight against it, and 500 at 13px on #2563EB reads
-     thin. The exception is deliberate and it is the only one. */
-  font-weight: 600;
-}
-
-/* The one place a full width primary is right: a sign in card is a
-   single column with one thing to do at the bottom of it. This used to
-   live on button.primary itself, which made every other primary in the
-   product full width as a side effect. */
-.signin-wrap button.primary { width: 100%; }
-
-button.primary:hover:not(:disabled) {
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
-}
-
-/* Navigation is anchors, not buttons, so middle click and "open in a
-   new tab" are the browser's job again. They are drawn as the buttons
-   they replaced, which is what the extra three lines are for. */
-button.link,
-a.link {
-  font: inherit;
-  font-weight: 600;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-soft);
-  text-decoration: none;
-  cursor: pointer;
-  /* The 28 tier. line-height is set again after the font shorthand,
-     which resets it. */
-  line-height: 20px;
-  padding: 4px 8px;
-}
-
-button.link[aria-current="true"],
-a.link[aria-current="true"] { color: var(--ink); background: var(--surface-sunk); }
-
-a.link:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-
-/* The 32 tier. It used to say 13px and 500 as well, which the base says
-   now, so all that is left of "small" is that it is smaller. */
-button.small { padding: 5px 10px; }   /* 32 */
-button.danger { color: var(--bad); }
-
-.divider {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 20px 0 16px;
-  color: var(--ink-faint);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.divider::before,
-.divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border);
-}
-
-/* Tables */
-
-table { width: 100%; border-collapse: collapse; font-size: var(--t-table); }
-
-th {
-  text-align: left;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-faint);
-  padding: 6px 10px;
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-td {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: top;
-}
-
-tr:last-child td { border-bottom: none; }
-
-td.mono, .mono { font-family: var(--mono); font-size: 12.5px; }
-td.when { color: var(--ink-soft); white-space: nowrap; }
-.muted { color: var(--ink-faint); }
-
-/* A line that is a finding rather than a footnote. Deployed and working
-   are different, and "2 not calling home" under a running agent count
-   must not read as quietly as the count above it. */
-.warn-text { color: var(--warn); font-size: 12.5px; }
-
-/* Honest empty states: absent is not empty, and they must not look alike. */
-
-.empty {
-  padding: 28px 20px;
-  text-align: center;
-  color: var(--ink-soft);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface-sunk);
-}
-
-.empty strong { display: block; color: var(--ink); margin-bottom: 4px; }
-
-/* Notices and toasts */
-
-.notice {
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
-  margin-bottom: 12px;
-  border: 1px solid transparent;
-}
-
-.notice.bad { background: var(--bad-bg); color: var(--bad); }
-.notice.ok { background: var(--ok-bg); color: var(--ok); }
-.notice.warn { background: var(--warn-bg); color: var(--warn); }
-
-#toasts {
-  position: fixed;
-  right: 16px;
-  bottom: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 50;
-}
-
-.toast {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--accent-strong);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow);
-  padding: 10px 14px;
-  font-size: 14px;
-  max-width: 340px;
-}
-
-.toast.bad { border-left-color: var(--bad); }
-
-/* Sign in */
-
-.signin-wrap {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 24px 16px;
-}
-
-.signin-wrap .card { width: 100%; max-width: 400px; margin: 0; }
-
-.signin-head { text-align: center; margin-bottom: 20px; }
-.signin-head h1 { font-size: 20px; }
-.signin-head p { color: var(--ink-soft); margin: 6px 0 0; font-size: 14px; }
-
-.secret-block {
-  font-family: var(--mono);
-  font-size: 13px;
-  word-break: break-all;
-  background: var(--surface-sunk);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px;
-  margin-bottom: 12px;
-}
-
-.toolbar {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
-.toolbar select, .toolbar input { width: auto; margin-bottom: 0; }
-
-@media (max-width: 640px) {
-  .app-header { padding: 10px 16px; flex-wrap: wrap; }
-  .app-header nav { margin-left: 0; order: 3; width: 100%; }
-  main { padding: 16px; }
-  table { font-size: var(--t-table); }
-}
 
 /* Phase 5: standards, the plan matrix and onboarding.
    No hex values here or anywhere else. Everything comes off the tokens at
@@ -1107,6 +309,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
   border-bottom: 1px solid var(--border);
   margin-bottom: 18px;
 }
+
 .tab {
   background: none;
   border: none;
@@ -1117,7 +320,9 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
   padding: 8px 14px;
   cursor: pointer;
 }
+
 .tab:hover { color: var(--ink); }
+
 .tab[aria-current="true"] {
   color: var(--ink);
   border-bottom-color: var(--accent-strong);
@@ -1133,6 +338,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
   flex-wrap: wrap;
   margin-bottom: 16px;
 }
+
 .filter-bar label { color: var(--ink-soft); font-size: 13px; }
 
 .split-cols {
@@ -1141,6 +347,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
   gap: var(--gap);
   align-items: start;
 }
+
 @media (max-width: 900px) {
   .split-cols { grid-template-columns: 1fr; }
 }
@@ -1148,6 +355,7 @@ td.when { color: var(--ink-soft); white-space: nowrap; }
 h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight: 600; }
 
 /* A standard, in the library. */
+
 .standard {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1158,16 +366,22 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   gap: 6px;
   margin-bottom: 8px;
 }
+
 .standard.is-overridden { border-left-color: var(--warn); }
+
 .standard.is-excluded {
   border-left-color: var(--bad);
   background: var(--surface-sunk);
 }
+
 .standard.is-excluded .standard-title { text-decoration: line-through; color: var(--ink-faint); }
 
 .standard-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+
 .standard-title { font-weight: 600; }
+
 .standard-why { color: var(--ink-soft); font-size: 13px; }
+
 .standard-meta {
   color: var(--ink-faint);
   font-size: 12px;
@@ -1178,6 +392,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 /* The weight, as a number somebody can argue with rather than a hidden
    multiplier. */
+
 .weight {
   font-family: var(--mono);
   font-size: 11px;
@@ -1188,6 +403,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 /* An exception: the reason is the point of it, so it is not a tooltip. */
+
 .exception {
   background: var(--surface-sunk);
   border-radius: var(--radius-sm);
@@ -1195,10 +411,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 13px;
   color: var(--ink-soft);
 }
+
 .exception b { color: var(--ink); font-weight: 600; }
 
 /* Score and coverage are shown together. A score without its coverage is a
    stale page that looks fresh. */
+
 .score-pair {
   display: flex;
   gap: 28px;
@@ -1206,13 +424,16 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   align-items: flex-end;
   margin-bottom: 18px;
 }
+
 .score-big {
   font-size: 40px;
   font-weight: 300;
   line-height: 1;
   color: var(--ink);
 }
+
 .score-big.none { font-size: 20px; color: var(--ink-faint); }
+
 .score-label { color: var(--ink-soft); font-size: 13px; margin-top: 4px; }
 
 .bar {
@@ -1224,9 +445,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   display: flex;
   min-width: 180px;
 }
+
 .bar i { display: block; height: 100%; }
+
 .bar .b-ok { background: var(--accent); }
+
 .bar .b-warn { background: var(--warn); }
+
 .bar .b-bad { background: var(--bad); }
 
 .domain-row {
@@ -1237,35 +462,52 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
+
 .domain-row:last-child { border-bottom: none; }
+
 .domain-row .n { font-family: var(--mono); font-size: 13px; text-align: right; }
+
 .domain-row .unassessed { color: var(--ink-faint); font-size: 12px; }
 
 /* The licensing grid. */
+
 .matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+
 .matrix th, .matrix td {
   border: 1px solid var(--border);
   padding: 7px 10px;
   text-align: left;
   vertical-align: top;
 }
+
 .matrix thead th { background: var(--surface-sunk); font-weight: 600; }
+
 .matrix tbody th { font-weight: 400; }
+
 .matrix tr.band th {
   background: var(--surface-sunk);
   font-weight: 600;
   color: var(--ink-soft);
 }
+
 .matrix td.cell { text-align: center; width: 140px; }
+
 .mark { font-size: 15px; line-height: 1; }
+
 .mark.yes { color: var(--ok); }
+
 .mark.no { color: var(--bad); }
+
 .mark.optional, .mark.addon { color: var(--warn); }
+
 /* Undecided is its own answer and is never drawn as a cross. */
+
 .mark.undecided { color: var(--ink-faint); font-size: 12px; font-style: italic; }
+
 .matrix .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
 
 /* Onboarding. */
+
 .run-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1276,11 +518,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   gap: 6px;
   cursor: pointer;
 }
+
 .run-card:hover { border-color: var(--border-strong); }
+
 .run-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+
 .run-head b { font-weight: 600; }
 
 .role-block { margin-bottom: 18px; }
+
 .role-head {
   display: flex;
   align-items: baseline;
@@ -1289,17 +535,24 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding-bottom: 6px;
   border-bottom: 1px solid var(--border);
 }
+
 .role-head b { font-weight: 600; }
 
 .step.is-done { border-left-color: var(--accent); }
+
 .step.is-blocked { border-left-color: var(--bad); background: var(--bad-bg); }
+
 .step.is-skipped { border-left-color: var(--ink-faint); background: var(--surface-sunk); }
+
 .step.is-skipped .step-title { text-decoration: line-through; color: var(--ink-faint); }
 
 /* Modal forms. Bare inputs and textareas get the same treatment as the
    typed ones above, so a new form does not have to remember a class. */
+
 .form label { margin-bottom: 10px; }
+
 .form label span { display: block; margin-bottom: 4px; font-weight: 600; }
+
 .form input,
 .form textarea,
 .form select {
@@ -1312,6 +565,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font: inherit;
   margin-bottom: 8px;
 }
+
 .form textarea { resize: vertical; min-height: 56px; }
 
 .form label.checkbox {
@@ -1320,12 +574,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   gap: 8px;
   font-weight: 400;
 }
+
 .form label.checkbox input { width: auto; margin: 0; }
+
 .form label.checkbox span { margin: 0; font-weight: 400; }
 
 /* Which clients one person may see. Three modes and a list, and the
    list is long: sixty five clients is the normal case, so it scrolls
    inside the modal rather than pushing the Save button off the page. */
+
 .access-mode {
   display: flex;
   align-items: flex-start;
@@ -1334,9 +591,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 400;
   cursor: pointer;
 }
+
 .access-mode input { width: auto; margin: 3px 0 0; }
+
 .access-mode span { display: block; margin: 0; }
+
 .access-mode strong { display: block; font-weight: 600; }
+
 .access-mode .muted { font-size: 0.86rem; }
 
 .form input.access-search { margin-bottom: 8px; }
@@ -1348,6 +609,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   border-radius: var(--radius-sm);
   padding: 4px;
 }
+
 .access-row {
   display: flex;
   align-items: center;
@@ -1358,8 +620,11 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 400;
   cursor: pointer;
 }
+
 .access-row:hover { background: var(--surface-sunk); }
+
 .access-row input { width: auto; margin: 0; }
+
 .access-row span { display: inline; margin: 0; font-weight: 400; }
 
 .modal-actions {
@@ -1372,10 +637,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 .clickable { cursor: pointer; }
+
 .clickable:hover { border-color: var(--border-strong); }
 
 /* An inclusion, explained. Included and out of scope are the two that matter
    and they are told apart by colour, not by reading the heading. */
+
 .section-block {
   border: 1px solid var(--border);
   border-left: 3px solid var(--border-strong);
@@ -1384,8 +651,11 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-bottom: 10px;
   background: var(--surface);
 }
+
 .section-block.is-included { border-left-color: var(--accent-strong); }
+
 .section-block.is-out-of-scope { border-left-color: var(--warn); }
+
 .section-block.is-empty { background: var(--surface-sunk); }
 
 .section-head {
@@ -1395,14 +665,18 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   flex-wrap: wrap;
   margin-bottom: 6px;
 }
+
 .section-head b { font-weight: 600; }
 
 .section-block ul { margin: 6px 0 0; padding-left: 20px; }
+
 .section-block li { margin-bottom: 4px; color: var(--ink); }
+
 .section-block .intro { color: var(--ink-soft); font-size: 13px; }
 
 /* An unwritten section says so. An empty Out of scope list would otherwise
    read as nothing being excluded, which is the opposite of the truth. */
+
 .section-block .unwritten {
   color: var(--ink-faint);
   font-size: 13px;
@@ -1416,16 +690,20 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
 }
+
 .link-row:last-child { border-bottom: none; }
+
 .link-row .kind {
   font-family: var(--mono);
   font-size: 11px;
   color: var(--ink-faint);
   min-width: 70px;
 }
+
 .link-row a { color: var(--accent-strong); }
 
 /* The row name in the grid is a way in, so it has to look like one. */
+
 .matrix th .row-open {
   background: none;
   border: none;
@@ -1439,6 +717,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
 }
+
 .matrix th .row-open:hover { text-decoration-color: var(--accent-strong); }
 
 .matrix th .flag {
@@ -1450,9 +729,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 /* Ticks, not words. The guide's own legend is a tick, PAYG and No, so the
    grid reads the way the client-facing document does. */
+
 .mark.yes::before { content: "\2713"; font-size: 17px; }
+
 .mark.no::before { content: "\2717"; font-size: 15px; }
+
 .mark.yes, .mark.no { font-size: 0; }
+
 .mark.payg, .mark.quoted { color: var(--warn); font-weight: 600; font-size: 11px; }
 
 .legend {
@@ -1463,10 +746,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 12px;
   color: var(--ink-soft);
 }
+
 .legend span { display: flex; align-items: center; gap: 6px; }
 
 /* The import preview. Anything the file said that we could not read is the
    most interesting thing on the screen. */
+
 .preview-block {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -1474,6 +759,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-bottom: 10px;
   background: var(--surface);
 }
+
 .preview-block.warn { border-color: var(--warn); background: var(--warn-bg); }
 
 .pick-list {
@@ -1484,6 +770,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 8px 10px;
   margin-bottom: 10px;
 }
+
 .pick-list label {
   display: flex;
   align-items: center;
@@ -1492,6 +779,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-bottom: 2px;
   padding: 2px 0;
 }
+
 .pick-list input { width: auto; margin: 0; }
 
 .map-row {
@@ -1502,28 +790,35 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
+
 .map-row:last-child { border-bottom: none; }
+
 .map-row select, .map-row input { margin: 0; }
+
 @media (max-width: 900px) {
   .map-row { grid-template-columns: 1fr; }
 }
 
 /* A filter bar is a row, not a stack. The generic select rule makes every
    select full width, which is right in a form and wrong here. */
+
 .filter-bar select,
 .filter-bar input {
   width: auto;
   min-width: 160px;
   margin-bottom: 0;
 }
+
 .filter-bar label { margin-bottom: 0; white-space: nowrap; }
 
 /* A plan and its value on one line, with the dropdowns aligned so a column
    of decisions can be read down rather than hunted for. */
+
 .pick-list label > span:first-child {
   flex: 1 1 auto;
   min-width: 10rem;
 }
+
 .pick-list label select {
   flex: 0 0 11rem;
   width: 11rem;
@@ -1531,6 +826,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 /* A label for a block of checkboxes, which is not a <label> for one control. */
+
 .form .field-label,
 .field-label {
   display: block;
@@ -1542,12 +838,14 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 /* The theme picker in the header. A segmented control rather than a single
    toggle, because System is a real choice and not the absence of one. */
+
 .theme-picker {
   display: inline-flex;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
+
 .theme-picker button {
   background: none;
   border: none;
@@ -1558,8 +856,11 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 4px 9px;
   cursor: pointer;
 }
+
 .theme-picker button:last-child { border-right: none; }
+
 .theme-picker button:hover { color: var(--ink); background: var(--surface-sunk); }
+
 .theme-picker button[aria-pressed="true"] {
   background: var(--accent-strong);
   color: var(--surface);
@@ -1569,9 +870,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* The header grew a theme picker and ran off the right-hand edge on a
    narrower window. It wraps now, and the nav is allowed to take the second
    line rather than squeezing everything else out of the first. */
+
 .app-header { flex-wrap: wrap; }
+
 .app-header nav { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; }
+
 .app-header .identity { min-width: 0; }
+
 .app-header .identity .how {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1584,6 +889,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    cut short. Which you are decides whether half this product's controls
    are drawn for you, so it is the part that must survive a narrow
    window. */
+
 .how-line {
   display: flex;
   align-items: baseline;
@@ -1603,7 +909,9 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* --brand-text, not --brand-dark: this is text, and --brand-text is the
    one that is overridden in both dark selectors. The comment above the
    anchor rule explains what happens to anybody who forgets. */
+
 .role.is-admin { color: var(--accent-text); }
+
 .app-header .spacer { flex: 0 1 auto; }
 
 @media (max-width: 1100px) {
@@ -1613,6 +921,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* Project means out of scope and quoted separately, so it must not read like
    one of the "you get this" answers. Bracketed and in the warning colour,
    distinct from the plain word PAYG beside it. */
+
 .mark.project {
   color: var(--warn);
   font-weight: 600;
@@ -1621,17 +930,22 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   border-radius: var(--radius-sm);
   padding: 1px 6px;
 }
+
 .legend .mark.project { padding: 0 4px; }
 
 /* The marks are the vocabulary, so they render anywhere: in a grid cell, in
    the legend beside the word, and on a client's row. Only the cell sizing
    belongs to the table. */
+
 .matrix td.cell .mark { display: inline-block; }
+
 .legend .mark { font-size: 14px; }
+
 .legend .mark.yes::before, .legend .mark.no::before { font-size: 15px; }
 
 /* "Quoted project" is two words in a 140px cell, so it wraps rather than
    pushing the column wider than the plan names above it. */
+
 .matrix td.cell .mark.project {
   white-space: normal;
   line-height: 1.25;
@@ -1639,6 +953,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 /* A checkbox that sits inline in a toolbar, beside the selects. */
+
 .toolbar label.inline {
   display: inline-flex;
   align-items: center;
@@ -1648,6 +963,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   white-space: nowrap;
   color: var(--ink-soft);
 }
+
 .toolbar label.inline input { width: auto; margin: 0; }
 
 /* --- the client page ------------------------------------------------------
@@ -1656,6 +972,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    client page cannot drift away from the screens it draws together. */
 
 .header-search { margin: 0; flex: 0 1 260px; min-width: 140px; }
+
 .header-search input {
   width: 100%;
   margin: 0;
@@ -1668,6 +985,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    columns as the card has room for. Not a table. A table spreads two
    columns across whatever width it is given, which put the label 959px
    from its own value. */
+
 .facts {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
@@ -1692,12 +1010,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 }
 
 .client-head { display: grid; gap: 2px; }
+
 .client-head h1 { margin: 0; }
+
 .client-head .link { justify-self: start; padding: 0; font-size: 13px; }
 
 /* The section navigation sits against the left edge of the content, and
    the pane takes the rest. A wider rail than 200px, because "Technical
    Account Manager" and "Clients and sites" were both wrapping. */
+
 /* The facts that are true wherever you are on this client. They were a
    run-on line of "Managed Services - Corporate Clients - Managed Services
    - Premium - Halo 43", which is four different kinds of fact with no
@@ -1705,6 +1026,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    three somebody needs at 2am: who to call, what they bought, who owns
    the relationship. Where the client came from moved to Overview, which
    is where you go when you are asking that question. */
+
 .client-facts {
   display: flex;
   flex-wrap: wrap;
@@ -1728,16 +1050,20 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 600;
   color: var(--ink);
 }
+
 /* Nobody assigned is a fact worth reading as one, rather than a blank that
    could mean the screen failed to load it. */
+
 .client-facts dd.none { font-weight: 400; color: var(--ink-faint); }
 
 /* The way out into the system of record. An action somebody takes, so it
    is a button beside the other actions rather than a link in a sentence.
    One per system this client is actually joined to. */
+
 /* Filled, because it is the one thing on this header somebody actually
    clicks, and an outlined button next to an outlined chip next to an
    outlined card is a page with no focal point. */
+
 .psa-button {
   display: inline-flex;
   align-items: center;
@@ -1751,11 +1077,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 600;
   text-decoration: none;
 }
+
 .psa-button::after {
   content: "\2197";
   opacity: 0.7;
   font-weight: 400;
 }
+
 .psa-button:hover {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
@@ -1771,6 +1099,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* On a very wide screen the pane stops growing rather than stretching a
    two-column table across a metre of glass. The nav stays left either way,
    which is the thing that was wrong. */
+
 @media (min-width: 1700px) {
   .client-layout { grid-template-columns: 220px minmax(0, 1440px); }
 }
@@ -1805,8 +1134,10 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 14px;
   cursor: pointer;
 }
+
 .client-nav button:hover,
 .client-nav a:hover { background: var(--surface-sunk); color: var(--ink); }
+
 .client-nav button[aria-current="true"],
 .client-nav a[aria-current="true"] {
   background: var(--surface-sunk);
@@ -1814,8 +1145,10 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-weight: 600;
   box-shadow: inset 2px 0 0 var(--accent-strong);
 }
+
 /* A count nobody has established and a count of zero are different facts, so
    the second is drawn and the first is simply absent. */
+
 .client-nav .n {
   font-family: var(--mono);
   font-size: 12px;
@@ -1836,6 +1169,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    items are indented, so children sit visibly under their parent. Size
    is the one channel left pointing the wrong way, and that is fine once
    the other three agree. */
+
 .client-nav .nav-group {
   display: flex;
   align-items: center;
@@ -1862,11 +1196,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   cursor: pointer;
   text-align: left;
 }
+
 .client-nav .nav-group:first-child { margin-top: 0; }
 
 /* Expand all or collapse all. Quiet, right aligned and above the
    groups, because it is a convenience rather than one of the places you
    can go. */
+
 .client-nav .nav-all {
   justify-content: flex-end;
   margin: 0 0 8px;
@@ -1878,24 +1214,35 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   font-size: 12px;
   cursor: pointer;
 }
+
 .client-nav .nav-all:hover { color: var(--accent-text); background: none; }
+
 /* It sits before the first group, so that group is no longer the first
    child and has to be told not to push away from it. */
+
 .client-nav .nav-all + .nav-group { margin-top: 0; }
+
 .client-nav .nav-group:hover { border-color: var(--accent-strong); }
+
 /* The children of an open group, indented so the band above them reads
    as what they belong to. */
+
 .client-nav .nav-group[aria-expanded="true"] + button { margin-top: 2px; }
+
 .client-nav button:not(.nav-group),
 .client-nav a:not(.nav-group) { margin-left: 10px; width: calc(100% - 10px); }
+
 .client-nav .nav-group .chev {
   font-size: 10px;
   color: var(--ink-faint);
   transition: transform 120ms ease;
 }
+
 .client-nav .nav-group[aria-expanded="false"] .chev { transform: rotate(-90deg); }
+
 /* A closed group holding the section you are on would hide where you are,
    so the group says it instead. */
+
 .client-nav .nav-group .here {
   font-size: 10px;
   letter-spacing: 0;
@@ -1913,7 +1260,9 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* A section that is planned rather than built. Visible, because hiding it
    makes the page look finished, and quiet, because it is not where the
    work is today. */
+
 .client-nav button.is-soon { color: var(--ink-faint); }
+
 .client-nav button.is-soon .n { font-style: italic; }
 
 .nav-note {
@@ -1933,12 +1282,14 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    the screen with it. min-width 0 puts the section back inside its
    track, and the scroll then happens in the card that holds the table,
    which is where it belongs. */
+
 .client-pane > * { min-width: 0; }
 
 /* The overview is a handful of short cards. Stacked, each one was a strip
    of text across a screen and a half of nothing. Side by side where there
    is room, and `start` so a short card does not stretch to match a tall
    one next to it. */
+
 .client-pane.is-overview {
   grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
   align-items: start;
@@ -1948,12 +1299,16 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
    the column that grows, because it is the one that will carry a sentence.
    Left alone, the inclusion name took half the table and everything worth
    reading was pushed to the right of it. */
+
 .inclusion-table th:nth-child(1),
 .inclusion-table td:nth-child(1) { width: 26%; }
+
 .inclusion-table th:nth-child(2),
 .inclusion-table td:nth-child(2) { width: 14%; }
+
 .inclusion-table th:nth-child(4),
 .inclusion-table td:nth-child(4) { width: 12%; }
+
 .inclusion-table th:nth-child(5),
 .inclusion-table td:nth-child(5) { width: 1%; white-space: nowrap; }
 
@@ -1965,6 +1320,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 /* One relationship between two assets. The far asset's name is the
    button, because following it is the usual reason to be reading one. */
+
 .link-row {
   display: flex;
   align-items: center;
@@ -1973,10 +1329,12 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 6px 0;
   border-top: 1px solid var(--border);
 }
+
 .link-row:first-of-type { border-top: 0; }
 
 /* The type ahead on the link dialog. Capped, because a client with a
    thousand assets would otherwise push the buttons off the screen. */
+
 .pick-list {
   display: grid;
   gap: 2px;
@@ -1987,6 +1345,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 6px;
   background: var(--surface-sunk);
 }
+
 .pick-list button { text-align: left; }
 
 /* --- documents ------------------------------------------------------------- */
@@ -1996,6 +1355,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 /* A document row is an anchor, because opening one in a new tab is
    the most ordinary thing somebody wants to do with a list of
    documents. It is drawn exactly as the div it replaced. */
+
 .doc {
   color: inherit;
   text-decoration: none;
@@ -2007,12 +1367,17 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   background: var(--surface);
   padding: 10px 12px;
 }
+
 .doc.is-empty { border-left-color: var(--warn); }
+
 .doc.is-overdue { border-left-color: var(--bad); }
+
 .doc.is-draft { border-left-color: var(--ink-faint); }
 
 .doc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
 .doc-title { font-weight: 600; flex: 1 1 auto; min-width: 0; }
+
 .doc-meta { color: var(--ink-faint); font-size: 12px; }
 
 .doc-section {
@@ -2020,16 +1385,21 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding-top: 10px;
   margin-top: 10px;
 }
+
 .doc-section:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+
 .doc-section h4 { margin: 0 0 4px; font-size: 14px; }
+
 /* Written as plain text and rendered as plain text. Nothing stored here is
    markup, so there is nothing to sanitise. */
+
 .doc-section p.body {
   margin: 0;
   white-space: pre-wrap;
   color: var(--ink);
   line-height: 1.5;
 }
+
 .doc-section p.unwritten {
   margin: 0;
   color: var(--ink-faint);
@@ -2043,7 +1413,9 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   padding: 6px 0;
   border-top: 1px solid var(--border);
 }
+
 .version-row:first-child { border-top: 0; }
+
 .version-row .v { font-family: var(--mono); font-size: 12px; color: var(--ink-faint); }
 
 /* --- search ----------------------------------------------------------------- */
@@ -2056,6 +1428,7 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
    A grid rather than a row, because a result now has a third line:
    where in the thing the words actually were. */
+
 .search-hit {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -2066,10 +1439,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: inherit;
   text-decoration: none;
 }
+
 .search-hit:first-of-type { border-top: 0; }
+
 .search-hit:hover { background: var(--surface-sunk); }
+
 .search-hit .what { font-weight: 600; }
+
 .search-hit .where { color: var(--ink-faint); font-size: 13px; }
+
 .search-hit .doc-hit { grid-column: 1 / -1; }
 
 /* --- the Import rail: one block per integration ------------------------
@@ -2096,13 +1474,19 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   color: var(--surface);
   background: var(--ink-faint);
 }
+
 .integ-mark[data-category="PSA"] { background: var(--accent-strong); }
+
 .integ-mark[data-category="RMM"] { background: var(--ok); }
+
 .integ-mark[data-category="Security"] { background: var(--bad); }
+
 .integ-mark[data-category="Network"] { background: var(--warn); }
 
 /* On a card heading the mark sits beside the name at heading size. */
+
 h2 > .integ-mark { width: 24px; height: 24px; flex-basis: 24px; font-size: 13px; }
+
 h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 
 /* --- the Integrations catalogue ---------------------------------------
@@ -2117,16 +1501,21 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   cursor: pointer;
   width: 100%;
 }
+
 .app-card.is-open:hover { border-color: var(--border-strong); background: var(--surface-sunk); }
+
 .app-card.is-open:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
 /* The mark sits beside the name on the card and in the page heading. */
+
 .app-head { display: flex; align-items: center; gap: 8px; }
 
 #integration-head .page-head h1 { display: flex; align-items: center; gap: 10px; }
+
 #integration-head .page-head h1 > .integ-mark {
   width: 28px; height: 28px; flex-basis: 28px; font-size: 15px;
 }
+
 #integration-head > button.link { margin-bottom: 4px; }
 
 /* A vendor's own mark where we hold one, sitting on top of the initial
@@ -2135,6 +1524,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
    On a light tile in both themes, deliberately. A logo drawn for white
    paper disappears on a dark background, and recolouring somebody's
    mark to fix that is altering it. A tile is not. */
+
 .integ-logo {
   position: absolute;
   inset: 0;
@@ -2145,11 +1535,13 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   border-radius: inherit;
   background: var(--logo-tile);
 }
+
 .integ-mark { position: relative; overflow: hidden; }
 
 /* Bigger on a catalogue card than in the rail. The card is the screen
    you scan to find a vendor, and 20px of logo is not something you
    scan. */
+
 .app-card .app-head .integ-mark {
   width: 32px;
   height: 32px;
@@ -2160,6 +1552,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 /* Choosing which Halo client is us. One row per match: who they are on
    the left, the button that writes it down on the right. Inside
    .pick-list, which already caps the height and scrolls. */
+
 .pick-row {
   display: flex;
   align-items: center;
@@ -2168,6 +1561,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
   padding: 6px 2px;
   border-top: 1px solid var(--border);
 }
+
 .pick-row:first-of-type { border-top: 0; }
 
 /* --- knowledge documents --------------------------------------------------- */
@@ -2175,11 +1569,14 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 /* A document takes the width while it is open. The rail is where you
    were, and a knowledge document read down a 700px column is the narrow
    frame the brief was written about. */
+
 .client-layout.reading { grid-template-columns: minmax(0, 1fr); }
+
 .client-layout.reading .client-nav { display: none; }
 
 /* Edited where it is read, at the width of the page, rather than in a
    dialog narrower than the thing it is editing. */
+
 .doc-heading-input {
   font-size: 16px;
   font-weight: 600;
@@ -2199,9 +1596,11 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 
 /* The one section that must never reach a client report, marked where
    somebody is typing rather than in a setting nobody opens. */
+
 .doc-section.is-internal { border-left: 3px solid var(--warn); padding-left: 10px; }
 
 /* Applies everywhere, on a client's page. Visibly not that client's. */
+
 .doc.is-universal { border-left-color: var(--accent-strong); }
 
 /* Doing it differently, and the thing that is no longer done.
@@ -2212,9 +1611,11 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
  * one. .is-replaced is the universal guide on that client's page, and
  * its title is struck through, because the row is there to say which
  * standard they depart from and not to be followed. */
+
 .doc.is-exception { border-left-color: var(--accent); }
 
 .doc.is-replaced { border-left-color: var(--bad); }
+
 .doc.is-replaced .doc-title {
   text-decoration: line-through;
   text-decoration-thickness: 1px;
@@ -2224,6 +1625,7 @@ h2:has(> .integ-mark) { display: flex; align-items: center; gap: 10px; }
 /* What it is instead of, under the title on either row. Not .muted:
  * this is the most important line on the row, and the soft ink is for
  * the lines that are not. */
+
 .doc-instead {
   font-size: 13px;
   color: var(--accent-text);
@@ -2263,6 +1665,7 @@ button.tag.clickable { cursor: pointer; }
 
 /* Every input is width: 100% by default, which here would put the
    count on a line of its own. */
+
 .finder-search {
   flex: 1 1 260px;
   min-width: 0;
@@ -2280,16 +1683,19 @@ button.tag.clickable { cursor: pointer; }
 /* The number on a chip. The whole point of the row is that the shape
    of the documentation is readable in one line, so the counts line up
    rather than wandering with the digits. */
+
 .tag .n {
   margin-left: 6px;
   font-weight: 600;
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
 }
+
 .tag.on .n { opacity: 1; }
 
 /* Between the kinds and the tags, which are two different questions
    on one row. */
+
 .tag-split {
   width: 1px;
   align-self: stretch;
@@ -2299,10 +1705,12 @@ button.tag.clickable { cursor: pointer; }
 }
 
 button.tag.warn { color: var(--warn); border-color: var(--warn-bg); background: var(--warn-bg); }
+
 button.tag.bad { color: var(--bad); border-color: var(--bad-bg); background: var(--bad-bg); }
 
 /* Chosen beats coloured. Written after the two above and with a class
    more, or a warn chip would look the same on as off. */
+
 button.tag.on,
 button.tag.warn.on,
 button.tag.bad.on {
@@ -2316,7 +1724,9 @@ button.tag.bad.on {
  * details and summary rather than a div and a click handler: the
  * keyboard, the screen reader and the browser's own find-in-page all
  * understand one and none of them understand the other. */
+
 .doc-group { border-top: 1px solid var(--border); }
+
 .doc-group:first-of-type { border-top: 0; }
 
 .doc-group > summary {
@@ -2329,7 +1739,9 @@ button.tag.bad.on {
   /* Our own mark, below, in both browsers' spellings. */
   list-style: none;
 }
+
 .doc-group > summary::-webkit-details-marker { display: none; }
+
 .doc-group > summary::marker { content: ''; }
 
 .doc-group > summary::before {
@@ -2342,12 +1754,15 @@ button.tag.bad.on {
   border-bottom: 4px solid transparent;
   transition: transform 120ms ease;
 }
+
 .doc-group[open] > summary::before { transform: rotate(90deg); }
 
 .doc-group > summary:hover { color: var(--accent-text); }
+
 .doc-group > summary:hover::before { border-left-color: var(--accent); }
 
 .doc-group-name { flex: 1 1 auto; min-width: 0; }
+
 .doc-group > .doc-list { padding: 0 0 12px; }
 
 /* Why this row is in the list.
@@ -2356,12 +1771,15 @@ button.tag.bad.on {
  * a sentence three screens down that nothing on the row shows. Saying
  * where, and quoting it, is the difference between a result and a
  * result somebody believes. */
+
 .doc-hit { font-size: 12px; }
+
 .doc-hit-where {
   color: var(--ink-faint);
   font-weight: 600;
   margin-right: 6px;
 }
+
 .doc-hit-quote { color: var(--ink-soft); font-style: italic; }
 
 mark {
@@ -2379,6 +1797,7 @@ mark {
 }
 
 /* A title typed at the size it will be read at. */
+
 .doc-title-input {
   width: 100%;
   font-size: 22px;
@@ -2389,6 +1808,7 @@ mark {
 .doc-summary-input { width: 100%; }
 
 /* What the headings will be, before the document exists. */
+
 .doc-preview {
   margin: 14px 0;
   border: 1px dashed var(--border);
@@ -2416,6 +1836,7 @@ mark {
  */
 
 .mode-bar { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 4px; }
+
 .mode-bar button[aria-pressed="true"] {
   background: var(--surface-sunk);
   border-color: var(--accent-strong);
@@ -2423,6 +1844,7 @@ mark {
 }
 
 .doc-section { padding: 14px 0; border-top: 1px solid var(--border); }
+
 .doc-section:first-of-type { border-top: 0; }
 
 .doc-section-title {
@@ -2432,19 +1854,26 @@ mark {
 }
 
 /* Prose has a measure. Everything that is read across does not. */
+
 .md { max-width: 76ch; }
+
 .md .md-table,
 .md .md-code { max-width: none; }
 
 .md h4 { font-size: 15px; margin: 18px 0 4px; }
+
 .md h5 { font-size: 14px; margin: 16px 0 4px; }
+
 .md h6 { font-size: 13px; margin: 14px 0 4px; color: var(--ink-faint); }
 
 .md .md-p { margin: 0 0 10px; line-height: 1.65; white-space: pre-wrap; }
+
 .md .md-list { margin: 0 0 10px; padding-left: 22px; line-height: 1.6; }
+
 .md .md-list li { margin: 2px 0; }
 
 .md .md-checks { list-style: none; margin: 0 0 10px; padding: 0; }
+
 .md .md-checks li {
   display: flex;
   align-items: baseline;
@@ -2452,9 +1881,11 @@ mark {
   padding: 3px 0;
   line-height: 1.5;
 }
+
 /* A square, not a checkbox. Nothing on a document is tickable: the
    tick belongs to a process run, which has a client, a person and a
    date to hang it on. */
+
 .md .md-box {
   flex: none;
   width: 13px;
@@ -2464,10 +1895,12 @@ mark {
   border-radius: 3px;
   display: inline-block;
 }
+
 .md .md-box.is-marked {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
 }
+
 .md .md-checks .is-done { color: var(--ink-faint); text-decoration: line-through; }
 
 .md .md-quote {
@@ -2502,6 +1935,7 @@ mark {
    has a solid background rather than a translucent one, and it is the
    reason the button is there: nobody should have to read a 120
    character command across to the end to run it. */
+
 .md .md-copy {
   position: sticky;
   float: right;
@@ -2519,27 +1953,32 @@ mark {
   color: var(--code-ink);
   opacity: 0.75;
 }
+
 .md .md-copy:hover:not(:disabled) {
   opacity: 1;
   border-color: var(--code-ink);
 }
+
 .md .md-code code { font-family: var(--mono); font-size: var(--t-table); }
+
 .md code { font-family: var(--mono); font-size: 0.92em; }
 
 .md .md-table { width: 100%; margin: 0 0 12px; }
+
 .md .md-table th, .md .md-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
 
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
 
-
-
 /* The line under a list of things to confirm, saying where they get
    confirmed. */
+
 .doc-note { margin-top: 6px; font-size: 13px; }
 
 /* The how-to, inside the step somebody is ticking. Indented so it
    reads as belonging to the step rather than as the next one. */
+
 .step-howto { margin-top: 8px; }
+
 .step-howto-body {
   margin-top: 8px;
   padding: 10px 12px;
@@ -2547,6 +1986,7 @@ mark {
   background: var(--surface-sunk);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
+
 .step-howto-head {
   margin: 10px 0 2px;
   font-size: 13px;
@@ -2554,7 +1994,9 @@ mark {
   letter-spacing: 0.04em;
   color: var(--ink-faint);
 }
+
 .step-howto-head:first-child { margin-top: 0; }
+
 /* --- a document --------------------------------------------------------------
  *
  * Glyn, 27/11/2026, looking at the previous attempt: "gross. Sorry,
@@ -2605,6 +2047,7 @@ mark {
  * on his monitor left about a third of the screen empty on each side
  * and put the document back in the column this redesign was supposed to
  * get it out of. The sheet takes the width it is given. */
+
 /* The document workspace.
  *
  * Changed 03/12/2026, to the brief Glyn supplied. One white panel with
@@ -2617,6 +2060,7 @@ mark {
  * measure that matters is on the paragraphs, further down, and not on
  * the tables, the command blocks or the screenshots. That was the whole
  * argument the last two times a cap went in and came out again. */
+
 /* The workspace, centred.
  *
  * It used to fill the pane, so on a wide monitor the document ran from
@@ -2630,6 +2074,7 @@ mark {
  * and never grows to a corridor on a 4K screen. The text inside stays
  * left aligned: centring a document's workspace and centring its
  * paragraphs are different things and only the first was asked for. */
+
 .doc-page {
   --doc-pad: 40px;
   max-width: 1440px;
@@ -2649,6 +2094,7 @@ mark {
 
 /* The banner and the row of facts under it run the whole width, the
    rail included. */
+
 .doc-hero,
 .doc-metarow { grid-column: 1 / -1; }
 
@@ -2657,7 +2103,9 @@ mark {
    which is sticky and would carry a short line up and down the page
    with it. 32px of air on each side of it: the column gap on the rail
    side, the sheet's own padding on the article side. */
+
 .doc-page > .doc-sheet { padding: 28px 32px 44px var(--doc-pad); border-right: 1px solid var(--border); }
+
 .doc-rail { padding: 28px var(--doc-pad) 44px 0; }
 
 @media (max-width: 1040px) {
@@ -2672,6 +2120,7 @@ mark {
 
 /* Where you were, and the things you can do to the document as a whole.
    Off the sheet, because none of them is part of the document. */
+
 .doc-crumb {
   display: flex;
   align-items: center;
@@ -2679,7 +2128,9 @@ mark {
   gap: 6px;
   margin-bottom: 12px;
 }
+
 .doc-crumb button { white-space: nowrap; }
+
 .doc-crumb .spacer { flex: 1 1 auto; }
 
 /* Where this document sits, and the way back up it.
@@ -2689,6 +2140,7 @@ mark {
  * they are underlined on hover, which is what a link looks like
  * everywhere else, rather than grey text in a borderless button that
  * reads as disabled until you put the mouse on it. */
+
 .doc-trail {
   display: flex;
   align-items: center;
@@ -2697,6 +2149,7 @@ mark {
   min-width: 0;
   font-size: 13px;
 }
+
 .doc-trail .trail-step {
   color: var(--accent-text);
   text-decoration: none;
@@ -2706,6 +2159,7 @@ mark {
   padding: 2px 4px;
   margin: 0 -4px;
 }
+
 .doc-trail .trail-step:hover {
   text-decoration: underline;
   /* The faint one, not the wash. A step is small bold text and 14% of
@@ -2713,9 +2167,12 @@ mark {
      hover. */
   background: var(--accent-faint);
 }
+
 .doc-trail .trail-sep { color: var(--ink-faint); }
+
 /* The last step is where you are, so it is ink rather than a link, and
    it is the one that gives way when the row runs out of room. */
+
 .doc-trail .trail-here {
   color: var(--ink);
   min-width: 0;
@@ -2723,25 +2180,30 @@ mark {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
 .doc-crumb button {
   border-color: transparent;
   background: none;
   color: var(--ink-soft);
 }
+
 .doc-crumb button:hover {
   background: var(--surface);
   border-color: var(--border);
   color: var(--ink);
 }
+
 .doc-crumb button.danger:hover { color: var(--bad); }
 
 /* Reviewing is the act the document is put through, not another thing in
  * the row, so it is the one button here drawn as a button. */
+
 .doc-crumb button.primary {
   border-color: var(--accent-strong);
   background: color-mix(in srgb, var(--accent) 16%, var(--surface));
   color: var(--accent-text);
 }
+
 .doc-crumb button.primary:hover {
   background: color-mix(in srgb, var(--accent) 28%, var(--surface));
   border-color: var(--accent-strong);
@@ -2754,6 +2216,7 @@ mark {
  * So the sheet is not a piece of paper any more, it is the column the
  * cards are stacked in: no background, no border, nothing of its own.
  * The page colour shows between them and that gap is the separator. */
+
 .doc-sheet {
   /* Kept as a name because the flags row and the small screen rules
      still measure themselves against the document's own gutter. It is
@@ -2780,6 +2243,7 @@ mark {
  *
  * Writing: the blocks come back as blocks, because a thing you reorder
  * and delete has to have an edge you can see. A quiet one. */
+
 .doc-card {
   background: none;
   border: 0;
@@ -2789,12 +2253,14 @@ mark {
 }
 
 /* --- reading ---------------------------------------------------------- */
+
 /*
  * The marker is on the block, not on the page. Site notes are built
  * from these same blocks with no document page around them, so a rule
  * hung off .doc-page would have left that screen with no separation at
  * all between one section and the next.
  */
+
 .doc-block + .doc-block {
   margin-top: 32px;
   padding-top: 32px;
@@ -2816,6 +2282,7 @@ mark {
  * the lead-in ends and the first section begins is a real boundary, and
  * it is the same boundary as one section to the next, so it is drawn
  * the same way: 32px, a hairline, 32px. */
+
 .doc-flags:empty { display: none; }
 
 .doc-sheet > .doc-flags + .doc-purpose,
@@ -2827,6 +2294,7 @@ mark {
 /* Named one by one rather than with a universal sibling, because site
    notes build a .doc-sheet out of blocks alone and must keep taking
    their spacing from the rule above this one. */
+
 .doc-sheet > .doc-flags + .doc-surface,
 .doc-sheet > .doc-purpose + .doc-surface,
 .doc-sheet > .doc-prereq + .doc-surface {
@@ -2838,6 +2306,7 @@ mark {
 /* A section the client never sees still has to say so while somebody is
    reading it at 2am, so it keeps a mark. A rule down the edge, not a
    container: it is a warning about the content, not furniture. */
+
 .doc-block.is-internal {
   border-left: 3px solid var(--warn);
   padding-left: 18px;
@@ -2846,6 +2315,7 @@ mark {
 /* --- writing ---------------------------------------------------------- */
 
 .doc-page.is-writing .doc-surface { gap: 0; }
+
 .doc-block.is-writing,
 .doc-page.is-writing .doc-prereq {
   background: var(--surface);
@@ -2854,16 +2324,21 @@ mark {
   padding: 18px 20px 20px;
   transition: border-color 120ms ease;
 }
+
 .doc-block.is-writing + .doc-block.is-writing { margin-top: 14px; }
+
 .doc-page.is-writing .doc-prereq { margin-bottom: 14px; }
+
 /* Writing keeps its own rhythm: every edge is already drawn, so the
    lead-in sits on the same 14px as the blocks and the hairline under it
    would be a second line against the first card's top border. */
+
 .doc-page.is-writing .doc-sheet > .doc-flags + .doc-purpose,
 .doc-page.is-writing .doc-sheet > .doc-flags + .doc-prereq,
 .doc-page.is-writing .doc-sheet > .doc-purpose + .doc-prereq {
   margin-top: 14px;
 }
+
 .doc-page.is-writing .doc-sheet > .doc-flags + .doc-surface,
 .doc-page.is-writing .doc-sheet > .doc-purpose + .doc-surface,
 .doc-page.is-writing .doc-sheet > .doc-prereq + .doc-surface {
@@ -2871,20 +2346,26 @@ mark {
   padding-top: 0;
   border-top: 0;
 }
+
 /* Add section was touching the last card, on the same 0px the lead-in
    was. The dashed button is the next thing in the stack, so it takes
    the stack's spacing. */
+
 .doc-sheet > .doc-surface + .doc-add { margin-top: 14px; }
+
 /* The block under the cursor is the one with an edge you can see. The
    rest wait their turn rather than all shouting at once. */
+
 .doc-block.is-writing:hover { border-color: var(--border-strong); }
+
 .doc-block.is-writing:focus-within,
 .doc-block.is-writing.is-editing { border-color: var(--accent-strong); }
-.doc-block.is-writing.is-internal { border-left: 3px solid var(--warn); padding-left: 20px; }
 
+.doc-block.is-writing.is-internal { border-left: 3px solid var(--warn); padding-left: 20px; }
 
 /* The title, at the size a title is read at, typed where it is read.
    There is no Rename button any more: the heading is the field. */
+
 .doc-page textarea.doc-name {
   display: block;
   width: calc(100% + 12px);
@@ -2903,7 +2384,9 @@ mark {
   overflow: hidden;
   outline: none;
 }
+
 .doc-page textarea.doc-name:hover { border-color: var(--border); }
+
 .doc-page textarea.doc-name:focus {
   border-color: var(--accent-strong);
   background: var(--surface-sunk);
@@ -2912,6 +2395,7 @@ mark {
 
 /* The one line that shows in the list. Set as a subtitle, typed as a
    subtitle, and invisible as a field until it is wanted. */
+
 .doc-sheet textarea.doc-lede {
   display: block;
   width: calc(100% + 12px);
@@ -2928,8 +2412,11 @@ mark {
   overflow: hidden;
   outline: none;
 }
+
 .doc-sheet textarea.doc-lede::placeholder { color: var(--ink-faint); font-style: italic; }
+
 .doc-sheet textarea.doc-lede:hover { border-color: var(--border); }
+
 .doc-sheet textarea.doc-lede:focus {
   border-color: var(--accent-strong);
   background: var(--surface-sunk);
@@ -2939,7 +2426,9 @@ mark {
 /* Anything wrong with the document: stale, overdue, misnamed. A line
    with a coloured edge rather than a filled panel, because three filled
    panels above a document is the banner problem again. */
+
 .doc-flags { margin: 0; display: grid; gap: 6px; padding: 0 var(--sheet-pad); }
+
 .doc-flag {
   margin: 0;
   padding: 2px 0 2px 12px;
@@ -2948,17 +2437,21 @@ mark {
   color: var(--ink-soft);
   line-height: 1.5;
 }
+
 .doc-flag.warn { border-left-color: var(--warn); }
+
 .doc-flag.bad { border-left-color: var(--bad); }
 
 /* The universal document named inside a flag, as a link, because the
  * first thing somebody reading "instead of X" wants is X. */
+
 .doc-flag-link {
   color: var(--accent-text);
   text-decoration: none;
   font-weight: 600;
   cursor: pointer;
 }
+
 .doc-flag-link:hover { text-decoration: underline; }
 
 /* The editor, inside the section it edits.
@@ -2983,6 +2476,7 @@ mark {
  * is a short pill rather than a row across the card. On a site note
  * there is no palette, so it still carries the full set and the
  * dividers between the groups still earn their place. */
+
 .doc-toolbar {
   display: none;
   /* As wide as what is on it. Four icons in a box drawn across the
@@ -3000,9 +2494,11 @@ mark {
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+
 .doc-block.is-editing .doc-toolbar { display: flex; }
 
 .tool-group { display: flex; gap: 2px; }
+
 .tool-group + .tool-group {
   padding-left: 8px;
   border-left: 1px solid var(--border);
@@ -3021,17 +2517,23 @@ mark {
   border-radius: var(--radius-sm);
   transition: color 140ms ease, background 140ms ease;
 }
+
 /* No more hiding. The toolbar only appears on the section being
    written in, so by the time it is on the screen it is wanted. */
+
 /* 18, like every other icon. It was 19 for no reason anybody wrote
    down, which is one pixel of difference nobody can see and everybody
    has to maintain. */
+
 .tool svg { width: 18px; height: 18px; }
+
 .tool:hover { background: var(--surface); border-color: var(--border); color: var(--accent-text); }
+
 .tool:active { background: var(--border); }
 
 /* The sheet's own gap only reaches its children, and the sections are
    one of them, so the stack of cards repeats it. */
+
 .doc-surface {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -3041,8 +2543,11 @@ mark {
   gap: 0;
   align-content: start;
 }
+
 .doc-add { padding: 0; }
+
 .doc-add button { border-style: dashed; color: var(--ink-faint); }
+
 .doc-add button:hover { color: var(--accent-text); border-color: var(--accent-strong); }
 
 /* --- a section --------------------------------------------------------------
@@ -3068,6 +2573,7 @@ mark {
    a section is the one between sections, not one under every title,
    and two hairlines a heading apart is the thing that made this read
    as a dashboard. */
+
 .doc-block-head {
   display: flex;
   align-items: center;
@@ -3095,7 +2601,9 @@ mark {
   resize: none;
   overflow: hidden;
 }
+
 .doc-block textarea.doc-block-title:hover { border-color: var(--border); }
+
 .doc-block textarea.doc-block-title:focus {
   border-color: var(--accent-strong);
   background: var(--surface-sunk);
@@ -3105,8 +2613,10 @@ mark {
 /* The controls on a section appear when you are in it or over it. Four
    Remove buttons down the side of a document is four invitations to
    delete something. */
+
 .doc-block .quiet,
 .doc-block .save-state { opacity: 0; transition: opacity 120ms ease; }
+
 .doc-block:hover .quiet,
 .doc-block:focus-within .quiet,
 .doc-block:focus-within .save-state,
@@ -3119,6 +2629,7 @@ mark {
 /* The written state and the reading state are the same words at the
    same size in the same place, so clicking a paragraph does not make
    the page jump. */
+
 .doc-read { cursor: text; min-height: 26px; }
 
 .doc-block textarea.doc-write {
@@ -3149,7 +2660,9 @@ mark {
  * The block becomes a column so the preview can sit after the editor
  * while staying before it in the markup, where it belongs: at rest it
  * is the section, and the editor is the thing that appears. */
+
 .doc-block.is-editing { display: flex; flex-direction: column; }
+
 .doc-block.is-editing .doc-read {
   order: 2;
   cursor: default;
@@ -3157,9 +2670,12 @@ mark {
   padding-top: 14px;
   border-top: 1px dashed var(--border);
 }
+
 /* Nothing typed yet, so nothing to show. The label without a preview
    under it is a promise of something that is not there. */
+
 .doc-block.is-editing .doc-read:empty { display: none; }
+
 .doc-block.is-editing .doc-read::before {
   content: 'Preview';
   display: block;
@@ -3171,9 +2687,11 @@ mark {
 
 /* Inset, because the section now reaches the edges of the sheet and an
    outline outside it would be drawn over the page. */
+
 .doc-block.is-dropping { outline: 2px dashed var(--accent-strong); outline-offset: -8px; }
 
 /* Nothing written is a fact, not a box. */
+
 .doc-read .unwritten {
   display: block;
   padding: 0;
@@ -3184,10 +2702,13 @@ mark {
 }
 
 .save-state { font-size: 12px; color: var(--ink-faint); }
+
 .save-state.is-dirty { color: var(--warn); }
+
 .save-state.is-bad { color: var(--bad); }
 
 button.quiet { color: var(--ink-faint); }
+
 button.quiet:hover { color: var(--bad); }
 
 /* --- what the words look like ------------------------------------------------
@@ -3211,19 +2732,26 @@ button.quiet:hover { color: var(--bad); }
  * So a long paragraph stops where it stops being readable, and the
  * table under it still runs the full width of the column. That is the
  * thing an 880px wrapper could never do, and why one is not here. */
+
 .doc-sheet .md { max-width: none; font-size: var(--t-doc-body); }
+
 .doc-sheet .md .md-table,
 .doc-sheet .md .md-code,
 .doc-sheet .md .md-image { max-width: none; }
+
 .doc-sheet .md .md-p { margin: 0 0 15px; line-height: 1.65; max-width: 80ch; }
+
 .doc-sheet .md .md-list { margin: 0 0 15px; line-height: 1.65; max-width: 80ch; }
+
 .doc-sheet .md .md-quote-text,
 .doc-sheet .md .md-checks { max-width: 80ch; }
+
 .doc-sheet .md .md-list li { margin: 4px 0; }
 
 /* A heading inside a section. A hairline under it rather than a 2px
    coloured rule: the section already carries a mark and this is a
    level below it. */
+
 .md .md-rule-head {
   margin: 26px 0 10px;
   padding-bottom: 5px;
@@ -3232,11 +2760,13 @@ button.quiet:hover { color: var(--bad); }
   font-weight: 600;
   letter-spacing: -0.005em;
 }
+
 .md .md-rule-head:first-child { margin-top: 2px; }
 
 /* A card: the panel a runbook uses for the thing you must not miss. An
    edge and a tint rather than a box, so a page with three of them still
    reads as one page. */
+
 .md .md-card {
   margin: 16px 0;
   padding: 12px 16px;
@@ -3245,19 +2775,23 @@ button.quiet:hover { color: var(--bad); }
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--accent-faint);
 }
+
 .md .md-card-title {
   font-weight: 600;
   font-size: 14.5px;
   margin-bottom: 6px;
   color: var(--ink);
 }
+
 .md .md-card > :last-child { margin-bottom: 0; }
 
 /* A bold lead in at the start of a paragraph, in the accent. Straight
    out of the house style, and the one place colour belongs in prose. */
+
 .md .md-p > strong:first-child { color: var(--accent-text); }
 
 /* A paragraph that is nothing but italics is a footnote. */
+
 .md .md-p > em:only-child {
   color: var(--ink-faint);
   font-size: 13.5px;
@@ -3269,6 +2803,7 @@ button.quiet:hover { color: var(--bad); }
    accent instead of as wallpaper. The supplied document spec asks for a
    pale #F8FAFC head instead; that is a document-screen decision, not a
    token one, so it waits for that phase. */
+
 .md .md-table th {
   text-align: left;
   background: var(--accent-strong);
@@ -3277,7 +2812,9 @@ button.quiet:hover { color: var(--bad); }
   letter-spacing: 0.02em;
   border-bottom: 0;
 }
+
 .md .md-table tbody tr:nth-child(even) { background: var(--accent-faint); }
+
 .md .md-table td { border-bottom: 1px solid var(--accent-edge); }
 
 .md .md-quote {
@@ -3288,12 +2825,16 @@ button.quiet:hover { color: var(--bad); }
 /* Numbered steps get the accent numeral, because the eye uses them to
    find its place and they are the one thing in a runbook somebody
    counts. */
+
 .md ol.md-list { padding-left: 24px; }
+
 .md ol.md-list li::marker { color: var(--accent-text); font-weight: 700; }
 
 /* An image in a document. Bounded, because a 4000 pixel screenshot
    pasted into a runbook should not push the words off the screen. */
+
 .md .md-image { display: block; margin: 16px 0; }
+
 .md .md-image img {
   max-width: 100%;
   max-height: 520px;
@@ -3322,6 +2863,7 @@ button.quiet:hover { color: var(--bad); }
   padding: 0;
   border-radius: 0;
 }
+
 .doc-rail .card + .card { border-top: 1px solid var(--border); padding-top: 22px; }
 
 /* Sentence case, not a row of shouted micro-labels. The brief,
@@ -3329,9 +2871,11 @@ button.quiet:hover { color: var(--bad); }
    throughout the document." Uppercase at 11px with letter-spacing is
    the typographic equivalent of a pill: it makes a label look like a
    component. */
+
 /* Sentence case still, but in ink and a size up. They were the same
    grey as the labels underneath them, so the rail read as one long
    column of small print with no way in. */
+
 .doc-rail .card > h2,
 .doc-rail .card > h3,
 .doc-rail h3 {
@@ -3342,12 +2886,17 @@ button.quiet:hover { color: var(--bad); }
   color: var(--ink);
   margin: 0 0 10px;
 }
+
 .doc-rail .card p { font-size: 12.5px; }
+
 .doc-rail .empty { padding: 0; border: 0; background: none; font-size: 12.5px; }
+
 .doc-rail .empty strong { font-size: 13px; }
 
 .doc-aside h3 { margin: 18px 0 6px; }
+
 .doc-aside h3:first-child { margin-top: 0; }
+
 .doc-aside select,
 .doc-aside input { width: 100%; }
 
@@ -3357,6 +2906,7 @@ button.quiet:hover { color: var(--bad); }
 
 /* The line under a list of things to confirm, saying where they get
    confirmed. */
+
 .doc-note { margin-top: 8px; font-size: 13px; }
 
 /* --- before you start --------------------------------------------------------
@@ -3370,9 +2920,11 @@ button.quiet:hover { color: var(--bad); }
  * when. A box ticked here would be one answer for 64 clients. */
 
 .doc-prereq-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+
 .doc-prereq-head h2 { font-size: 15px; margin: 0; }
 
 .prereq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+
 .prereq-list li {
   display: flex;
   align-items: center;
@@ -3382,7 +2934,9 @@ button.quiet:hover { color: var(--bad); }
   color: var(--ink);
   border-top: 1px solid var(--border);
 }
+
 .prereq-list li:first-child { border-top: 0; }
+
 .prereq-list li::before {
   content: "";
   flex: none;
@@ -3391,15 +2945,20 @@ button.quiet:hover { color: var(--bad); }
   border: 1.5px solid var(--border-strong);
   border-radius: 3px;
 }
+
 .prereq-text { flex: 1 1 auto; min-width: 0; }
+
 .prereq-list .quiet { opacity: 0; transition: opacity 120ms ease; }
+
 .prereq-list li:hover .quiet,
 .prereq-list li:focus-within .quiet { opacity: 1; }
 
 .prereq-add { display: flex; gap: 8px; margin-top: 12px; }
+
 .prereq-add input { flex: 1 1 auto; min-width: 0; margin: 0; }
 
 .doc-prereq-none { margin: 0; font-size: 13.5px; }
+
 .doc-prereq .doc-note { margin: 12px 0 0; font-size: 12.5px; }
 
 /* --- reviewing a document ---------------------------------------------------
@@ -3427,15 +2986,21 @@ button.quiet:hover { color: var(--bad); }
   background: var(--surface);
   cursor: pointer;
 }
+
 .review-option:hover { border-color: var(--border-strong); }
+
 .review-option input {
   width: auto;
   margin: 2px 0 0;
   flex: none;
 }
+
 .review-option > span { display: grid; gap: 2px; min-width: 0; }
+
 .review-option strong { font-size: 14.5px; }
+
 .review-option .muted { font-size: 12.5px; }
+
 .review-option:has(input:checked) {
   border-color: var(--accent-strong);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));
@@ -3448,7 +3013,9 @@ button.quiet:hover { color: var(--bad); }
   padding: 12px 0;
   border-top: 1px solid var(--border);
 }
+
 .review-row:first-child { border-top: 0; padding-top: 0; }
+
 .review-row-head {
   display: flex;
   align-items: center;
@@ -3457,6 +3024,7 @@ button.quiet:hover { color: var(--bad); }
   font-size: 13px;
   color: var(--ink-soft);
 }
+
 .review-note {
   margin: 8px 0 0;
   white-space: pre-wrap;
@@ -3469,13 +3037,17 @@ button.quiet:hover { color: var(--bad); }
 /* What the newest review said, in the rail. Never reviewed is a quiet grey
  * sentence and not an alarm: it is an absence, and an absence that shouts
  * reads as a failure. */
+
 .review-verdict { margin: 2px 0 0; font-size: 12.5px; }
+
 .review-verdict.good { color: var(--ok); }
+
 .review-verdict.warn { color: var(--warn); }
 
 /* --- a list of things to tick ----------------------------------------------- */
 
 .check-list { display: grid; gap: 6px; margin: 10px 0 12px; }
+
 .check-row {
   display: flex;
   align-items: flex-start;
@@ -3485,13 +3057,17 @@ button.quiet:hover { color: var(--bad); }
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
+
 .check-row:hover { border-color: var(--border-strong); }
+
 .check-row input {
   width: auto;
   margin: 2px 0 0;
   flex: none;
 }
+
 .check-row > span { display: grid; gap: 2px; min-width: 0; }
+
 .check-row .muted { font-size: 12.5px; }
 
 /* --- the document screen, redrawn ------------------------------------------
@@ -3528,13 +3104,17 @@ button.quiet:hover { color: var(--bad); }
 
 /* Reading: the writing and a rail. Writing: a palette down the left as
    well, which is the half of the reference that is an editor. */
+
 .doc-page.is-writing {
   grid-template-columns: 228px minmax(0, 1fr) 260px;
   column-gap: 32px;
 }
+
 /* The palette is a column of the workspace, so it gets the gutter the
    writing column would have had. */
+
 .doc-page.is-writing .doc-palette { padding: 28px 0 44px var(--doc-pad); }
+
 .doc-page.is-writing .doc-sheet { padding-left: 0; }
 
 @media (max-width: 1320px) {
@@ -3566,6 +3146,7 @@ button.quiet:hover { color: var(--bad); }
    No Save button: a section saves itself two seconds after you stop
    typing, and a button claiming to do that would be a lie with a
    border round it. Done only puts the page back the way it is read. */
+
 .doc-crumb .doc-swap,
 .doc-head .doc-swap {
   display: inline-flex;
@@ -3579,18 +3160,22 @@ button.quiet:hover { color: var(--bad); }
   color: var(--accent-text);
   background: var(--accent-wash);
 }
+
 .doc-crumb .doc-swap:hover,
 .doc-head .doc-swap:hover {
   color: var(--on-accent);
   background: var(--accent);
   border-color: var(--accent);
 }
+
 /* The same button either way round. Filled, it would be a second
    blue slab beside Review document, and the page behind it already
    says which way round it is: the palette is out and the boxes are
    open. The word on it is the rest of the answer. */
+
 /* On a site note the heading comes first and the acts go right,
    the same way round as the row above a document. */
+
 .doc-head .doc-swap { margin-left: auto; }
 
 /* The banner.
@@ -3603,6 +3188,7 @@ button.quiet:hover { color: var(--bad); }
  *
  * Nothing factual lives here any more. The brief, 03/12/2026: "Do not
  * place all metadata inside the banner." */
+
 .doc-hero {
   position: relative;
   overflow: hidden;
@@ -3614,6 +3200,7 @@ button.quiet:hover { color: var(--bad); }
   background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
   color: var(--hero-ink);
 }
+
 .doc-hero-waves {
   position: absolute;
   inset: auto 0 0 0;
@@ -3621,7 +3208,9 @@ button.quiet:hover { color: var(--bad); }
   height: 72%;
   pointer-events: none;
 }
+
 .doc-hero-wave { fill: var(--hero-wave); }
+
 .doc-hero-wave:last-child { fill: var(--hero-wave-soft); }
 
 .doc-hero-inner {
@@ -3630,13 +3219,16 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 18px;
 }
+
 .doc-hero-badge {
   flex: none;
   display: grid;
   place-items: center;
   color: var(--hero-ink);
 }
+
 .doc-hero-body { flex: 1 1 auto; min-width: 0; }
+
 .doc-hero .doc-name-read {
   margin: 0 0 10px;
   font-size: var(--t-doc-title);
@@ -3648,12 +3240,15 @@ button.quiet:hover { color: var(--bad); }
   letter-spacing: -0.015em;
   color: var(--hero-ink);
 }
+
 .doc-hero textarea.doc-name {
   color: var(--hero-ink);
   font-weight: 700;
   margin-bottom: 10px;
 }
+
 .doc-hero textarea.doc-name:hover { border-color: rgba(255, 255, 255, 0.3); }
+
 .doc-hero textarea.doc-name:focus {
   border-color: var(--accent);
   background: rgba(0, 0, 0, 0.18);
@@ -3665,6 +3260,7 @@ button.quiet:hover { color: var(--bad); }
  *
  * Plain text and outline icons, not pills. The brief, 03/12/2026: "Use
  * plain text with outline icons for metadata." */
+
 .doc-metarow {
   display: flex;
   align-items: center;
@@ -3675,20 +3271,29 @@ button.quiet:hover { color: var(--bad); }
   font-size: 13px;
   color: var(--ink-soft);
 }
+
 .doc-fact { display: inline-flex; align-items: center; gap: 7px; }
+
 .doc-fact .doc-icon { color: var(--ink-faint); }
+
 /* Absent is not empty. A fact nobody has supplied says so, in the same
    row as the facts that are there, rather than leaving a gap that
    reads as "no time needed". */
+
 .doc-fact.is-absent { font-style: italic; color: var(--ink-faint); }
+
 .doc-fact.is-absent .doc-icon { opacity: 0.7; }
+
 .doc-fact.is-status { color: var(--warn); font-weight: 600; }
+
 .doc-fact.is-status .doc-icon { color: var(--warn); }
+
 /* The version, in a pill. The one fact in the row that is a number
    somebody quotes back at you in a ticket, and the mock-up of
    03/12/2026 draws it that way. Glyn asked for it after the rest of
    the row had been de-pilled, so it is the only one: an outline
    rather than a fill, because it is still a fact and not a button. */
+
 .doc-fact.is-version {
   padding: 1px 10px;
   border: 1px solid var(--border-strong);
@@ -3697,11 +3302,13 @@ button.quiet:hover { color: var(--bad); }
   font-variant-numeric: tabular-nums;
   color: var(--ink-soft);
 }
+
 .doc-fact.is-version { color: var(--ink-faint); }
 
 /* The one badge that earns its keep. "Compact semantic badges only for
    meaningful statuses", and whether the documentation is still true is
    the most meaningful status on the page. */
+
 .doc-verdict {
   /* Pushed to the far end of the row, the way the mock-up draws it.
      The facts to its left are what the document is; this is the one
@@ -3717,15 +3324,20 @@ button.quiet:hover { color: var(--bad); }
   background: var(--surface-sunk);
   color: var(--ink-soft);
 }
+
 .doc-verdict.is-current { background: var(--ok-bg); color: var(--ok); }
+
 .doc-verdict.is-rewrite,
 .doc-verdict.is-never { background: var(--warn-bg); color: var(--warn); }
+
 /* Somebody approved a version of this, and it is not this one. Not
    green, because green here is read as "this page is right". */
+
 .doc-verdict.is-stale { background: var(--warn-bg); color: var(--warn); }
 
 /* Purpose, as a bubble under the banner rather than a field in a
    form. */
+
 .doc-purpose {
   display: flex;
   gap: 12px;
@@ -3735,11 +3347,15 @@ button.quiet:hover { color: var(--bad); }
   border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--surface));
   background: color-mix(in srgb, var(--accent) 13%, var(--surface));
 }
+
 .doc-purpose .purpose-icon { flex: none; width: 24px; height: 24px; stroke-width: 1.85; color: var(--accent-text); margin-top: 1px; }
+
 .doc-purpose-body { flex: 1 1 auto; min-width: 0; }
+
 /* Sentence case, like every other label on the document now, and read
    as a heading rather than a caption: it names the one line somebody
    reads to decide whether this is the right document at all. */
+
 .doc-purpose-label {
   display: block;
   font-size: 15px;
@@ -3750,8 +3366,11 @@ button.quiet:hover { color: var(--bad); }
   color: var(--ink);
   margin-bottom: 4px;
 }
+
 .doc-purpose-body p { margin: 0; font-size: var(--t-doc-body); line-height: 1.55; color: var(--ink); }
+
 .doc-purpose-body .unwritten { color: var(--ink-faint); font-style: italic; }
+
 .doc-purpose textarea.doc-lede { margin: 0 0 0 -6px; font-size: var(--t-doc-body); color: var(--ink); }
 
 /* Icons: Lucide, drawn in the colour of whatever they sit in.
@@ -3764,9 +3383,13 @@ button.quiet:hover { color: var(--bad); }
  * out at a 1.33px line and look thin beside 13px text. The stroke is
  * therefore set per size rather than once: lighter as the icon grows,
  * which is what keeps the weight looking the same at every size. */
+
 .doc-icon { width: 18px; height: 18px; flex: none; stroke-width: 2; }
+
 .doc-icon.sm { width: 16px; height: 16px; stroke-width: 2.1; }
+
 .doc-icon.lg { width: 24px; height: 24px; stroke-width: 1.85; }
+
 .doc-icon.xl { width: 32px; height: 32px; stroke-width: 1.75; }
 
 /* Before you start.
@@ -3780,7 +3403,9 @@ button.quiet:hover { color: var(--bad); }
  * a shield, which is the icon this product uses for checking and
  * verifying, and a shield on a list of what you need is the wrong
  * word. */
+
 .doc-prereq-head { align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+
 .doc-prereq-head h2 {
   font-size: var(--t-section);
   font-weight: 650;
@@ -3788,7 +3413,9 @@ button.quiet:hover { color: var(--bad); }
   letter-spacing: -0.01em;
   color: var(--ink);
 }
+
 .doc-prereq-icon { width: 24px; height: 24px; stroke-width: 1.85; color: var(--ink); margin-top: 2px; }
+
 .prereq-list li::before { content: none; }
 
 /* No rule between one requirement and the next. They were a table of
@@ -3799,8 +3426,11 @@ button.quiet:hover { color: var(--bad); }
    confirming a prerequisite belongs to a run of the process that
    points at this document, where it gets a client, a person and a
    date. The line under the list says exactly that, and it stays. */
+
 .prereq-list { gap: 0; }
+
 .prereq-list li { border-top: 0; padding: 4px 0; gap: 12px; align-items: flex-start; }
+
 .prereq-mark {
   width: 18px;
   height: 18px;
@@ -3810,8 +3440,11 @@ button.quiet:hover { color: var(--bad); }
 
 /* One section: an icon beside its heading, so the shape of the page is
    readable before a word of it is. */
+
 .doc-block-icon { margin-top: 3px; color: var(--accent-text); }
+
 .doc-block-head { align-items: flex-start; }
+
 .doc-block .doc-block-title-read {
   flex: 1 1 auto;
   min-width: 0;
@@ -3826,11 +3459,14 @@ button.quiet:hover { color: var(--bad); }
   letter-spacing: -0.01em;
   color: var(--ink);
 }
+
 /* The section icon: 24px, the ink colour, not in a tinted tile. */
+
 .doc-block-head > .doc-icon { color: var(--ink); }
 
 /* Steps, as the numbered circles the reference draws rather than
    numbers in the margin. */
+
 .doc-sheet .md ol.md-list {
   list-style: none;
   counter-reset: v4step;
@@ -3838,6 +3474,7 @@ button.quiet:hover { color: var(--bad); }
   display: grid;
   gap: 14px;
 }
+
 .doc-sheet .md ol.md-list li {
   counter-increment: v4step;
   position: relative;
@@ -3845,10 +3482,12 @@ button.quiet:hover { color: var(--bad); }
   margin: 0;
   min-height: 28px;
 }
+
 /* The connector: a hairline from one numbered circle down to the next,
    so a procedure reads as one run of steps rather than five unrelated
    numbers. Not drawn after the last one, because a line going nowhere
    says there is another step. */
+
 .doc-sheet .md ol.md-list li:not(:last-child)::after {
   content: '';
   position: absolute;
@@ -3859,13 +3498,16 @@ button.quiet:hover { color: var(--bad); }
   border-radius: 1px;
   background: var(--border);
 }
+
 /* A step that opens with bold text is a step with a heading on it. The
    name goes on its own line and the instruction sits under it, both
    starting at the same margin, which is how the mock-up draws it. */
+
 .doc-sheet .md ol.md-list li > strong:first-child {
   font-weight: 650;
   color: var(--ink);
 }
+
 .doc-sheet .md ol.md-list .md-step-title {
   display: block;
   font-size: 17px;
@@ -3875,7 +3517,9 @@ button.quiet:hover { color: var(--bad); }
   color: var(--ink);
   margin-bottom: 2px;
 }
+
 .doc-sheet .md ol.md-list .md-step-body { display: block; }
+
 .doc-sheet .md ol.md-list li::before {
   content: counter(v4step);
   position: absolute;
@@ -3896,6 +3540,7 @@ button.quiet:hover { color: var(--bad); }
 /* A note, and a note that bites. The icon is part of the callout
    rather than a character typed into it, so it cannot be deleted by
    accident and it is the same icon everywhere. */
+
 .md .md-quote {
   display: flex;
   gap: 10px;
@@ -3908,37 +3553,48 @@ button.quiet:hover { color: var(--bad); }
   font-style: normal;
   color: var(--ink);
 }
+
 .md .md-quote-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; color: var(--accent-text); }
+
 .md .md-quote-text { flex: 1 1 auto; min-width: 0; line-height: 1.6; white-space: pre-wrap; }
+
 /* Four of them now. A note is "by the way", a watch out is "this one
    bites", a tick is "this is the way that works" and a cross is "do not
    do this". The last two are the difference between a caution and an
    instruction, which is a difference a runbook needs: an amber triangle
    on "never run this against production" reads as advice. */
+
 .md .md-quote.is-warn {
   border-left-color: var(--warn);
   background: var(--warn-bg);
 }
+
 .md .md-quote.is-warn .md-quote-icon { color: var(--warn); }
+
 .md .md-quote.is-ok {
   border-left-color: var(--ok);
   background: var(--ok-bg);
 }
+
 .md .md-quote.is-ok .md-quote-icon { color: var(--ok); }
+
 .md .md-quote.is-bad {
   border-left-color: var(--bad);
   background: var(--bad-bg);
 }
+
 .md .md-quote.is-bad .md-quote-icon { color: var(--bad); }
 
 /* A card that starts closed, for the long caveat that matters twice a
    year and would otherwise be left out to keep the page readable. */
+
 .md .md-fold {
   border: 1px solid var(--accent-edge, var(--border));
   border-radius: var(--radius);
   margin: 0 0 14px;
   background: var(--surface);
 }
+
 .md .md-fold > summary {
   cursor: pointer;
   list-style: none;
@@ -3949,7 +3605,9 @@ button.quiet:hover { color: var(--bad); }
   align-items: center;
   gap: 8px;
 }
+
 .md .md-fold > summary::-webkit-details-marker { display: none; }
+
 .md .md-fold > summary::before {
   content: "";
   width: 7px;
@@ -3959,11 +3617,15 @@ button.quiet:hover { color: var(--bad); }
   transform: rotate(-45deg);
   transition: transform 120ms ease;
 }
+
 .md .md-fold[open] > summary::before { transform: rotate(45deg); }
+
 .md .md-fold > :not(summary) { margin-left: 16px; margin-right: 16px; }
+
 .md .md-fold > :last-child { margin-bottom: 14px; }
 
 /* Add content: the palette down the left while writing. */
+
 .doc-palette {
   position: sticky;
   top: 16px;
@@ -3971,6 +3633,7 @@ button.quiet:hover { color: var(--bad); }
   gap: 4px;
   align-content: start;
 }
+
 .doc-palette h3 {
   margin: 0 0 2px;
   font-size: 11px;
@@ -3979,7 +3642,9 @@ button.quiet:hover { color: var(--bad); }
   text-transform: uppercase;
   color: var(--ink-faint);
 }
+
 .doc-palette .doc-palette-why { margin: 0 0 8px; font-size: 12px; }
+
 .palette-item {
   display: flex;
   align-items: center;
@@ -3994,18 +3659,25 @@ button.quiet:hover { color: var(--bad); }
   cursor: pointer;
   font: inherit;
 }
+
 .palette-item:hover {
   background: var(--surface);
   border-color: var(--border);
 }
+
 .palette-item .doc-icon { color: var(--accent-text); }
+
 .palette-words { display: grid; min-width: 0; }
+
 .palette-name { font-size: 13px; font-weight: 600; line-height: 1.3; }
+
 .palette-detail { font-size: 11.5px; color: var(--ink-faint); line-height: 1.3; }
 
 /* On this page. Derived from the sections, so it cannot disagree with
    them: there is no second place where the shape is written down. */
+
 .doc-toc .toc-list { display: grid; gap: 1px; }
+
 .toc-link {
   display: flex;
   align-items: center;
@@ -4022,17 +3694,23 @@ button.quiet:hover { color: var(--bad); }
   font-size: 12.5px;
   cursor: pointer;
 }
+
 .toc-link:hover { background: var(--surface-sunk); color: var(--ink); }
+
 /* Secondary until it is the one you are reading. The brief keeps blue
    for interactive and selected states, and every row in a list being
    blue says none of them is selected. */
+
 .toc-link .doc-icon { color: var(--ink-faint); }
+
 .toc-link:hover .doc-icon { color: var(--ink-soft); }
+
 .toc-link.is-here .doc-icon { color: var(--accent-text); }
 
 /* The section you are reading. A tint and a mark down the left rather
    than bold text, because bold changes the width of the row and the
    whole rail shuffles every time you scroll past a heading. */
+
 .toc-link.is-here {
   background: var(--accent-tint);
   color: var(--ink);
@@ -4046,14 +3724,17 @@ button.quiet:hover { color: var(--bad); }
  * neutral containers", and "Reserve tinted containers for callouts and
  * meaningful contextual information." Which is what the rail is: it is
  * beside the document, not part of it, and the tint is what says so. */
+
 .doc-rail .card.doc-quick,
 .doc-rail .doc-relcard {
   background: var(--surface-sunk);
   border-radius: var(--radius);
   padding: 16px 16px 14px;
 }
+
 .doc-rail .card.doc-quick + .card,
 .doc-rail .doc-relcard + .card { border-top: 0; padding-top: 0; }
+
 /* Compact label and value, side by side, in sentence case.
  *
  * The brief, 03/12/2026: "Display metadata as compact label/value pairs
@@ -4064,10 +3745,13 @@ button.quiet:hover { color: var(--bad); }
  * screens in this application and the brief is about this one, so the
  * change is scoped rather than applied to all of them on a reading of a
  * sentence that did not ask for it. */
+
 .doc-rail .facts,
 .doc-page .facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+
 /* No rule between one fact and the next. Six labels and six values do
    not need twelve lines around them, and the rail had one per row. */
+
 .doc-rail .fact,
 .doc-page .fact {
   display: flex;
@@ -4076,8 +3760,10 @@ button.quiet:hover { color: var(--bad); }
   gap: 14px;
   padding: 4px 0;
 }
+
 .doc-rail .fact:first-child,
 .doc-page .fact:first-child { padding-top: 0; }
+
 .doc-rail .facts dt,
 .doc-page .facts dt {
   flex: none;
@@ -4087,6 +3773,7 @@ button.quiet:hover { color: var(--bad); }
   color: var(--ink-faint);
   margin-bottom: 0;
 }
+
 .doc-rail .facts dd,
 .doc-page .facts dd {
   min-width: 0;
@@ -4094,12 +3781,14 @@ button.quiet:hover { color: var(--bad); }
   font-size: 12.5px;
   color: var(--ink);
 }
+
 /* Tags, as words rather than pills.
  *
  * The brief, 03/12/2026: "Do not use pill-shaped components as the
  * default presentation for metadata, navigation, buttons, tabs or
  * document classifications." A tag is a classification, and a row of
  * six of them in pills reads as six buttons nobody can press. */
+
 .doc-tagrow {
   display: flex;
   flex-wrap: wrap;
@@ -4110,7 +3799,9 @@ button.quiet:hover { color: var(--bad); }
   font-size: 12.5px;
   color: var(--ink-soft);
 }
+
 .doc-tag { display: inline-flex; align-items: center; }
+
 .doc-tag + .doc-tag::before {
   content: '';
   width: 3px;
@@ -4121,12 +3812,15 @@ button.quiet:hover { color: var(--bad); }
 }
 
 .doc-related { display: contents; }
+
 .doc-relcard h3 {
   display: flex;
   align-items: center;
   gap: 7px;
 }
+
 .doc-relcard h3 .doc-icon { color: var(--ink-faint); }
+
 .rel-row {
   display: flex;
   align-items: baseline;
@@ -4136,9 +3830,13 @@ button.quiet:hover { color: var(--bad); }
   font-size: 12.5px;
   border-top: 1px solid var(--border);
 }
+
 .rel-row:first-of-type { border-top: 0; }
+
 .rel-name { font-weight: 600; color: var(--ink); }
+
 .rel-row .quiet { opacity: 0; transition: opacity 120ms ease; }
+
 .rel-row:hover .quiet, .rel-row:focus-within .quiet { opacity: 1; }
 
 @media (max-width: 760px) {
@@ -4152,6 +3850,7 @@ button.quiet:hover { color: var(--bad); }
 
 /* The crumb's own primary. The width:auto that used to be here is gone
    with the width:100% it was undoing. */
+
 .doc-crumb button.primary {
   display: inline-flex;
   align-items: center;
@@ -4160,6 +3859,7 @@ button.quiet:hover { color: var(--bad); }
   color: var(--on-accent);
   font-weight: 600;
 }
+
 .doc-crumb button.primary:hover {
   background: var(--accent-text);
   border-color: var(--accent-text);
@@ -4169,6 +3869,7 @@ button.quiet:hover { color: var(--bad); }
 /* Lying down, the items have to stop being full width rows or the
    "strip" is the same tall column with a different parent. Found by
    measuring it at 1200px: the sheet started 584px down the page. */
+
 @media (max-width: 1320px) {
   .doc-page.is-writing .palette-item { width: auto; }
 }
@@ -4190,6 +3891,7 @@ button.quiet:hover { color: var(--bad); }
  * of the real document rather than a second rendering of it that can
  * disagree with the first.
  */
+
 @media print {
   /* The light palette, whatever theme the screen is on. All three
      selectors, because the chosen-dark one outranks a plain :root. */
@@ -4342,5 +4044,7 @@ button.quiet:hover { color: var(--bad); }
 }
 
 /* On screen the printed furniture is not there at all. */
+
 .doc-print-only { display: none; }
+
 .doc-print-foot .only-public { display: none; }

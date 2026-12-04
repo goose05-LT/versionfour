@@ -13,6 +13,16 @@
        the same mistake in the other direction. -->
   <link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- The shared design system first, then what is VersionFour's own.
+       The order is the point: a tie on specificity is settled by which
+       rule the browser read last, so the application's sheet can
+       override the system and never the other way round. Both are
+       vendored copies, served from here, because the Content Security
+       Policy is default-src 'self' and an application's appearance
+       must not depend on another application being deployed. Run
+       `node ../lindentech-ui/sync.js .` to update them. -->
+  <link rel="stylesheet" href="/vendor/tokens.css">
+  <link rel="stylesheet" href="/vendor/base.css">
   <link rel="stylesheet" href="/styles.css">
   <!-- Synchronous and before the body, so the page never paints in one
        theme and then corrects itself. -->
