@@ -363,3 +363,76 @@ problem.
 The browser carries the same stamp and compares itself to `/healthz` at
 sign in, so a page held in an old tab says so and offers a reload rather
 than silently missing whatever was added since.
+
+## The custom domain, 07/12/2026
+
+`versionfour.com.au` is Glyn's. The shape agreed on 7 December 2026:
+
+| Host | What it is |
+| --- | --- |
+| `app.versionfour.com.au` | the application |
+| `versionfour.com.au` | redirects to `app.`, until there is a marketing site to put on it |
+| `www.versionfour.com.au` | redirects too |
+
+**Why the application is not on the bare domain.** Moving it off later
+means changing the Entra redirect URI, invalidating every cookie and
+breaking every bookmark. Moving a marketing site onto a free bare domain
+costs nothing. Do the cheap one later. An apex can also only be an `A`
+record to a fixed IP, while `app.` is a `CNAME` that follows the app if
+Azure moves it between stamps.
+
+**What was already there.** The apex and `www` pointed at Shopify
+(`23.227.38.65` and `shops.myshopify.com`). Mail is live and goes to
+Microsoft 365 (`versionfour-com-au.mail.protection.outlook.com`), so
+**the MX records are not ours to touch**. The domain is not a verified
+domain in Lindentech's Entra tenant, so it sits in a different Microsoft
+365 tenant: worth knowing before anybody wants `@versionfour.com.au`
+sign-ins.
+
+### The DNS, at nameserver.net.au
+
+| Type | Name | Value |
+| --- | --- | --- |
+| CNAME | `app` | `versionfour-lindentech.azurewebsites.net` |
+| TXT | `asuid.app` | the custom domain verification id |
+| A | `@` | the App Service inbound IP |
+| TXT | `asuid` | the same verification id |
+| CNAME | `www` | `versionfour-lindentech.azurewebsites.net` |
+| TXT | `asuid.www` | the same verification id |
+
+```bash
+az webapp show -g versionfour-rg -n versionfour-lindentech \
+  --query "customDomainVerificationId" -o tsv
+```
+
+### The order, which matters
+
+1. DNS, and wait for it to resolve
+2. `az webapp config hostname add` for each of the three
+3. `az webapp config ssl create --hostname <each>`, the free managed
+   certificate. Basic B1 supports it, so there is no cost
+4. The new redirect URI into the Entra app registration
+5. `PUBLIC_ORIGIN` and `REDIRECT_HOSTS` app settings, which restarts it
+6. Sign in on the new name
+
+**Four before five.** Change `PUBLIC_ORIGIN` first and sign in breaks,
+because `config.entra.redirectUri` is derived from it and Entra rejects
+a redirect URI it has never been told about.
+
+The `azurewebsites.net` redirect URI stays registered. It is the way
+back in when a custom domain or its certificate breaks, which is also
+why `redirectAliasHosts` works from a named list and never bounces that
+host.
+
+The session cookie is scoped to the host, so changing `PUBLIC_ORIGIN`
+signs everybody out once. That is the whole cost of the move.
+
+### REDIRECT_HOSTS
+
+```
+REDIRECT_HOSTS=versionfour.com.au,www.versionfour.com.au
+```
+
+Empty by default, so the code is inert until the names exist. `validate()`
+refuses a list containing the application's own host, because a redirect
+loop is cheap to catch here and miserable to diagnose in a browser.
