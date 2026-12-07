@@ -8264,6 +8264,8 @@ async function previewAgreementApply(apply = false) {
       result.wouldAdd.reduce((n, w) => n + (w.wouldAdd ?? 0), 0), 'would be added', 'ok',
     ),
     stat(result.noClient, 'agreements for a client not in VersionFour', result.noClient ? 'warn' : ''),
+    stat((result.conflicts ?? []).length, 'left alone, already on a plan',
+      (result.conflicts ?? []).length ? 'warn' : ''),
   );
   body.append(counts);
 
@@ -8277,6 +8279,25 @@ async function previewAgreementApply(apply = false) {
         : `${entry.wouldAdd} would be added, ${entry.alreadyOn} already on it`,
       'muted'));
     body.append(row);
+  }
+
+  if ((result.conflicts ?? []).length) {
+    // Hand written beats imported. These clients already hold a plan, so the
+    // import leaves them exactly as they are and says so, rather than adding
+    // a second plan next to the one somebody chose.
+    const block = document.createElement('div');
+    block.className = 'preview-block warn';
+    block.append(text('strong', apply
+      ? 'Left alone. These clients already hold a plan, so nothing was changed.'
+      : 'Left alone. These clients already hold a plan, so nothing would change.'));
+    for (const entry of result.conflicts) {
+      block.append(text('div',
+        `${entry.clientName}: on ${entry.onPlanName ?? 'a plan'}`
+        + ` (${entry.onPlanSource === 'agreement' ? 'from an agreement' : 'set by hand'})`
+        + `, the agreement suggests ${entry.suggestedPlanName ?? 'another plan'}`,
+        'muted'));
+    }
+    body.append(block);
   }
 
   if (result.unmapped.length) {

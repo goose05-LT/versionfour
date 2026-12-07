@@ -716,7 +716,23 @@ export async function clientsAlreadyOnPlan(tenantId, planId, clientIds) {
   return rows.map((r) => r.client_id);
 }
 
-// Clients by their Halo id, for turning a contract into a client plan.
+// What these clients are already on, whatever plan that is and however it
+// got there. Hand-written beats imported, so an import has to be able to see
+// a plan somebody chose before it adds a second one next to it.
+export async function livePlansFor(tenantId, clientIds) {
+  if (!clientIds.length) return [];
+  const { rows } = await query(
+    `SELECT cp.client_id, cp.plan_id, cp.source, c.name AS client_name, p.name AS plan_name
+       FROM client_plans cp
+       JOIN clients c ON c.id = cp.client_id
+       JOIN plans p ON p.id = cp.plan_id
+      WHERE cp.tenant_id = $1 AND cp.client_id = ANY($2::uuid[])
+        AND cp.deleted_at IS NULL AND cp.ended_on IS NULL`,
+    [tenantId, clientIds],
+  );
+  return rows.map(camelKeys);
+}
+
 // Which clients an agreement can point at, asked of whichever system the
 // agreement came from.
 //

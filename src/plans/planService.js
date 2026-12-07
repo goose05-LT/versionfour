@@ -5,6 +5,7 @@ import * as planStore from '../stores/planStore.js';
 import { buildMatrix, whatClientGets, matrixSummary } from '../domain/planMatrix.js';
 import { normaliseBody, describedness, bodyForStorage } from '../domain/planContent.js';
 import { planImportPreview } from '../domain/planImport.js';
+import { splitOutClientsWithAPlan } from '../domain/agreementApply.js';
 import { getPsaConnector } from '../connectors/index.js';
 
 // The whole grid: plans across the top, features down the side.
@@ -425,7 +426,7 @@ export async function applyFromAgreements(tenantId, { apply = false } = {}) {
   if (!on.length) {
     return {
       apply, provider, providerLabel: label,
-      mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient: 0,
+      mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient: 0, conflicts: [],
       reason: 'no mapping is switched on',
     };
   }
@@ -455,14 +456,33 @@ export async function applyFromAgreements(tenantId, { apply = false } = {}) {
     wanted.get(String(mapping.planId)).add(client.id);
   }
 
+  // A client already on a plan is not a client to add a second plan to.
+  //
+  // CLAUDE.md: "Hand written beats imported, and imported never silently
+  // overwrites it. If a technician typed something and an import disagrees,
+  // that raises a conflict for a person to resolve. It does not win by being
+  // newer." bulkAddClientPlans only skips a client already on *that* plan, so
+  // without this the import would leave a client holding two contradicting
+  // plans with nobody having chosen that. The conflict is reported, in the
+  // preview as well as the apply, and the client is left exactly as they are.
+  const everyWanted = [...new Set([...wanted.values()].flatMap((ids) => [...ids]))];
+  const held = await planStore.livePlansFor(tenantId, everyWanted);
+  const { toAdd, conflicts } = splitOutClientsWithAPlan(
+    [...wanted].map(([planId, ids]) => ({ planId, clientIds: [...ids] })),
+    held,
+  );
+
+  const planNameOf = (planId) => on.find((m) => String(m.planId) === String(planId))?.planName ?? null;
+
   const result = {
     apply, provider, providerLabel: label,
     mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient,
+    conflicts: conflicts.map((c) => ({ ...c, suggestedPlanName: planNameOf(c.suggestedPlanId) })),
   };
-  for (const [planId, clientIds] of wanted) {
+  for (const { planId, clientIds: ids } of toAdd) {
     const mapping = on.find((m) => String(m.planId) === planId);
-    const ids = [...clientIds];
     result.mapped += ids.length;
+    if (!ids.length) continue;
 
     if (!apply) {
       // Which of these are not already on it, worked out without writing a
