@@ -12,6 +12,7 @@ import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
+import { getPsaConnector } from '../connectors/index.js';
 
 const router = express.Router();
 
@@ -131,20 +132,26 @@ router.get('/agreements', requireAdmin, async (req, res, next) => {
 
 router.put('/agreements', requireAdmin, async (req, res, next) => {
   try {
-    const { planId } = req.body ?? {};
+    const { planId, typeKey, typeName, subtypeKey, subtypeName, label, autoApply } = req.body ?? {};
     if (!planId) return bad(res, 'planId is required');
-    if (req.body.agreementTypeId == null && req.body.agreementSubtype == null) {
+    if (typeKey == null && subtypeKey == null) {
       return bad(res, 'a mapping needs a contract type or an agreement subtype');
     }
+    // The provider is the one that is connected, not one the browser named.
+    // A mapping that could claim to have come from a system this tenant does
+    // not have is a mapping that reads as evidence and is not.
+    const { provider } = await getPsaConnector(req.user.tenantId);
     const mapping = await planStore.setAgreementMapping(req.user.tenantId, {
-      ...req.body, createdBy: req.user.id,
+      planId, provider, typeKey, typeName, subtypeKey, subtypeName, label, autoApply,
+      createdBy: req.user.id,
     });
     await req.audit({
       action: Actions.PLAN_AGREEMENT_MAPPED, outcome: 'ok',
       objectType: 'plan', objectId: planId,
       detail: {
-        agreementTypeId: req.body.agreementTypeId ?? null,
-        agreementSubtype: req.body.agreementSubtype ?? null,
+        provider,
+        typeKey: typeKey ?? null,
+        subtypeKey: subtypeKey ?? null,
         autoApply: mapping.autoApply,
       },
     });

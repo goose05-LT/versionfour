@@ -191,6 +191,40 @@ export function getHaloConnector(tenantId) {
   return getConnector(tenantId, { kind: 'psa', provider: 'halo' });
 }
 
+// Whichever PSA this tenant has switched on, named rather than assumed.
+//
+// Halo is the only one written so far, but the plan to agreement map has no
+// business knowing that: another MSP running ConnectWise maps its own
+// agreement types onto the same plans. A feature that only needs "the PSA"
+// asks for it this way and reads `provider` to say on screen where the
+// answer came from.
+//
+// Two PSAs at once is not a supported thing, and quietly picking one of them
+// would be the wrong kind of helpful, so it is refused by name.
+export async function getPsaConnector(tenantId) {
+  const providers = await connectorStore.enabledProvidersOfKind(tenantId, 'psa');
+  if (providers.length === 0) {
+    const err = new ConnectorNotConfigured('psa');
+    err.message = 'No PSA is connected';
+    throw err;
+  }
+  if (providers.length > 1) {
+    const err = new Error(
+      `More than one PSA is switched on (${providers.join(', ')}). `
+      + 'Agreements can only be read from one.',
+    );
+    err.status = 409;
+    throw err;
+  }
+  const [provider] = providers;
+  const entry = catalogueFor(provider);
+  return {
+    provider,
+    label: entry?.label ?? provider,
+    connector: await getConnector(tenantId, { kind: 'psa', provider }),
+  };
+}
+
 export function getHuntressConnector(tenantId) {
   return getConnector(tenantId, { kind: 'security', provider: 'huntress' });
 }

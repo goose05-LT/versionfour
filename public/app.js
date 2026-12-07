@@ -8073,11 +8073,15 @@ async function runImportApply() {
   }
 }
 
-// --- Halo agreements --------------------------------------------------------
+// --- PSA agreements ---------------------------------------------------------
+//
+// Whichever PSA is connected, named on screen. Halo is the one written so
+// far; the screen reads the provider the server reports rather than saying
+// Halo and hoping.
 
 async function loadAgreements() {
   const holder = $('agreements-result');
-  holder.replaceChildren(text('p', 'Reading Halo...', 'muted'));
+  holder.replaceChildren(text('p', 'Reading the PSA...', 'muted'));
 
   let result;
   let planList;
@@ -8102,7 +8106,7 @@ async function loadAgreements() {
   const counts = document.createElement('div');
   counts.className = 'stat-row';
   counts.append(
-    stat(result.contracts, 'agreements in Halo'),
+    stat(result.contracts, `agreements in ${result.providerLabel}`),
     stat(result.options.length, 'type and subtype pairs'),
     stat(result.mappings.length, 'mapped', result.mappings.length ? 'ok' : 'warn'),
     stat(result.mappings.filter((m) => m.autoApply).length, 'switched on'),
@@ -8113,7 +8117,7 @@ async function loadAgreements() {
   if (unnamed) {
     const note = document.createElement('div');
     note.className = 'preview-block warn';
-    note.append(text('strong', `${unnamed} pairs came back with no name from Halo.`));
+    note.append(text('strong', `${unnamed} pairs came back with no name from ${result.providerLabel}.`));
     note.append(text('div',
       'The id is shown instead. Write what it is in your own words rather than leaving somebody to guess from a number.',
       'muted'));
@@ -8122,9 +8126,11 @@ async function loadAgreements() {
 
   const note = document.createElement('div');
   note.className = 'preview-block';
-  note.append(text('strong', 'These are the Contract Type and Agreement Subtype from Halo\'s own contract screen.'));
+  note.append(text('strong',
+    `These are the agreement types and subtypes as ${result.providerLabel} has them.`));
   note.append(text('div',
-    'Halo\'s API calls them billingdescription and subtype and returns both as numbers, so the names come from its lookups and are read fresh every time.',
+    'The key is whatever the PSA calls the pair, never the name, so renaming a '
+    + 'subtype over there keeps its mapping here. The names are read fresh every time.',
     'muted'));
   holder.append(note);
 
@@ -8137,12 +8143,12 @@ async function loadAgreements() {
     row.className = 'map-row';
 
     const left = document.createElement('div');
-    // Named the way Halo's own contract screen names them, so the two can be
-    // read side by side without translating.
-    const typeName = option.agreementType
-      ?? (option.agreementTypeId == null ? 'No contract type' : `Contract type ${option.agreementTypeId}`);
-    const subtypeName = option.agreementSubtypeName
-      ?? (option.agreementSubtype == null ? 'No subtype' : `Subtype ${option.agreementSubtype}`);
+    // Named the way the PSA's own agreement screen names them, so the two
+    // can be read side by side without translating.
+    const typeName = option.typeName
+      ?? (option.typeKey == null ? 'No contract type' : `Contract type ${option.typeKey}`);
+    const subtypeName = option.subtypeName
+      ?? (option.subtypeKey == null ? 'No subtype' : `Subtype ${option.subtypeKey}`);
     left.append(text('strong', `${typeName}  ·  ${subtypeName}`));
     const sample = option.sample ?? [];
     const managed = option.managed ?? 0;
@@ -8214,10 +8220,10 @@ async function loadAgreements() {
           method: 'PUT',
           body: {
             planId: select.value,
-            agreementTypeId: option.agreementTypeId,
-            agreementType: option.agreementType,
-            agreementSubtype: option.agreementSubtype,
-            subtypeLabel: option.agreementSubtypeName,
+            typeKey: option.typeKey,
+            typeName: option.typeName,
+            subtypeKey: option.subtypeKey,
+            subtypeName: option.subtypeName,
             label: label.value.trim() || null,
             autoApply: auto.checked,
           },
@@ -8298,7 +8304,10 @@ async function previewAgreementApply(apply = false) {
   }
   body.append(actions);
 
-  openModal(apply ? 'Applied from Halo agreements' : 'What applying would do', body);
+  openModal(
+    apply ? `Applied from ${result.providerLabel ?? 'PSA'} agreements` : 'What applying would do',
+    body,
+  );
 }
 
 // --- plan groups, and editing a plan ----------------------------------------

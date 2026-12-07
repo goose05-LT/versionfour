@@ -388,6 +388,12 @@ export function createHaloConnector(config) {
     });
   }
 
+  // The same agreements in the shape every PSA connector answers in, so the
+  // plan to agreement map can be written once rather than once per vendor.
+  async function listAgreements({ includeInactive = false } = {}) {
+    return asAgreements(await listContracts({ includeInactive }));
+  }
+
   // Lindentech's own staff, as Halo knows them. Read-only, and it never
   // writes a person into VersionFour: see src/users/agentSyncService.js.
   //
@@ -453,6 +459,7 @@ export function createHaloConnector(config) {
     listUsersForClient,
     listUsersForClients,
     listContracts,
+    listAgreements,
     listAgreementLookups,
     listSites,
     getSiteDetails,
@@ -469,6 +476,46 @@ export function createHaloConnector(config) {
 }
 
 // --- pure shaping, exported separately so it can be unit tested -------------
+
+// Halo contracts in the shape every PSA connector answers in.
+//
+// The contract this fulfils, which the next PSA connector implements too:
+//
+//   externalId        the agreement's own id over there, as text
+//   clientExternalId  the client's id over there, as text
+//   typeKey           what kind of agreement, as text
+//   typeName          its name, or null where the PSA will not say
+//   subtypeKey        the plan-bearing subdivision, as text, or null
+//   subtypeName       its name, or null
+//   active, status
+//
+// Keys are text here and integers in listContracts, because Halo numbers its
+// lookups and another PSA need not: ConnectWise numbers agreement types,
+// Autotask numbers contract categories, and nothing says the one after that
+// will. A key that is a string everywhere is one less cast at every join,
+// which is the rule client_links already follows for external ids.
+//
+// A key of 0 is a real key in Halo and survives. Only null and undefined
+// become null, because "no subtype" is a mapping in its own right.
+export function asAgreements(contracts = []) {
+  const key = (value) => (value === null || value === undefined || value === '' ? null : String(value));
+  return contracts.map((row) => {
+    const typeKey = key(row.agreementTypeId);
+    const subtypeKey = key(row.agreementSubtype);
+    return {
+      externalId: key(row.haloId),
+      clientExternalId: key(row.clientHaloId),
+      typeKey,
+      // A name for a key that is not there names nothing. Dropped rather
+      // than shown, so the screen cannot read as though a subtype exists.
+      typeName: typeKey === null ? null : (row.agreementType ?? null),
+      subtypeKey,
+      subtypeName: subtypeKey === null ? null : (row.agreementSubtypeName ?? null),
+      active: row.active === true,
+      status: row.status ?? null,
+    };
+  });
+}
 
 export function topLevelsFromEndpoint(payload) {
   return readRows(payload)

@@ -5,7 +5,7 @@ import * as planStore from '../stores/planStore.js';
 import { buildMatrix, whatClientGets, matrixSummary } from '../domain/planMatrix.js';
 import { normaliseBody, describedness, bodyForStorage } from '../domain/planContent.js';
 import { planImportPreview } from '../domain/planImport.js';
-import { getHaloConnector } from '../connectors/index.js';
+import { getPsaConnector } from '../connectors/index.js';
 
 // The whole grid: plans across the top, features down the side.
 //
@@ -317,37 +317,41 @@ function keyFrom(name) {
   return `${slug || 'item'}-${Date.now().toString(36).slice(-4)}${Math.floor(Math.random() * 46656).toString(36)}`;
 }
 
-// --- Halo agreements --------------------------------------------------------
+// --- PSA agreements ---------------------------------------------------------
+//
+// Not Halo agreements. Glyn, 07/12/2026: another MSP on ConnectWise maps its
+// own agreement types onto the same plans, so nothing below names a vendor.
+// The connector answers in one shape and this reads that shape.
+//
+// The plan is still VersionFour's own fact. This only ever says that an
+// agreement of a given kind suggests a plan: client_plans holds the answer,
+// a hand set plan is never replaced by an imported one, and disconnecting
+// the PSA takes nobody's plan away.
 
-// The key is the pair of Halo ids, never the names. A subtype renamed in Halo
-// keeps its mapping; a subtype that is genuinely a different one does not
-// inherit somebody else's plan.
-function pairKey(typeId, subtypeId) {
-  return `${typeId ?? ''}::${subtypeId ?? ''}`;
+// The key is the provider and its own two keys, never the names. A subtype
+// renamed in the PSA keeps its mapping; a subtype that is genuinely a
+// different one does not inherit somebody else's plan.
+function pairKey(typeKey, subtypeKey) {
+  return `${typeKey ?? ''}::${subtypeKey ?? ''}`;
 }
 
-// What Halo actually has, with counts, so the mapping screen offers real
+// What the PSA actually has, with counts, so the mapping screen offers real
 // type and subtype pairs rather than a free text box. Same shape as the asset
 // type map: show what was found, let a person decide what it means.
 export async function agreementOptions(tenantId) {
-  const halo = await getHaloConnector(tenantId);
-  if (!halo) {
-    const err = new Error('Halo is not connected');
-    err.status = 400;
-    throw err;
-  }
+  const { provider, label, connector } = await getPsaConnector(tenantId);
 
-  const contracts = await halo.listContracts({ includeInactive: true });
+  const agreements = await connector.listAgreements({ includeInactive: true });
   const pairs = new Map();
 
-  for (const contract of contracts) {
-    const key = pairKey(contract.agreementTypeId, contract.agreementSubtype);
+  for (const row of agreements) {
+    const key = pairKey(row.typeKey, row.subtypeKey);
     if (!pairs.has(key)) {
       pairs.set(key, {
-        agreementTypeId: contract.agreementTypeId,
-        agreementType: contract.agreementType,
-        agreementSubtype: contract.agreementSubtype,
-        agreementSubtypeName: contract.agreementSubtypeName,
+        typeKey: row.typeKey,
+        typeName: row.typeName,
+        subtypeKey: row.subtypeKey,
+        subtypeName: row.subtypeName,
         total: 0,
         active: 0,
         clients: new Set(),
@@ -356,49 +360,49 @@ export async function agreementOptions(tenantId) {
     }
     const pair = pairs.get(key);
     pair.total += 1;
-    if (contract.active) pair.active += 1;
-    if (contract.clientHaloId) pair.clients.add(contract.clientHaloId);
-    if (contract.active && contract.clientHaloId) pair.managed.add(contract.clientHaloId);
+    if (row.active) pair.active += 1;
+    if (row.clientExternalId) pair.clients.add(row.clientExternalId);
+    if (row.active && row.clientExternalId) pair.managed.add(row.clientExternalId);
   }
 
-  // Halo will not say what a subtype means, but it will say who is on it.
-  // Three names is usually enough for somebody who knows their own clients to
-  // recognise a subtype on sight, which is the difference between a mapping
-  // screen that can be used and one that cannot.
-  const everyHaloId = [...new Set(contracts.map((c) => c.clientHaloId).filter(Boolean))];
-  const known = await planStore.clientsByHaloId(tenantId, everyHaloId);
-  const nameByHalo = new Map(known.map((c) => [Number(c.haloId), c.name]));
+  // A PSA will not always say what a subtype means, but it will say who is
+  // on it. Three names is usually enough for somebody who knows their own
+  // clients to recognise a subtype on sight, which is the difference between
+  // a mapping screen that can be used and one that cannot.
+  const everyId = [...new Set(agreements.map((a) => a.clientExternalId).filter(Boolean))];
+  const known = await planStore.clientsByExternalId(tenantId, provider, everyId);
+  const nameByExternal = new Map(known.map((c) => [String(c.externalId), c.name]));
 
-  const mappings = await planStore.listAgreementMappings(tenantId);
-  const byPair = new Map(mappings.map((m) => [
-    pairKey(m.agreementTypeId, m.agreementSubtype), m,
-  ]));
+  const mappings = await planStore.listAgreementMappings(tenantId, provider);
+  const byPair = new Map(mappings.map((m) => [pairKey(m.typeKey, m.subtypeKey), m]));
 
   return {
-    contracts: contracts.length,
+    provider,
+    providerLabel: label,
+    contracts: agreements.length,
     options: [...pairs.values()]
       .map((pair) => {
         const names = [...pair.managed]
-          .map((haloId) => nameByHalo.get(Number(haloId)))
+          .map((id) => nameByExternal.get(String(id)))
           .filter(Boolean)
           .sort((a, b) => a.localeCompare(b));
         return {
-          agreementTypeId: pair.agreementTypeId,
-          agreementType: pair.agreementType,
-          agreementSubtype: pair.agreementSubtype,
-          agreementSubtypeName: pair.agreementSubtypeName,
-          // Said plainly rather than left as a blank. A name Halo would not
-          // give us is a different fact from a subtype that has no name.
-          namesRead: Boolean(pair.agreementType || pair.agreementSubtypeName),
+          typeKey: pair.typeKey,
+          typeName: pair.typeName,
+          subtypeKey: pair.subtypeKey,
+          subtypeName: pair.subtypeName,
+          // Said plainly rather than left as a blank. A name the PSA would
+          // not give us is a different fact from a subtype that has no name.
+          namesRead: Boolean(pair.typeName || pair.subtypeName),
           total: pair.total,
           active: pair.active,
           clients: pair.clients.size,
           // Only clients VersionFour actually manages. An agreement against
-          // a Halo client nobody imported is counted, never named, because
-          // this screen is not a back door into the other 1,436.
+          // a client nobody imported is counted, never named, because this
+          // screen is not a back door into the rest of the PSA.
           managed: names.length,
           sample: names.slice(0, 3),
-          mapping: byPair.get(pairKey(pair.agreementTypeId, pair.agreementSubtype)) ?? null,
+          mapping: byPair.get(pairKey(pair.typeKey, pair.subtypeKey)) ?? null,
         };
       })
       .sort((a, b) => b.active - a.active || b.total - a.total),
@@ -410,51 +414,51 @@ export async function agreementOptions(tenantId) {
 // written unless somebody asks for it, and an existing plan a person put
 // there is never replaced.
 export async function applyFromAgreements(tenantId, { apply = false } = {}) {
-  const halo = await getHaloConnector(tenantId);
-  if (!halo) {
-    const err = new Error('Halo is not connected');
-    err.status = 400;
-    throw err;
-  }
+  const { provider, label, connector } = await getPsaConnector(tenantId);
 
-  const [contracts, mappings] = await Promise.all([
-    halo.listContracts({ includeInactive: false }),
-    planStore.listAgreementMappings(tenantId),
+  const [agreements, mappings] = await Promise.all([
+    connector.listAgreements({ includeInactive: false }),
+    planStore.listAgreementMappings(tenantId, provider),
   ]);
 
   const on = mappings.filter((m) => m.autoApply);
   if (!on.length) {
-    return { apply, mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient: 0, reason: 'no mapping is switched on' };
+    return {
+      apply, provider, providerLabel: label,
+      mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient: 0,
+      reason: 'no mapping is switched on',
+    };
   }
 
-  const byPair = new Map(on.map((m) => [
-    pairKey(m.agreementTypeId, m.agreementSubtype), m,
-  ]));
+  const byPair = new Map(on.map((m) => [pairKey(m.typeKey, m.subtypeKey), m]));
 
-  const live = contracts.filter((c) => c.active && c.clientHaloId);
-  const haloIds = [...new Set(live.map((c) => c.clientHaloId))];
-  const clients = await planStore.clientsByHaloId(tenantId, haloIds);
-  const clientByHalo = new Map(clients.map((c) => [Number(c.haloId), c]));
+  const live = agreements.filter((a) => a.active && a.clientExternalId);
+  const externalIds = [...new Set(live.map((a) => a.clientExternalId))];
+  const clients = await planStore.clientsByExternalId(tenantId, provider, externalIds);
+  const clientByExternal = new Map(clients.map((c) => [String(c.externalId), c]));
 
   const wanted = new Map();
   const unmapped = new Map();
   let noClient = 0;
 
-  for (const contract of live) {
-    const mapping = byPair.get(pairKey(contract.agreementTypeId, contract.agreementSubtype));
+  for (const row of live) {
+    const mapping = byPair.get(pairKey(row.typeKey, row.subtypeKey));
     if (!mapping) {
-      const key = `${contract.agreementType ?? `type ${contract.agreementTypeId ?? 'none'}`} / ${contract.agreementSubtypeName ?? `subtype ${contract.agreementSubtype ?? 'none'}`}`;
+      const key = `${row.typeName ?? `type ${row.typeKey ?? 'none'}`} / ${row.subtypeName ?? `subtype ${row.subtypeKey ?? 'none'}`}`;
       unmapped.set(key, (unmapped.get(key) ?? 0) + 1);
       continue;
     }
-    const client = clientByHalo.get(Number(contract.clientHaloId));
+    const client = clientByExternal.get(String(row.clientExternalId));
     if (!client) { noClient += 1; continue; }
 
     if (!wanted.has(String(mapping.planId))) wanted.set(String(mapping.planId), new Set());
     wanted.get(String(mapping.planId)).add(client.id);
   }
 
-  const result = { apply, mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient };
+  const result = {
+    apply, provider, providerLabel: label,
+    mapped: 0, wouldAdd: [], added: 0, unmapped: [], noClient,
+  };
   for (const [planId, clientIds] of wanted) {
     const mapping = on.find((m) => String(m.planId) === planId);
     const ids = [...clientIds];

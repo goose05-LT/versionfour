@@ -573,43 +573,51 @@ export async function bulkAddClientPlans(tenantId, planId, clientIds, { source =
 // --- Halo agreement mappings ------------------------------------------------
 
 const MAPPING_COLUMNS = `
-  id, tenant_id, plan_id, agreement_type_id, agreement_type,
-  agreement_subtype, subtype_label, label,
+  id, tenant_id, plan_id, provider, type_key, type_name,
+  subtype_key, subtype_name, label,
   auto_apply, created_by, version, created_at, updated_at, deleted_at
 `;
 
-export async function listAgreementMappings(tenantId) {
+export async function listAgreementMappings(tenantId, provider = null) {
   const { rows } = await query(
     `SELECT ${prefixed(MAPPING_COLUMNS, 'm')}, p.name AS plan_name, p.retired_at AS plan_retired_at
        FROM plan_agreement_mappings m
        JOIN plans p ON p.id = m.plan_id
       WHERE m.tenant_id = $1 AND m.deleted_at IS NULL
-      ORDER BY m.agreement_type_id NULLS FIRST, m.agreement_subtype NULLS FIRST`,
-    [tenantId],
+        AND ($2::text IS NULL OR m.provider = $2)
+      ORDER BY m.provider, m.type_key NULLS FIRST, m.subtype_key NULLS FIRST`,
+    [tenantId, provider],
   );
   return rows.map(camelKeys);
 }
 
+// The key is the provider and the pair of its own ids, never the names. A
+// subtype renamed in the PSA keeps its mapping; a subtype that is genuinely
+// a different one does not inherit somebody else's plan.
 export async function setAgreementMapping(tenantId, data) {
+  const text = (value) => (
+    value === null || value === undefined || value === '' ? null : String(value)
+  );
   const { rows } = await query(
     `INSERT INTO plan_agreement_mappings
-       (tenant_id, plan_id, agreement_type_id, agreement_type,
-        agreement_subtype, subtype_label, label, auto_apply, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, false), $9)
-     ON CONFLICT (tenant_id, COALESCE(agreement_type_id, -1), COALESCE(agreement_subtype, -1))
+       (tenant_id, plan_id, provider, type_key, type_name,
+        subtype_key, subtype_name, label, auto_apply, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, false), $10)
+     ON CONFLICT (tenant_id, provider,
+                  COALESCE(type_key, '~none~'), COALESCE(subtype_key, '~none~'))
        WHERE deleted_at IS NULL
      DO UPDATE SET plan_id = EXCLUDED.plan_id,
-                   agreement_type = EXCLUDED.agreement_type,
-                   subtype_label = EXCLUDED.subtype_label,
+                   type_name = EXCLUDED.type_name,
+                   subtype_name = EXCLUDED.subtype_name,
                    label = EXCLUDED.label,
                    auto_apply = EXCLUDED.auto_apply,
                    version = plan_agreement_mappings.version + 1,
                    updated_at = now()
      RETURNING ${MAPPING_COLUMNS}`,
     [
-      tenantId, data.planId,
-      data.agreementTypeId ?? null, data.agreementType ?? null,
-      data.agreementSubtype ?? null, data.subtypeLabel ?? null,
+      tenantId, data.planId, data.provider,
+      text(data.typeKey), data.typeName ?? null,
+      text(data.subtypeKey), data.subtypeName ?? null,
       data.label ?? null, data.autoApply ?? null, data.createdBy ?? null,
     ],
   );
@@ -709,11 +717,35 @@ export async function clientsAlreadyOnPlan(tenantId, planId, clientIds) {
 }
 
 // Clients by their Halo id, for turning a contract into a client plan.
-export async function clientsByHaloId(tenantId, haloIds) {
+// Which clients an agreement can point at, asked of whichever system the
+// agreement came from.
+//
+// Halo is the one the client spine is imported from, so its id is a column
+// on `clients`. Every other provider links through `client_links`, which is
+// the general seam and is text on both sides. `externalId` comes back as
+// text either way, so a caller can key a Map without knowing which it was.
+export async function clientsByExternalId(tenantId, provider, externalIds) {
+  const ids = [...new Set(externalIds.map(String).filter(Boolean))];
+  if (!ids.length) return [];
+
+  if (provider === 'halo') {
+    const numeric = ids.filter((id) => /^\d+$/.test(id));
+    if (!numeric.length) return [];
+    const { rows } = await query(
+      `SELECT id, name, halo_id::text AS external_id FROM clients
+        WHERE tenant_id = $1 AND halo_id = ANY($2::integer[]) AND deleted_at IS NULL`,
+      [tenantId, numeric],
+    );
+    return rows.map(camelKeys);
+  }
+
   const { rows } = await query(
-    `SELECT id, halo_id, name FROM clients
-      WHERE tenant_id = $1 AND halo_id = ANY($2::integer[]) AND deleted_at IS NULL`,
-    [tenantId, haloIds],
+    `SELECT c.id, c.name, l.external_id
+       FROM client_links l
+       JOIN clients c ON c.id = l.client_id AND c.deleted_at IS NULL
+      WHERE l.tenant_id = $1 AND l.source = $2
+        AND l.external_id = ANY($3::text[]) AND l.deleted_at IS NULL`,
+    [tenantId, provider, ids],
   );
   return rows.map(camelKeys);
 }

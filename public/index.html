@@ -417,7 +417,7 @@
         <button class="tab" type="button" data-tab="todo">What needs doing</button>
         <button class="tab" type="button" data-tab="client">A client</button>
         <button class="tab" type="button" data-tab="import">Import a matrix</button>
-        <button class="tab" type="button" data-tab="agreements">Halo agreements</button>
+        <button class="tab" type="button" data-tab="agreements">PSA agreements</button>
       </div>
 
       <!-- The same grid, read as a list of work. The counters across the
@@ -474,13 +474,18 @@
 
       <div id="plans-agreements" hidden>
         <p class="muted">
-          Halo's Contract Type and Agreement Subtype against a VersionFour plan.
-          Both together, because the same subtype turns up under a licence
-          agreement and under a managed services agreement and they are not the
-          same thing.
+          The agreement type and subtype in whichever PSA is connected, against
+          a VersionFour plan. Both together, because the same subtype turns up
+          under a licence agreement and under a managed services agreement and
+          they are not the same thing.
+        </p>
+        <p class="muted">
+          A mapping is a suggestion, not the answer. The plan lives in
+          VersionFour, a plan somebody typed is never replaced by an imported
+          one, and disconnecting the PSA takes nobody's plan away.
         </p>
         <div class="head-actions">
-          <button class="small" type="button" id="agreements-load">Read Halo</button>
+          <button class="small" type="button" id="agreements-load">Read the PSA</button>
           <button class="small" type="button" id="agreements-preview" hidden>Preview auto-apply</button>
         </div>
         <div id="agreements-result"></div>

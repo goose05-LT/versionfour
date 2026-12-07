@@ -87,6 +87,20 @@ export async function findForUse(tenantId, kind, provider) {
   return { ...row, config: decryptSecrets(provider, row.config) };
 }
 
+// Which provider of a kind is switched on, when a feature wants the PSA
+// rather than Halo in particular. Returns the provider key and nothing
+// else, because deciding what to do with it is the registry's job and the
+// config has secrets in it.
+export async function enabledProvidersOfKind(tenantId, kind) {
+  const { rows } = await query(
+    `SELECT provider FROM connector_credentials
+      WHERE tenant_id = $1 AND kind = $2 AND enabled = true AND deleted_at IS NULL
+      ORDER BY provider`,
+    [tenantId, kind],
+  );
+  return rows.map((row) => row.provider);
+}
+
 async function findRaw(tenantId, kind, provider) {
   const { rows } = await query(
     `SELECT ${COLUMNS} FROM connector_credentials
