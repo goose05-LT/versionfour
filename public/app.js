@@ -16988,9 +16988,63 @@ function postureCell(item) {
   return cell;
 }
 
+// What a person wrote down, which is the part no plan, mapping or
+// integration could have said. Its own column rather than four more
+// lines under the name, because these are facts about this client and
+// the name column is about the control.
+function recordCell(item) {
+  const cell = document.createElement('td');
+  const record = item.record ?? null;
+  if (!record) return cell;
+
+  // Nothing at all on a row nobody has touched. The column beside it
+  // already says nobody has checked, and repeating "nobody has said"
+  // three times on each of nineteen rows is how an honest screen
+  // becomes an unreadable one.
+  if (!item.evidence) return cell;
+
+  if (record.using) {
+    cell.append(text('div', record.using));
+    // A client on something other than our house answer is a fact a
+    // technician wants before they open the wrong console.
+    if (record.offStandard && record.ourSystem) {
+      cell.append(text('div', `We normally use ${record.ourSystem}`, 'warn-text'));
+    }
+  } else {
+    cell.append(text('div', 'nobody has said what they use', 'muted'));
+  }
+
+  if (record.responsibilityName) {
+    const line = record.responsibleNote
+      ? `${record.responsibilityName}: ${record.responsibleNote}`
+      : record.responsibilityName;
+    cell.append(text('div', line, 'muted'));
+  } else {
+    // Not "we run it". Believing we operate something nobody has
+    // touched is how an MSP finds out at 2am that nobody does.
+    cell.append(text('div', 'nobody is down as running it', 'muted'));
+  }
+
+  if (record.coverage) cell.append(text('div', record.coverage, 'muted'));
+  return cell;
+}
+
 function checkedCell(item, onRecord) {
   const cell = document.createElement('td');
   const evidence = item.evidence ?? null;
+  const record = item.record ?? null;
+
+  // Whether anybody put the gap to the client, which is the fact that
+  // gets asked about afterwards and the difference between a documented
+  // risk acceptance and an oversight.
+  const told = () => {
+    if (!record) return;
+    if (record.unraised) cell.append(text('div', 'Nobody has raised this with them', 'warn-text'));
+    else if (record.told?.raised) cell.append(text('div', record.told.said, 'muted'));
+    // Why it is not there is worth reading either way, and most worth
+    // reading on the gap nobody has mentioned to them.
+    if (record.whyNot) cell.append(text('div', record.whyNot, 'muted'));
+  };
 
   if (evidence) {
     const who = evidence.checkedByName ? `, ${evidence.checkedByName}` : '';
@@ -17003,9 +17057,11 @@ function checkedCell(item, onRecord) {
     // check that never goes out of date.
     cell.append(text('div',
       evidence.reviewDue ? `Review due ${evidence.reviewDue}` : 'No review date', 'muted'));
+    told();
     cell.append(cpButton('Change', () => onRecord(item), 'small'));
   } else {
     cell.append(text('div', 'nobody has checked', 'muted'));
+    told();
     cell.append(cpButton('Record', () => onRecord(item), 'small'));
   }
   return cell;
@@ -17035,6 +17091,9 @@ function securityArea(area, onRecord, named = true) {
   mark(area.counts.unknown, 'nobody has said', 'chip');
   mark(area.gaps, 'paid for and missing', 'chip bad');
   mark(area.conflicts, 'disagree with a system', 'chip warn');
+  // A judgement about us rather than about them.
+  mark(area.unraised, 'never raised with them', 'chip bad');
+  mark(area.offStandard, 'not on our usual product', 'chip warn');
   head.append(marks);
   card.append(head);
 
@@ -17054,7 +17113,9 @@ function securityArea(area, onRecord, named = true) {
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const h of ['What', 'Entitled to', 'In place', 'Somebody checked']) hr.append(text('th', h));
+  for (const h of ['What', 'Entitled to', 'In place', 'What they use', 'Somebody checked']) {
+    hr.append(text('th', h));
+  }
   thead.append(hr);
   const tbody = document.createElement('tbody');
 
@@ -17066,6 +17127,11 @@ function securityArea(area, onRecord, named = true) {
     what.append(text('div', item.name));
     const detail = item.detail ?? item.featureDetail ?? null;
     if (detail) what.append(text('div', detail, 'muted'));
+    // Named, not copied. The why and the how to check live on the
+    // standard and are shown when somebody opens the record form.
+    if (item.record?.standard?.title) {
+      what.append(text('div', `Standard: ${item.record.standard.title}`, 'muted'));
+    }
     tr.append(what);
 
     const entitled = document.createElement('td');
@@ -17086,6 +17152,7 @@ function securityArea(area, onRecord, named = true) {
     tr.append(entitled);
 
     tr.append(postureCell(item));
+    tr.append(recordCell(item));
     tr.append(checkedCell(item, onRecord));
     tbody.append(tr);
   }
@@ -17100,12 +17167,61 @@ function securityArea(area, onRecord, named = true) {
   return card;
 }
 
+// A labelled control, because the record form has eighteen of them and
+// writing the same five lines each time is how two of them end up
+// subtly different.
+function labelled(label, control, hint = null) {
+  const wrap = document.createElement('label');
+  wrap.append(text('span', label));
+  wrap.append(control);
+  if (hint) wrap.append(text('span', hint, 'muted'));
+  return wrap;
+}
+
+// by is 'id' for anything with a row behind it and 'key' for the two
+// fixed lists the domain owns. Naming it rather than guessing, because a
+// heading has both and guessing would file every item under a slug.
+function choose(options, value, empty, by = 'id') {
+  const select = document.createElement('select');
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = empty;
+  select.append(none);
+  for (const entry of options) {
+    const option = document.createElement('option');
+    option.value = entry[by];
+    option.textContent = entry.name ?? entry.title;
+    select.append(option);
+  }
+  select.value = value ?? '';
+  return select;
+}
+
 // Saying what is true for this client, about one item.
-function recordSecurityEvidence(clientId, item, documents, after) {
+//
+// Glyn, 07/12/2026: "need to still have places to add". Everything below
+// the review date is here because no plan, mapping or integration can
+// answer it: what they actually run, who operates it, how much it
+// covers, and whether anybody has told them about the gap.
+function recordSecurityEvidence(clientId, item, context, after) {
+  const { documents = [], systems = [], responsibilities = [], clientResponses = [] } = context;
   const body = document.createElement('div');
   body.className = 'form';
 
   body.append(text('p', item.name, 'strong'));
+
+  // The standard this item is evidence for, where it has one. Read off
+  // the standard rather than copied onto the item, so a technician gets
+  // the same instructions here as on the Standards screen.
+  if (item.record?.standard) {
+    const std = item.record.standard;
+    const note = document.createElement('div');
+    note.className = 'notice';
+    note.append(text('div', std.title ?? 'A standard'));
+    if (std.why) note.append(text('div', std.why, 'muted'));
+    if (std.howToAssess) note.append(text('div', `How to check: ${std.howToAssess}`, 'muted'));
+    body.append(note);
+  }
 
   // What the systems say, repeated here, so somebody recording an answer
   // does it with the machine's version in front of them rather than from
@@ -17179,9 +17295,87 @@ function recordSecurityEvidence(clientId, item, documents, after) {
   docWrap.append(doc);
   body.append(docWrap);
 
+  // --- what no system can answer -----------------------------------------
+
+  body.append(text('h4', 'What they actually use'));
+  const system = choose(systems, item.evidence?.systemId, 'not one of ours');
+  body.append(labelled('Which of our systems', system,
+    item.record?.ourSystem ? `We normally use ${item.record.ourSystem} for this.` : null));
+
+  const product = document.createElement('input');
+  product.type = 'text';
+  product.value = item.evidence?.productNote ?? '';
+  product.placeholder = 'Sophos Central, their own licence';
+  body.append(labelled('Or what they brought with them', product,
+    'Most of what a client already had is not in our list. Say it here and the screen names it.'));
+
+  body.append(text('h4', 'Who runs it'));
+  const who = choose(responsibilities, item.evidence?.responsibility, 'nobody has said', 'key');
+  body.append(labelled('Whose job it is', who,
+    'Left empty it reads as nobody having said, which is not the same as us.'));
+
+  const whoNote = document.createElement('input');
+  whoNote.type = 'text';
+  whoNote.value = item.evidence?.responsibleNote ?? '';
+  whoNote.placeholder = 'Dave, their own IT contractor';
+  body.append(labelled('Who exactly', whoNote));
+
+  const coverage = document.createElement('textarea');
+  coverage.rows = 2;
+  coverage.value = item.evidence?.coverage ?? '';
+  coverage.placeholder = '47 of 52 machines. The five POS terminals are excluded.';
+  body.append(labelled('How much of them it covers', coverage,
+    'A sentence, not a number. A count a system can give; which ones are missing and why, only a person can.'));
+
+  // Only when something is missing. A "why is it not in place" box above
+  // a control that is in place is a question with no answer, and a
+  // raised-with-the-client date on a control that is fine is a record of
+  // a conversation nobody had.
+  const gapBlock = document.createElement('div');
+  gapBlock.className = 'form';
+  gapBlock.append(text('h4', 'The gap, and whether they know'));
+
+  const whyNot = document.createElement('textarea');
+  whyNot.rows = 2;
+  whyNot.value = item.evidence?.whyNot ?? '';
+  whyNot.placeholder = 'Declined at the last review on cost. Revisit at renewal.';
+  gapBlock.append(labelled('Why it is not in place', whyNot));
+
+  const raised = document.createElement('input');
+  raised.type = 'date';
+  raised.value = item.evidence?.raisedOn ?? '';
+  gapBlock.append(labelled('Raised with them on', raised,
+    'Empty means nobody has told them, and the screen says so in those words.'));
+
+  const response = choose(clientResponses, item.evidence?.clientResponse, 'they have not answered', 'key');
+  gapBlock.append(labelled('What they said', response));
+
+  const responseOn = document.createElement('input');
+  responseOn.type = 'date';
+  responseOn.value = item.evidence?.clientResponseOn ?? '';
+  gapBlock.append(labelled('On', responseOn));
+
+  const responseNote = document.createElement('textarea');
+  responseNote.rows = 2;
+  responseNote.value = item.evidence?.clientResponseNote ?? '';
+  responseNote.placeholder = 'Accepted the risk in writing, email from the practice manager.';
+  gapBlock.append(labelled('In their words', responseNote));
+  body.append(gapBlock);
+
+  const applyState = () => {
+    gapBlock.hidden = chosen.value !== 'not_in_place' && chosen.value !== 'partial';
+  };
+  chosen.addEventListener('change', applyState);
+  applyState();
+
   const actions = document.createElement('div');
   actions.className = 'toolbar';
   actions.append(cpButton('Save', async () => {
+    // The whole form is sent every time, empty fields included, because
+    // a field left empty is somebody saying it is empty. Half saving it
+    // would leave last month's coverage figure on the screen still
+    // looking answered.
+    const gap = !gapBlock.hidden;
     try {
       await api(`/api/security/clients/${clientId}/items/${item.id}`, {
         method: 'PUT',
@@ -17191,6 +17385,19 @@ function recordSecurityEvidence(clientId, item, documents, after) {
           checkedOn: checked.value || null,
           reviewDue: due.value || null,
           documentId: doc.value || null,
+          systemId: system.value || null,
+          productNote: product.value.trim() || null,
+          responsibility: who.value || null,
+          responsibleNote: whoNote.value.trim() || null,
+          coverage: coverage.value.trim() || null,
+          // The gap block only applies while something is missing. An
+          // answer that moves to "in place" takes its unanswered-gap
+          // record with it rather than leaving a stale one behind.
+          whyNot: gap ? (whyNot.value.trim() || null) : null,
+          raisedOn: gap ? (raised.value || null) : null,
+          clientResponse: gap ? (response.value || null) : null,
+          clientResponseOn: gap ? (responseOn.value || null) : null,
+          clientResponseNote: gap ? (responseNote.value.trim() || null) : null,
         },
       });
       closeModal();
@@ -17218,7 +17425,7 @@ function recordSecurityEvidence(clientId, item, documents, after) {
   }
   body.append(actions);
 
-  openModal('Record what is true here', body);
+  openModal('Record what is true here', body, { wide: true });
 }
 
 // areaKey is which heading the rail is on, or null for all of them.
@@ -17243,7 +17450,13 @@ async function openClientSecurity(clientId, pane, areaKey = null) {
   pane.replaceChildren();
 
   const again = () => openClientSecurity(clientId, pane, areaKey);
-  const onRecord = (item) => recordSecurityEvidence(clientId, item, documents, again);
+  const context = {
+    documents,
+    systems: result.systems ?? [],
+    responsibilities: result.responsibilities ?? [],
+    clientResponses: result.clientResponses ?? [],
+  };
+  const onRecord = (item) => recordSecurityEvidence(clientId, item, context, again);
 
   const all = result.areas ?? [];
   // One heading, or all of them. A key in the address that matches no
@@ -17352,6 +17565,10 @@ function summariseAreas(areas) {
   if (gaps) out += ` ${gaps} ${gaps === 1 ? 'thing they pay for is' : 'things they pay for are'} not in place.`;
   if (conflicts) out += ` ${conflicts} ${conflicts === 1 ? 'item disagrees' : 'items disagree'} with what the systems report.`;
   if (stale) out += ` ${stale} ${stale === 1 ? 'is' : 'are'} overdue a review.`;
+  const unraised = rows.filter((r) => r.record?.unraised).length;
+  if (unraised) {
+    out += ` ${unraised} ${unraised === 1 ? 'gap has' : 'gaps have'} never been raised with them.`;
+  }
   return out;
 }
 
@@ -17427,6 +17644,8 @@ async function editSecurityShape(after) {
           chip.className = 'chip';
           chip.append(text('span', item.featureName ?? item.name ?? 'Untitled'));
           if (!item.featureId) chip.append(text('span', ' (stands alone)', 'muted'));
+          if (item.standardTitle) chip.append(text('span', ` · ${item.standardTitle}`, 'muted'));
+          chip.append(cpButton('Edit', () => editSecurityItem(item, shape, redraw), 'small'));
           const drop = cpButton('x', async () => {
             try {
               await api(`/api/security/items/${item.id}`, { method: 'DELETE' });
@@ -17504,6 +17723,59 @@ function addSecurityArea(after) {
   body.append(actions);
 
   openModal('Add a heading', body);
+}
+
+// Changing one item's shape, which is Lindentech's and so is the same on
+// every client. The two fields that matter here are the ones a client's
+// own record is then read against: which standard this item is evidence
+// for, and what we normally use for it.
+function editSecurityItem(item, shape, after) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  body.append(text('p', item.featureName ?? item.name ?? 'Untitled', 'strong'));
+  body.append(text('p', 'On every client, not just this one.', 'muted'));
+
+  const where = choose(shape.areas, item.areaId, 'pick a heading');
+  body.append(labelled('Under which heading', where));
+
+  const detail = document.createElement('input');
+  detail.type = 'text';
+  detail.value = item.detail ?? '';
+  detail.placeholder = item.featureDetail ?? 'VLANs separated, and the rules between them written down';
+  body.append(labelled('What somebody checking it should look at', detail));
+
+  const standard = choose(shape.standards ?? [], item.standardId, 'not tied to one');
+  body.append(labelled('The standard it is evidence for', standard,
+    'The why and the how to check are read off the standard rather than typed again here, so the two cannot drift.'));
+
+  const system = choose(shape.systems ?? [], item.defaultSystemId, 'no house answer');
+  body.append(labelled('What we normally use', system,
+    'A client on something else is then drawn as being on something else, rather than looking the same as everybody.'));
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Save', async () => {
+    try {
+      await api(`/api/security/items/${item.id}`, {
+        method: 'PATCH',
+        body: {
+          version: item.version,
+          areaId: where.value || item.areaId,
+          detail: detail.value.trim() || null,
+          standardId: standard.value || null,
+          defaultSystemId: system.value || null,
+        },
+      });
+      closeModal();
+      toast('Saved');
+      await after();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'small primary'));
+  body.append(actions);
+
+  openModal('Change this item', body);
 }
 
 function addSecurityItem(area, shape, after) {

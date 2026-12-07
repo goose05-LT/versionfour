@@ -17,19 +17,23 @@ const AREA_COLUMNS = `
 
 const ITEM_COLUMNS = `
   id, tenant_id, area_id, feature_id, name, detail, position,
+  standard_id, default_system_id,
   version, created_by, created_at, updated_at, deleted_at
 `;
 
 const EVIDENCE_COLUMNS = `
   id, tenant_id, client_id, item_id, state, note,
   checked_on, checked_by, review_due, document_id,
+  system_id, product_note, responsibility, responsible_note, coverage,
+  why_not, raised_on, raised_by, client_response, client_response_on,
+  client_response_note,
   version, created_at, updated_at, deleted_at
 `;
 
 const _row = (row) => camelKeys(row);
 
 function prefixed(columns, alias) {
-  return columns.trim().split(/s*,s*/).map((c) => `${alias}.${c}`).join(', ');
+  return columns.trim().split(/\s*,\s*/).map((c) => `${alias}.${c}`).join(', ');
 }
 
 // --- headings ---------------------------------------------------------------
@@ -144,10 +148,15 @@ export async function listItems(tenantId) {
   const { rows } = await query(
     `SELECT ${prefixed(ITEM_COLUMNS, 'i')},
             f.name AS feature_name, f.description AS feature_detail,
-            g.name AS feature_group
+            g.name AS feature_group,
+            s.title AS standard_title, s.why AS standard_why,
+            s.how_to_assess AS standard_how_to_assess,
+            y.name AS default_system_name, y.url AS default_system_url
        FROM security_items i
        LEFT JOIN plan_features f ON f.id = i.feature_id AND f.deleted_at IS NULL
        LEFT JOIN plan_feature_groups g ON g.id = f.group_id
+       LEFT JOIN standards s ON s.id = i.standard_id AND s.deleted_at IS NULL
+       LEFT JOIN systems y ON y.id = i.default_system_id AND y.deleted_at IS NULL
       WHERE i.tenant_id = $1 AND i.deleted_at IS NULL
       ORDER BY i.position, lower(COALESCE(f.name, i.name))`,
     [tenantId],
@@ -171,14 +180,16 @@ export async function createItem(tenantId, data, userId = null) {
 
   const { rows } = await query(
     `INSERT INTO security_items
-       (tenant_id, area_id, feature_id, name, detail, position, created_by)
+       (tenant_id, area_id, feature_id, name, detail, position, created_by,
+        standard_id, default_system_id)
      VALUES ($1, $2, $3, $4, $5,
        COALESCE($6, (SELECT COALESCE(MAX(position), 0) + 10 FROM security_items
                       WHERE tenant_id = $1 AND area_id = $2 AND deleted_at IS NULL)),
-       $7)
+       $7, $8, $9)
      RETURNING ${ITEM_COLUMNS}`,
     [tenantId, data.areaId, featureId, featureId ? null : name,
-      blankToNull(data.detail ?? null), data.position ?? null, userId],
+      blankToNull(data.detail ?? null), data.position ?? null, userId,
+      data.standardId || null, data.defaultSystemId || null],
   );
   return _row(rows[0]);
 }
@@ -194,6 +205,8 @@ export async function updateItem(tenantId, id, data) {
   if (said(data, 'name')) set('name', blankToNull(data.name));
   if (said(data, 'detail')) set('detail', blankToNull(data.detail));
   if (said(data, 'position')) set('position', data.position);
+  if (said(data, 'standardId')) set('standard_id', data.standardId || null);
+  if (said(data, 'defaultSystemId')) set('default_system_id', data.defaultSystemId || null);
   if (!sets.length) {
     const current = await findItem(tenantId, id);
     if (!current) throw new NotFoundError('Item not found');
@@ -240,10 +253,14 @@ export async function listEvidence(tenantId, clientId) {
   const { rows } = await query(
     `SELECT ${prefixed(EVIDENCE_COLUMNS, 'e')},
             u.name AS checked_by_name,
-            d.title AS document_title
+            r.name AS raised_by_name,
+            d.title AS document_title,
+            y.name AS system_name, y.url AS system_url
        FROM security_evidence e
        LEFT JOIN users u ON u.id = e.checked_by
+       LEFT JOIN users r ON r.id = e.raised_by
        LEFT JOIN documents d ON d.id = e.document_id AND d.deleted_at IS NULL
+       LEFT JOIN systems y ON y.id = e.system_id AND y.deleted_at IS NULL
       WHERE e.tenant_id = $1 AND e.client_id = $2 AND e.deleted_at IS NULL`,
     [tenantId, clientId],
   );
@@ -255,12 +272,28 @@ export async function listEvidence(tenantId, clientId) {
 // finishing at the same moment cannot leave two rows behind, which the
 // unique index would refuse anyway and which this turns into the right
 // answer instead of an error.
+// The whole form is written every time. A field left empty is the person
+// saying it is empty, not the person declining to mention it, so the
+// statement sets every column rather than merging: a half-saved record
+// that still shows last month's coverage figure would be worse than a
+// blank one, because it would still look answered.
+//
+// raised_by is the exception, and deliberately. Who put it to the client
+// is a fact about one moment, not a field anybody edits, so it stays with
+// the date it was recorded against and is only re-attributed when the
+// date itself changes.
 export async function recordEvidence(tenantId, clientId, itemId, data, userId = null) {
   const { rows } = await query(
     `INSERT INTO security_evidence
        (tenant_id, client_id, item_id, state, note, checked_on, checked_by,
-        review_due, document_id)
-     VALUES ($1, $2, $3, $4, $5, COALESCE($6::date, CURRENT_DATE), $7, $8::date, $9)
+        review_due, document_id,
+        system_id, product_note, responsibility, responsible_note, coverage,
+        why_not, raised_on, raised_by, client_response, client_response_on,
+        client_response_note)
+     VALUES ($1, $2, $3, $4, $5, COALESCE($6::date, CURRENT_DATE), $7, $8::date, $9,
+       $10, $11, $12, $13, $14,
+       $15, $16::date, CASE WHEN $16::date IS NULL THEN NULL ELSE $7::uuid END,
+       $17, $18::date, $19)
      ON CONFLICT (tenant_id, client_id, item_id) WHERE deleted_at IS NULL
      DO UPDATE SET
        state = EXCLUDED.state,
@@ -269,12 +302,37 @@ export async function recordEvidence(tenantId, clientId, itemId, data, userId = 
        checked_by = EXCLUDED.checked_by,
        review_due = EXCLUDED.review_due,
        document_id = EXCLUDED.document_id,
+       system_id = EXCLUDED.system_id,
+       product_note = EXCLUDED.product_note,
+       responsibility = EXCLUDED.responsibility,
+       responsible_note = EXCLUDED.responsible_note,
+       coverage = EXCLUDED.coverage,
+       why_not = EXCLUDED.why_not,
+       raised_on = EXCLUDED.raised_on,
+       raised_by = CASE
+         WHEN EXCLUDED.raised_on IS NULL THEN NULL
+         WHEN security_evidence.raised_on IS DISTINCT FROM EXCLUDED.raised_on
+           THEN EXCLUDED.raised_by
+         ELSE COALESCE(security_evidence.raised_by, EXCLUDED.raised_by)
+       END,
+       client_response = EXCLUDED.client_response,
+       client_response_on = EXCLUDED.client_response_on,
+       client_response_note = EXCLUDED.client_response_note,
        version = security_evidence.version + 1,
        updated_at = now()
      RETURNING ${EVIDENCE_COLUMNS}`,
     [tenantId, clientId, itemId, data.state, blankToNull(data.note ?? null),
       blankToNull(data.checkedOn ?? null), userId,
-      blankToNull(data.reviewDue ?? null), data.documentId ?? null],
+      blankToNull(data.reviewDue ?? null), data.documentId ?? null,
+      data.systemId || null, blankToNull(data.productNote ?? null),
+      blankToNull(data.responsibility ?? null),
+      blankToNull(data.responsibleNote ?? null),
+      blankToNull(data.coverage ?? null),
+      blankToNull(data.whyNot ?? null),
+      blankToNull(data.raisedOn ?? null),
+      blankToNull(data.clientResponse ?? null),
+      blankToNull(data.clientResponseOn ?? null),
+      blankToNull(data.clientResponseNote ?? null)],
   );
   return _row(rows[0]);
 }

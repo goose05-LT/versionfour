@@ -26,8 +26,13 @@ import * as huntressStore from '../stores/huntressStore.js';
 import * as domainAuthStore from '../stores/domainAuthStore.js';
 import * as planService from '../plans/planService.js';
 import * as securityStore from '../stores/securityStore.js';
-import { buildAreas, summarise, unfiled } from '../domain/securityPosture.js';
+import {
+  CLIENT_RESPONSES, CLIENT_RESPONSE_KEYS, RESPONSIBILITIES, RESPONSIBILITY_KEYS,
+  buildAreas, summarise, unfiled,
+} from '../domain/securityPosture.js';
 import * as planStore from '../stores/planStore.js';
+import * as standardStore from '../stores/standardStore.js';
+import * as accountabilityStore from '../stores/accountabilityStore.js';
 import { getHuntressConnector, getEasyDmarcConnector } from '../connectors/index.js';
 import { matchOrganisations, acceptableProposals, sentenceFor as linkSentence } from '../domain/clientLinks.js';
 import { matchDomains, normaliseDomain } from '../domain/domainMatch.js';
@@ -537,7 +542,8 @@ export async function syncDomainAuthentication(tenantId, { auditor = null, log =
 // whatever the system mapped to it says, and the honest sentence when
 // nothing can say anything.
 export async function forClient(tenantId, clientId) {
-  const [plan, mapped, links, huntressRow, domainRow, areas, items, evidence] = await Promise.all([
+  const [plan, mapped, links, huntressRow, domainRow, areas, items, evidence,
+    systems] = await Promise.all([
     planService.forClient(tenantId, clientId),
     featureSourceStore.sourceByFeature(tenantId),
     clientLinkStore.listForClient(tenantId, clientId),
@@ -550,6 +556,12 @@ export async function forClient(tenantId, clientId) {
     securityStore.listAreas(tenantId),
     securityStore.listItems(tenantId),
     securityStore.listEvidence(tenantId, clientId),
+    // For the "what do they actually use" picker. Lindentech's own list
+    // of systems, not the client's data, so anybody who can see this
+    // client can see it; without it a technician recording an answer
+    // would have to type the product name as free text every time and
+    // the console address would never come with it.
+    accountabilityStore.listSystems(tenantId, { includeRetired: false }),
   ]);
 
   const readings = { huntress: huntressRow, easydmarc: domainRow };
@@ -665,6 +677,9 @@ export async function forClient(tenantId, clientId) {
   // heading. Named rather than dropped: a security control missing from
   // the security screen is the worst thing this section can do.
   out.unfiled = unfiled(rows, items);
+  out.systems = systems.map((s) => ({ id: s.id, name: s.name, url: s.url }));
+  out.responsibilities = RESPONSIBILITIES;
+  out.clientResponses = CLIENT_RESPONSES;
 
   return out;
 }
@@ -919,10 +934,12 @@ const EVIDENCE_STATES = Object.freeze(['in_place', 'partial', 'not_in_place', 'n
 // that nobody has filed under one. For the admin screen, so adding an
 // item can offer the features that are not yet anywhere.
 export async function shape(tenantId) {
-  const [areas, items, plan] = await Promise.all([
+  const [areas, items, plan, standards, systems] = await Promise.all([
     securityStore.listAreas(tenantId),
     securityStore.listItems(tenantId),
     planStore.listFeatures(tenantId),
+    standardStore.listStandards(tenantId),
+    accountabilityStore.listSystems(tenantId, { includeRetired: false }),
   ]);
   const groups = await planStore.listGroups(tenantId);
   const securityGroup = groups.find((g) => g.domainKey === 'security') ?? null;
@@ -937,6 +954,12 @@ export async function shape(tenantId) {
     // "Security Baseline Assessment" from Reporting under Governance is
     // a reasonable thing to want and refusing it would be arbitrary.
     features: plan.map((f) => ({ id: f.id, name: f.name, groupId: f.groupId })),
+    // What an item can point at. A standard carries the why and the how
+    // to assess, which are then read off it rather than typed again
+    // here, where the two copies would drift and a technician would get
+    // different instructions depending on which screen they opened.
+    standards: standards.map((s) => ({ id: s.id, title: s.title, domainId: s.domainId })),
+    systems: systems.map((s) => ({ id: s.id, name: s.name, url: s.url })),
     unfiled: unfiled(inSecurityGroup, items),
   };
 }
@@ -984,7 +1007,33 @@ export async function recordEvidence(tenantId, clientId, itemId, body, userId) {
     err.status = 400;
     throw err;
   }
+  checkRecord(body);
   return securityStore.recordEvidence(tenantId, clientId, itemId, body, userId);
+}
+
+// The parts a person types, checked here rather than left to the table
+// constraints, so a mistake comes back as a sentence instead of a 500
+// with a constraint name in it.
+function checkRecord(body) {
+  const bad = (message) => {
+    const err = new Error(message);
+    err.status = 400;
+    throw err;
+  };
+  const responsibility = body.responsibility || null;
+  if (responsibility && !RESPONSIBILITY_KEYS.includes(responsibility)) {
+    bad(`Say who runs it. One of: ${RESPONSIBILITY_KEYS.join(', ')}`);
+  }
+  const response = body.clientResponse || null;
+  if (response && !CLIENT_RESPONSE_KEYS.includes(response)) {
+    bad(`One of: ${CLIENT_RESPONSE_KEYS.join(', ')}`);
+  }
+  // A client cannot have answered something nobody put to them, and a
+  // recorded "they declined" with no date of us raising it is exactly the
+  // record that falls over the day somebody needs it.
+  if (response && !(body.raisedOn || null)) {
+    bad('Put the date it was raised with them before recording what they said.');
+  }
 }
 
 export async function clearEvidence(tenantId, clientId, itemId) {

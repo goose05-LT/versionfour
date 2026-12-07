@@ -275,10 +275,19 @@ router.put('/clients/:id/items/:itemId', async (req, res, next) => {
       objectType: 'security_item',
       objectId: req.params.itemId,
       clientId: client.id,
-      // The state and the dates, not the note. A note can carry anything
-      // somebody typed about a client's defences and the audit log is
-      // not the place to copy it to.
-      detail: { state: saved.state, checkedOn: saved.checkedOn, reviewDue: saved.reviewDue },
+      // The state, the dates and what the client said, none of which is
+      // sensitive on its own. Never the notes: those carry whatever
+      // somebody typed about a client's defences, and the audit log is
+      // not the place to copy that to.
+      detail: {
+        state: saved.state,
+        checkedOn: saved.checkedOn,
+        reviewDue: saved.reviewDue,
+        // Worth a trail of its own. Whether a gap was put to the client,
+        // and when, is the fact that gets asked about afterwards.
+        raisedOn: saved.raisedOn ?? null,
+        clientResponse: saved.clientResponse ?? null,
+      },
     });
     return res.json(saved);
   } catch (err) {

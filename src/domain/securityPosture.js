@@ -159,15 +159,18 @@ export function buildAreas({
       evidence: get(evidence, item.id),
       today,
     });
+    const mine = get(evidence, item.id);
     const row = {
       ...item,
       name: nameOf(item, entitlement),
       standalone: !item.featureId,
       entitlement,
       reading: get(readings, item.featureId),
-      evidence: get(evidence, item.id),
+      evidence: mine,
       answer,
       gap: isGap(entitlement, answer),
+      // Everything a person wrote down that no system could have said.
+      record: recordOf(item, mine, answer),
     };
     const list = byArea.get(String(item.areaId));
     // An item whose heading was deleted is still a real item. Dropping it
@@ -189,6 +192,12 @@ export function buildAreas({
       gaps: rows.filter((r) => r.gap).length,
       conflicts: rows.filter((r) => r.answer.conflict).length,
       stale: rows.filter((r) => r.answer.stale).length,
+      // Not in place, and nobody has even told the client. A judgement
+      // about us rather than about them.
+      unraised: rows.filter((r) => r.record.unraised).length,
+      // On something other than what we normally sell, which is a thing
+      // to know before opening the wrong console.
+      offStandard: rows.filter((r) => r.record.offStandard).length,
       // An empty heading is drawn and said out loud rather than hidden.
       // "We have not looked at their network" and "their network is fine"
       // are the two facts this product exists to keep apart.
@@ -246,5 +255,141 @@ export function summarise(areas = []) {
   if (gaps) out += ` ${plural(gaps, 'thing they pay for is', 'things they pay for are')} not in place.`;
   if (conflicts) out += ` ${plural(conflicts, 'item disagrees', 'items disagree')} with what the systems report.`;
   if (stale) out += ` ${plural(stale, 'is', 'are')} overdue a review.`;
+  const unraised = rows.filter((r) => r.record?.unraised).length;
+  if (unraised) {
+    out += ` ${plural(unraised, 'gap has', 'gaps have')} never been raised with them.`;
+  }
   return out;
+}
+
+// --- what a person recorded, that no system could have -------------------
+//
+// Glyn, 07/12/2026: "need to still have places to add". Everything below
+// is only here because no plan, mapping, integration or standard can
+// answer it.
+
+// Null is not "us". A row nobody has assigned reads as nobody having
+// said, because assuming the generous answer about ourselves is how an
+// MSP ends up believing it runs something it has never touched.
+export const RESPONSIBILITIES = Object.freeze([
+  { key: 'us', name: 'We run it' },
+  { key: 'client', name: 'The client runs it' },
+  { key: 'third_party', name: 'A third party runs it' },
+  { key: 'shared', name: 'Shared between us' },
+]);
+
+export const RESPONSIBILITY_KEYS = Object.freeze(RESPONSIBILITIES.map((r) => r.key));
+
+export const CLIENT_RESPONSES = Object.freeze([
+  { key: 'considering', name: 'Considering it' },
+  { key: 'declined', name: 'Declined' },
+  { key: 'accepted', name: 'Accepted' },
+]);
+
+export const CLIENT_RESPONSE_KEYS = Object.freeze(CLIENT_RESPONSES.map((r) => r.key));
+
+function named(list, key) {
+  return list.find((entry) => entry.key === key)?.name ?? null;
+}
+
+export function responsibilityName(key) {
+  return named(RESPONSIBILITIES, key);
+}
+
+export function clientResponseName(key) {
+  return named(CLIENT_RESPONSES, key);
+}
+
+const trimmed = (value) => {
+  const out = String(value ?? '').trim();
+  return out || null;
+};
+
+// What this client actually runs, as one line. The system record first,
+// because it carries the console address and cannot go stale separately
+// from the thing it names; the typed note after it, or instead of it for
+// everything a client brought with them that is not in our list.
+export function usingLine(evidence = null) {
+  const system = trimmed(evidence?.systemName);
+  const note = trimmed(evidence?.productNote);
+  if (system && note) return `${system}, ${note}`;
+  return system ?? note ?? null;
+}
+
+// Our house answer and theirs are not the same answer. A client on
+// something other than what we normally sell is a fact a technician
+// wants before they open the wrong console, not one to smooth over.
+//
+// Only ever true when both are known. An unanswered item is not a
+// departure from anything.
+export function offStandard(item = {}, evidence = null) {
+  const ours = item.defaultSystemId ?? null;
+  const theirs = evidence?.systemId ?? null;
+  if (!ours || !theirs) return false;
+  return String(ours) !== String(theirs);
+}
+
+// Whether anybody put it to the client, and what came back. Absent is
+// not "they said no": an item nobody raised is an item nobody raised,
+// and the two must never render the same.
+export function toldThem(evidence = null) {
+  const raisedOn = evidence?.raisedOn ?? null;
+  if (!raisedOn) return { raised: false, response: null, said: 'Nobody has raised this with them.' };
+
+  const response = evidence?.clientResponse ?? null;
+  if (!response) {
+    return {
+      raised: true,
+      response: null,
+      said: `Raised with them on ${raisedOn}. They have not answered.`,
+    };
+  }
+  const word = clientResponseName(response) ?? response;
+  const on = evidence?.clientResponseOn ?? null;
+  return {
+    raised: true,
+    response,
+    said: `Raised on ${raisedOn}. ${word}${on ? ` on ${on}` : ''}.`,
+  };
+}
+
+// The one worth a red mark on a report: it is not in place, and nobody
+// has even told the client. Not a judgement about the client, a
+// judgement about us.
+export function unraisedGap(item = {}, answer = {}, evidence = null) {
+  // Only the two states that say something is missing. Something nobody
+  // has assessed is not an unraised gap but an unassessed item, which is
+  // a different job, and lumping the two together would bury the real
+  // ones under every blank row.
+  if (answer.state !== 'not_in_place' && answer.state !== 'partial') return false;
+  return !evidence?.raisedOn;
+}
+
+// Everything a person recorded, gathered for the screen so the drawing
+// code asks one question instead of nine.
+export function recordOf(item = {}, evidence = null, answer = {}) {
+  return {
+    using: usingLine(evidence),
+    systemId: evidence?.systemId ?? null,
+    systemUrl: evidence?.systemUrl ?? null,
+    offStandard: offStandard(item, evidence),
+    ourSystem: item.defaultSystemName ?? null,
+    responsibility: evidence?.responsibility ?? null,
+    responsibilityName: responsibilityName(evidence?.responsibility),
+    responsibleNote: trimmed(evidence?.responsibleNote),
+    coverage: trimmed(evidence?.coverage),
+    whyNot: trimmed(evidence?.whyNot),
+    told: toldThem(evidence),
+    unraised: unraisedGap(item, answer, evidence),
+    // Read off the standard rather than copied onto the item, so the two
+    // cannot drift into giving a technician different instructions.
+    standard: item.standardId
+      ? {
+        id: item.standardId,
+        title: item.standardTitle ?? null,
+        why: item.standardWhy ?? null,
+        howToAssess: item.standardHowToAssess ?? null,
+      }
+      : null,
+  };
 }
