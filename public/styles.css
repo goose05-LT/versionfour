@@ -2961,6 +2961,74 @@ button.quiet:hover { color: var(--bad); }
 
 .doc-prereq .doc-note { margin: 12px 0 0; font-size: 12.5px; }
 
+/* --- files attached to a document -------------------------------------------
+ *
+ * In the rail, not on the sheet: a diagram is a thing you download and
+ * open in Visio, not a paragraph of the runbook, and printing the runbook
+ * should not print a list of filenames.
+ *
+ * The drop state borrows the same accent outline the writing surface uses,
+ * because dropping a file on a card and dropping a screenshot into a
+ * section are the same gesture and should look like it. */
+
+.doc-files-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
+
+.doc-files-head h2 { font-size: 15px; margin: 0; }
+
+.doc-files.is-dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+}
+
+.file-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+
+.file-list li {
+  padding: 7px 0;
+  font-size: 14px;
+  color: var(--ink);
+  border-top: 1px solid var(--border);
+}
+
+.file-list li:first-child { border-top: 0; }
+
+.file-none { padding: 2px 0; font-size: 13.5px; }
+
+/* The name is the thing you click, so it gets the whole first line and
+ * the icon sits with it rather than in a column of its own. */
+.file-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.file-icon { flex: none; }
+
+.file-facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 3px;
+  font-size: 12.5px;
+}
+
+.file-note { margin: 4px 0 0; font-size: 12.5px; }
+
+.file-row .quiet { opacity: 0; transition: opacity 120ms ease; }
+
+.file-row:hover .quiet,
+.file-row:focus-within .quiet { opacity: 1; }
+
+.doc-files-add { margin-top: 12px; }
+
+.doc-files-why { margin: 10px 0 0; font-size: 12.5px; }
+
+.doc-files-says { margin: 10px 0 0; font-size: 12.5px; }
+
+.doc-files-says.is-bad { color: var(--bad); }
+
 /* --- reviewing a document ---------------------------------------------------
  *
  * Glyn, 02/12/2026: "The review should be a button called review document...

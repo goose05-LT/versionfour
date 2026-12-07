@@ -155,6 +155,12 @@ export const Actions = {
   DOCUMENT_READ: 'document.read',
   DOCUMENT_CHANGED: 'document.changed',
   DOCUMENT_HISTORY_READ: 'document.history.read',
+  // A file leaving the platform, which is a bigger event than a page
+  // being looked at: after this the client's diagram is on somebody's
+  // laptop and nothing here governs it any more. Its own action, so
+  // "what has been taken out of this client's documentation" is a
+  // question the log can answer on its own.
+  DOCUMENT_ATTACHMENT_DOWNLOADED: 'document.attachment.downloaded',
   // How often documentation is read again, tenant wide. Changing it
   // moves the review date of every document that has not overridden
   // it, so it is worth a line of its own.

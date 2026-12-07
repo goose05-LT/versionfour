@@ -5,6 +5,7 @@ import express from 'express';
 
 import * as documentStore from '../stores/documentStore.js';
 import * as documentImageStore from '../stores/documentImageStore.js';
+import * as documentAttachmentStore from '../stores/documentAttachmentStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as standardStore from '../stores/standardStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
@@ -24,6 +25,10 @@ import {
   planReview, reviewVerdict, reviewIsStale,
   REVIEW_OUTCOMES, RETIRE_REASONS,
 } from '../domain/documents.js';
+import {
+  checkUpload, contentDisposition, allowedInWords,
+  ATTACHMENT_EXTENSIONS, MAX_ATTACHMENT,
+} from '../domain/attachments.js';
 
 const router = express.Router();
 
@@ -515,6 +520,167 @@ router.get('/images/:imageId', async (req, res, next) => {
   }
 });
 
+// --- attachments --------------------------------------------------------------
+//
+// Glyn, 07/12/2026: a named allow list, not PDF only. The rules about
+// what a file is live in domain/attachments.js, which is pure and
+// tested without a database, because "is that really a PDF" is the
+// part most likely to be wrong.
+//
+// Three things are deliberate here.
+//
+// The body parser takes any content type. The browser sets that header
+// from the operating system's own guess and gets .vsdx wrong most of
+// the time, so refusing on it would refuse real files for a reason
+// nobody could act on. The extension picks the format, the bytes have
+// to agree with it, and the content type that gets stored is ours. The
+// 25 MB limit still applies to every byte read, whatever the header
+// said.
+//
+// Attaching a file does not touch the document's version. A file is
+// not a sentence in the prose, so somebody adding a diagram while
+// somebody else is writing should not be a conflict for either of
+// them.
+//
+// Everything comes back out as a download, images included. Nothing
+// uploaded by a person is ever rendered on this origin, which is the
+// whole reason SVG and HTML are not on the list.
+
+router.post(
+  '/:id/attachments',
+  express.raw({ type: () => true, limit: MAX_ATTACHMENT }),
+  // The body parser throws its own error before the handler below ever
+  // runs, so a try/catch in there never sees it. Found by uploading a
+  // 26 MB file and getting "request entity too large", which is true,
+  // unhelpful, and not the sentence this product says to people.
+  (err, req, res, next) => {
+    if (err?.type === 'entity.too.large') {
+      return bad(res, 'That file is over 25 MB. Put it where big files live and link to it instead.');
+    }
+    return next(err);
+  },
+  async (req, res, next) => {
+    try {
+      const document = await loadDocument(req, res);
+      if (!document) return undefined;
+
+      const check = checkUpload({
+        filename: req.query.filename,
+        bytes: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+      });
+      if (!check.ok) return bad(res, check.error);
+
+      const note = String(req.query.note ?? '').trim().slice(0, 300) || null;
+
+      const attachment = await documentAttachmentStore.add(req.user.tenantId, {
+        documentId: document.id,
+        filename: check.filename,
+        contentType: check.contentType,
+        bytes: req.body,
+        note,
+        userId: req.user.id,
+      });
+
+      await req.audit({
+        action: Actions.DOCUMENT_CHANGED, outcome: 'ok',
+        objectType: 'document', objectId: document.id, clientId: document.clientId,
+        // What was stored and how big, never the bytes.
+        detail: {
+          change: 'attachment added',
+          filename: attachment.filename,
+          size: attachment.size,
+          contentType: attachment.contentType,
+        },
+      });
+
+      return res.status(201).json({ attachment });
+    } catch (err) {
+      return handle(err, res, next);
+    }
+  },
+);
+
+// Before /:id, which would read "attachments" as an id.
+router.get('/attachments/:attachmentId', async (req, res, next) => {
+  try {
+    const attachment = await documentAttachmentStore.findBytes(
+      req.user.tenantId, req.params.attachmentId,
+    );
+    // A file belonging to a document the user cannot see returns the
+    // same 404 as one that does not exist.
+    if (!attachment) return res.status(404).json({ error: 'not found' });
+    const document = await documentStore.findById(req.user.tenantId, attachment.documentId);
+    if (!document) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, document.clientId,
+      { objectType: 'document_attachment', objectId: req.params.attachmentId })) return undefined;
+
+    // A file leaving the platform is worth its own line in the log.
+    // After this it is on somebody's laptop and nothing here governs
+    // it, which is exactly what a compliance question asks about.
+    await req.audit({
+      action: Actions.DOCUMENT_ATTACHMENT_DOWNLOADED, outcome: 'ok',
+      objectType: 'document_attachment', objectId: attachment.id,
+      clientId: document.clientId,
+      detail: {
+        filename: attachment.filename,
+        size: attachment.size,
+        documentId: document.id,
+        documentTitle: document.title,
+      },
+    });
+
+    res.setHeader('Content-Type', attachment.contentType);
+    res.setHeader('Content-Length', String(attachment.size));
+    // Never rendered here, whatever it is. An attachment is somebody
+    // else's file, and the one thing it must not do is run on an
+    // origin holding a session that can read every client.
+    res.setHeader('Content-Disposition', contentDisposition(attachment.filename));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    // Not cached at all. A shared cache holding one client's documents
+    // is the leak this route exists to prevent, and a disk cache on a
+    // technician's laptop is the same leak more slowly.
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.end(attachment.bytes);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/:id/attachments/:attachmentId', async (req, res, next) => {
+  try {
+    const document = await loadDocument(req, res);
+    if (!document) return undefined;
+
+    const existing = await documentAttachmentStore.findBytes(
+      req.user.tenantId, req.params.attachmentId,
+    );
+    // Belonging to this document, not merely to this tenant. Without
+    // it, the id of a file on a client nobody may see could be taken
+    // off through a document they may.
+    if (!existing || existing.documentId !== document.id) {
+      return res.status(404).json({ error: 'not found' });
+    }
+
+    const gone = await documentAttachmentStore.softDelete(
+      req.user.tenantId, req.params.attachmentId,
+    );
+    if (!gone) return res.status(404).json({ error: 'not found' });
+
+    await req.audit({
+      action: Actions.DOCUMENT_CHANGED, outcome: 'ok',
+      objectType: 'document', objectId: document.id, clientId: document.clientId,
+      detail: { change: 'attachment removed', filename: gone.filename },
+    });
+
+    return res.json({
+      attachments: await documentAttachmentStore.listForDocument(req.user.tenantId, document.id),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 router.get('/:id', async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
@@ -549,6 +715,18 @@ router.get('/:id', async (req, res, next) => {
       state: summarise(document, { systemName: document.systemName }),
       content: describedness(document.body),
       versionCount: history.length,
+      // The files hanging off it, and what the screen is allowed to
+      // tell somebody they may drop. The sentence comes from the same
+      // catalogue the server refuses by, so the two can never say
+      // different things.
+      attachments: await documentAttachmentStore.listForDocument(
+        req.user.tenantId, document.id,
+      ),
+      attachmentsAllowed: allowedInWords(),
+      // For the file picker, so the dialog offers the same formats the
+      // server will accept rather than a list the browser keeps its
+      // own copy of and lets drift.
+      attachmentsAccept: ATTACHMENT_EXTENSIONS,
       // Said in words here rather than on the screen, so "about 1.5
       // hours" is written once and every place that shows it agrees.
       // Null when nobody has said, which the screen draws as absent.

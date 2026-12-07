@@ -12908,8 +12908,205 @@ async function openDocument(id, options = {}) {
     rail.append(quickInfo(doc, result));
   }
 
+  // Files hanging off the document, above what it relates to: a
+  // diagram of this site is closer to this document than another
+  // document is.
+  rail.append(attachmentsCard(doc, result, editing));
+
   await documentRelated(rail, doc, editing);
   await drawRunThis(rail, doc);
+}
+
+// The files attached to a document.
+//
+// In the rail and not on the sheet, for the reason the rail exists:
+// none of this is the document. A network diagram is a thing you
+// download and open in Visio, not a paragraph of the runbook, and
+// printing the runbook should not print a list of filenames.
+//
+// Glyn, 07/12/2026, choosing what may be attached: "Named allow list."
+// The list itself is the server's and arrives with the document, so
+// the picker offers exactly what the server will take. A browser
+// keeping its own copy is a browser that disagrees with the server by
+// the second change.
+function attachmentsCard(doc, result, editing) {
+  const card = cpCard();
+  card.className = 'card doc-files';
+
+  const head = document.createElement('div');
+  head.className = 'doc-files-head';
+  head.append(docIcon('attach', 'doc-icon'));
+  head.append(text('h2', 'Attached files'));
+  card.append(head);
+
+  // The server's list, kept here and edited in place. Reopening the
+  // whole document after every upload would work and would also log a
+  // fresh read of the client's documentation each time, which is noise
+  // in the one log that has to stay readable.
+  let items = Array.isArray(result.attachments) ? [...result.attachments] : [];
+
+  const list = document.createElement('ul');
+  list.className = 'file-list';
+  card.append(list);
+
+  const says = text('p', '', 'muted doc-files-says');
+  says.hidden = true;
+  card.append(says);
+
+  const tell = (message, bad = false) => {
+    says.textContent = message;
+    says.className = bad ? 'doc-files-says is-bad' : 'muted doc-files-says';
+    says.hidden = !message;
+  };
+
+  const redraw = () => {
+    list.replaceChildren();
+
+    if (!items.length) {
+      // Absent is not empty. Nothing attached is a fact about this
+      // document; it is not a claim that there is nothing to attach.
+      list.append(text('li',
+        editing
+          ? 'Nothing attached yet. A diagram, a quote or a config export belongs here rather than in somebody’s mailbox.'
+          : 'Nothing attached. That means nobody has put a file here, not that there is no file.',
+        'muted file-none'));
+      return;
+    }
+
+    for (const file of items) {
+      const row = document.createElement('li');
+      row.className = 'file-row';
+
+      // A real anchor with a real address, so middle click opens it in
+      // a new tab. Glyn, 27/11/2026: "I want for the whole platform to
+      // be able to middle click and open in new tab."
+      const open = document.createElement('a');
+      open.className = 'link file-name';
+      open.href = `/api/documents/attachments/${file.id}`;
+      open.append(docIcon('download', 'doc-icon file-icon'));
+      open.append(text('span', file.filename));
+      row.append(open);
+
+      const facts = document.createElement('div');
+      facts.className = 'file-facts';
+      facts.append(text('span', sizeInWords(file.size), 'chip'));
+      // Who put it there and when. The system of record for a file is
+      // the person who chose it, and a file nobody can trace is a file
+      // nobody will trust.
+      const by = file.uploadedByName
+        ? `${file.uploadedByName}, ${when(file.createdAt) ?? 'at an unknown time'}`
+        : `uploaded ${when(file.createdAt) ?? 'at an unknown time'}`;
+      facts.append(text('span', by, 'muted'));
+      row.append(facts);
+
+      if (file.note) row.append(text('p', file.note, 'muted file-note'));
+
+      if (editing) {
+        row.append(cpButton('Remove', async () => {
+          try {
+            const payload = await api(
+              `/api/documents/${doc.id}/attachments/${file.id}`, { method: 'DELETE' },
+            );
+            items = payload.attachments ?? [];
+            redraw();
+            // Nothing is hard deleted here either. Saying so stops
+            // somebody going looking for a backup an hour later.
+            tell(`"${file.filename}" is off the document. The file itself is kept.`);
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        }, 'small quiet'));
+      }
+
+      list.append(row);
+    }
+  };
+
+  redraw();
+
+  if (!editing) return card;
+
+  // --- putting one on -------------------------------------------------
+
+  const picker = document.createElement('input');
+  picker.type = 'file';
+  picker.hidden = true;
+  // The server's own list, so the dialog and the refusal agree.
+  const accept = Array.isArray(result.attachmentsAccept) ? result.attachmentsAccept : [];
+  if (accept.length) picker.accept = accept.map((ext) => `.${ext}`).join(',');
+  card.append(picker);
+
+  const send = async (file) => {
+    if (!file) return;
+    tell(`Sending ${file.name}`);
+    try {
+      const response = await fetch(
+        `/api/documents/${doc.id}/attachments?filename=${encodeURIComponent(file.name)}`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          // The operating system's guess, sent for completeness and
+          // ignored by the server, which decides from the extension
+          // and checks the bytes agree. Said here so nobody later
+          // mistakes it for the control.
+          headers: { 'content-type': file.type || 'application/octet-stream' },
+          body: file,
+        },
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error ?? 'that file did not go');
+      items = [...items, payload.attachment];
+      redraw();
+      tell(`${payload.attachment.filename} is attached.`);
+    } catch (err) {
+      // The refusal is the server's sentence, not a code. It says
+      // which rule the file broke and what to do about it.
+      tell(err.message, true);
+    }
+  };
+
+  picker.addEventListener('change', () => {
+    const file = picker.files?.[0];
+    // Cleared, or the same file chosen twice in a row would not fire.
+    picker.value = '';
+    send(file);
+  });
+
+  const add = document.createElement('div');
+  add.className = 'toolbar doc-files-add';
+  add.append(cpButton('Attach a file', () => picker.click(), 'small'));
+  card.append(add);
+
+  card.append(text('p',
+    `${result.attachmentsAllowed ?? 'A named list of formats'}, up to 25 MB. `
+    + 'Anything that runs, and anything in an archive, is refused: this is '
+    + 'documentation, not a file share.',
+    'muted doc-files-why'));
+
+  // Dropping one on the card, which is what anybody does first.
+  card.addEventListener('dragover', (event) => {
+    event.preventDefault();
+    card.classList.add('is-dropping');
+  });
+  card.addEventListener('dragleave', () => card.classList.remove('is-dropping'));
+  card.addEventListener('drop', (event) => {
+    event.preventDefault();
+    card.classList.remove('is-dropping');
+    send(event.dataTransfer?.files?.[0]);
+  });
+
+  return card;
+}
+
+// Sizes the way a person reads them. The server says the same thing in
+// src/domain/attachments.js; this is the browser's copy of one
+// sentence of arithmetic, not of the rules.
+function sizeInWords(size) {
+  const bytes = Number(size);
+  if (!Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 // Doing it, as against reading about it.

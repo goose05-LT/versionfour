@@ -188,8 +188,15 @@ says. There is deliberately nowhere to put a wifi key.
 
 - **Documents written**, which is the content job
 - **A document linked to the standard or process it supports**
-- **Attachments.** No files, no images, and at some point somebody will
-  want a network diagram
+- ~~**Attachments.** No files, no images, and at some point somebody will
+  want a network diagram~~ Images 27/11/2026, pasted into the prose and
+  stored in Postgres, migration 043. Files 07/12/2026, migration 049:
+  a named allow list, PDF, Word, Excel, PowerPoint, Visio, CSV, plain
+  text and the four image types, 25 MB each, listed in the rail and
+  always served as a download. The extension decides the format and
+  the bytes have to agree with it, so a .exe renamed .pdf is refused.
+  SVG and HTML are refused on purpose, because both run script and
+  would run it on our origin. See `src/domain/attachments.js`
 
 **Done when:** a client's documentation in here is better than the same
 client's in ITGlue.

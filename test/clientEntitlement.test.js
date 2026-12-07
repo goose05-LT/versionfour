@@ -37,6 +37,7 @@ describe('entitlement, end to end', {
   let network;
   let contact;
   let asset;
+  let attachment;
   let restrictedUser;
   let adminUser;
 
@@ -125,6 +126,17 @@ describe('entitlement, end to end', {
       [tenantId, theirs],
     )).id;
 
+    // A file on the forbidden client's document. The download route
+    // finds it by its own id and never sees a client in the URL, so it
+    // is exactly the route that would leak if the check were only on
+    // the screen that lists them.
+    attachment = (await one(
+      `INSERT INTO document_attachments
+         (tenant_id, document_id, filename, content_type, bytes, size)
+       VALUES ($1, $2, 'their-diagram.pdf', 'application/pdf', $3, 5) RETURNING id`,
+      [tenantId, document_, Buffer.from('%PDF-')],
+    )).id;
+
     restrictedUser = (await one(
       `INSERT INTO users (tenant_id, email, name, role, status, client_access)
        VALUES ($1, $2, 'Narrow', 'member', 'active', 'only') RETURNING id`,
@@ -155,7 +167,8 @@ describe('entitlement, end to end', {
     if (tenantId) {
       for (const table of [
         'user_client_access', 'sessions', 'audit_log',
-        'document_versions', 'documents', 'networks', 'client_contacts',
+        'document_attachments', 'document_versions', 'documents',
+        'networks', 'client_contacts',
         'assets', 'sites', 'clients', 'users',
       ]) {
         await db.query(`DELETE FROM ${table} WHERE tenant_id = $1`, [tenantId])
@@ -225,6 +238,11 @@ describe('entitlement, end to end', {
       // request reaches the gate: a request that is refused for being
       // malformed proves nothing about who may see what.
       ['DELETE', `/api/documents/${document_}`, { version: 1 }],
+      // Attachments. The download is the one with no client in its
+      // path at all, which is the whole reason it is in this sweep.
+      ['GET', `/api/documents/attachments/${attachment}`],
+      ['POST', `/api/documents/${document_}/attachments`],
+      ['DELETE', `/api/documents/${document_}/attachments/${attachment}`],
     ];
 
     const wrong = [];
