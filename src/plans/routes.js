@@ -5,6 +5,7 @@ import express from 'express';
 import * as planStore from '../stores/planStore.js';
 import * as planService from './planService.js';
 import { addSection, removeSection, setSection } from '../domain/planContent.js';
+import { CADENCES, isCadence } from '../domain/cadences.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { visibleRows } from '../domain/entitlement.js';
@@ -53,7 +54,9 @@ router.get('/matrix', async (req, res, next) => {
         undecided: matrix.undecided, hidden: matrix.hiddenCount,
       },
     });
-    return res.json(matrix);
+    // The periods go with the matrix rather than being typed again in the
+    // screen, so there is one list and it cannot drift.
+    return res.json({ ...matrix, cadences: CADENCES });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -490,9 +493,12 @@ router.delete('/feature-links/:id', requireAdmin, async (req, res, next) => {
 // which is deliberately not the same as a cross.
 router.put('/:planId/features/:featureId', requireAdmin, async (req, res, next) => {
   try {
-    const { included } = req.body ?? {};
+    const { included, cadence } = req.body ?? {};
     if (included && !INCLUSION.has(included)) {
       return bad(res, 'included must be yes, no, optional, addon, payg, quoted or project');
+    }
+    if (cadence && !isCadence(cadence)) {
+      return bad(res, `${cadence} is not a period this knows about.`);
     }
     const value = await planStore.setValue(
       req.user.tenantId, req.params.planId, req.params.featureId, req.body ?? {},

@@ -5485,6 +5485,11 @@ async function loadPlans() {
         const td = document.createElement('td');
         td.className = 'cell';
         td.append(markCell(cell.included, cell.decided));
+        // How often sits above the free text, because it is the part a
+        // client holds us to and the part the datasheet will read.
+        if (cell.decided && cell.cadence) {
+          td.append(text('span', cadenceWord(cell.cadence), 'detail cadence'));
+        }
         if (cell.decided && cell.detail) td.append(text('span', cell.detail, 'detail'));
         if (state.user?.role === 'admin') {
           td.classList.add('clickable');
@@ -5525,14 +5530,33 @@ async function editCell(planId, row, cell) {
   }
   wrap.append(select);
 
+  // How often, where the inclusion is something that recurs. Most are not,
+  // so the honest default is that nobody has said rather than a frequency
+  // picked because the box was there.
+  const periodWrap = document.createElement('label');
+  periodWrap.append(text('span', 'How often, where it recurs'));
+  const period = document.createElement('select');
+  const noPeriod = document.createElement('option');
+  noPeriod.value = '';
+  noPeriod.textContent = 'Not a recurring thing';
+  period.append(noPeriod);
+  for (const option of planCadences()) {
+    const el = document.createElement('option');
+    el.value = option.key;
+    el.textContent = option.name;
+    if (option.key === cell.cadence) el.selected = true;
+    period.append(el);
+  }
+  periodWrap.append(period);
+
   const detailWrap = document.createElement('label');
   detailWrap.append(text('span', 'Detail, where a tick is not specific enough'));
   const detail = document.createElement('input');
   detail.value = cell.detail ?? '';
-  detail.placeholder = 'Business Premium, up to 10 devices, quarterly';
+  detail.placeholder = 'Business Premium, up to 10 devices';
   detailWrap.append(detail);
 
-  body.append(wrap, detailWrap);
+  body.append(wrap, periodWrap, detailWrap);
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -5543,7 +5567,11 @@ async function editCell(planId, row, cell) {
     try {
       await api(`/api/plans/${planId}/features/${row.featureId}`, {
         method: 'PUT',
-        body: { included: select.value || null, detail: detail.value.trim() || null },
+        body: {
+          included: select.value || null,
+          cadence: period.value || null,
+          detail: detail.value.trim() || null,
+        },
       });
       closeModal();
       loadPlans();
@@ -7488,6 +7516,17 @@ const MARK_MEANING = {
   quoted: 'we will do it, quoted per instance',
   project: 'out of scope of the plan. Scoped and quoted as a project',
 };
+
+// The periods come down with the matrix, so this screen never keeps its own
+// copy of the list. If the server sent none, the selector offers none, which
+// is better than offering four this build invented.
+function planCadences() {
+  return state.plans.matrix?.cadences ?? [];
+}
+
+function cadenceWord(key) {
+  return planCadences().find((c) => c.key === key)?.name ?? key;
+}
 
 function markCell(included, decided) {
   if (!decided) return text('span', 'undecided', 'mark undecided');

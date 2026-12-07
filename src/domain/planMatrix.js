@@ -206,12 +206,13 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
       const value = byCell.get(cellKey(plan.id, feature.id));
       if (!value) {
         undecided += 1;
-        return { planId: plan.id, included: null, detail: null, decided: false };
+        return { planId: plan.id, included: null, detail: null, cadence: null, decided: false };
       }
       return {
         planId: plan.id,
         included: value.included,
         detail: value.detail ?? null,
+        cadence: value.cadence ?? null,
         decided: true,
       };
     });

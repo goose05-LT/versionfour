@@ -4516,3 +4516,7 @@ table.banded tr.band th .chip { margin-left: 8px; }
 /* The two document counts sit side by side in one cell, and a pair of
    buttons touching each other reads as one word. */
 table.banded td .row-open + .row-open { margin-left: 10px; }
+
+/* How often, where an inclusion recurs. Stronger than the free-text detail
+   beneath it, because it is the part a client holds us to. */
+.matrix .detail.cadence { color: var(--ink-soft); font-weight: 600; }

@@ -28,7 +28,7 @@ const FEATURE_COLUMNS = `
 `;
 
 const VALUE_COLUMNS = `
-  id, tenant_id, plan_id, feature_id, included, detail,
+  id, tenant_id, plan_id, feature_id, included, detail, cadence,
   version, created_at, updated_at, deleted_at
 `;
 
@@ -463,15 +463,16 @@ export async function setValue(tenantId, planId, featureId, data) {
   }
 
   const { rows } = await query(
-    `INSERT INTO plan_feature_values (tenant_id, plan_id, feature_id, included, detail)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO plan_feature_values (tenant_id, plan_id, feature_id, included, detail, cadence)
+     VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (plan_id, feature_id) WHERE deleted_at IS NULL
      DO UPDATE SET included = EXCLUDED.included,
                    detail = EXCLUDED.detail,
+                   cadence = EXCLUDED.cadence,
                    version = plan_feature_values.version + 1,
                    updated_at = now()
      RETURNING ${VALUE_COLUMNS}`,
-    [tenantId, planId, featureId, data.included, data.detail ?? null],
+    [tenantId, planId, featureId, data.included, data.detail ?? null, blankToNull(data.cadence) ?? null],
   );
   return camelKeys(rows[0]);
 }

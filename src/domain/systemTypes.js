@@ -24,6 +24,7 @@ export const SYSTEM_TYPES = Object.freeze([
   { key: 'backup', name: 'Backup and recovery' },
   { key: 'collaboration', name: 'Collaboration and files' },
   { key: 'comms', name: 'Voice and communications' },
+  { key: 'print', name: 'Print management' },
   { key: 'finance', name: 'Finance and billing' },
   { key: 'sales', name: 'Sales and quoting' },
   { key: 'documentation', name: 'Documentation' },
