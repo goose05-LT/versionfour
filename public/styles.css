@@ -4419,3 +4419,40 @@ button.quiet:hover { color: var(--bad); }
    belong on the page, but they have nothing behind them to click. */
 .step.is-quiet { opacity: 0.72; }
 .step.is-quiet .step-title { font-weight: 500; }
+
+/* The Security section, under headings.
+ *
+ * Glyn, 07/12/2026: "Security tab, breaking those out into sub headings
+ * under the Security section. Email Security, Device Security, Network
+ * Security and what evever you think."
+ *
+ * One card per heading, and the row that matters marked: they pay for
+ * it and the systems say it is not there. */
+
+.is-gap > td:first-child {
+  box-shadow: inset 3px 0 0 var(--bad);
+}
+
+/* Inside the headings modal, which is a list of headings each with the
+   items filed under it. */
+.shape-area {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.shape-area:first-of-type { border-top: 0; }
+
+/* The remove button sitting inside a chip. Small, quiet, and not a
+   second chip: it belongs to the one it is in. */
+.shape-area .chip button {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink-faint);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.shape-area .chip button:hover { color: var(--bad); }

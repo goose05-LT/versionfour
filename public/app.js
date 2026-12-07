@@ -16840,131 +16840,635 @@ start();
 // not from a group called 'Security', so a tenant who names theirs
 // something else maps it rather than renaming to suit the code.
 
+// The five states an item can be in, and how each is drawn. Kept here so
+// the colours and the words are decided once: a cross and an absence
+// wearing the same chip is the failure this whole section exists to
+// avoid.
+const POSTURE_CHIP = Object.freeze({
+  in_place: 'chip ok',
+  partial: 'chip warn',
+  not_in_place: 'chip bad',
+  not_applicable: 'chip',
+  unknown: null,
+});
+
+const POSTURE_WORD = Object.freeze({
+  in_place: 'in place',
+  partial: 'partly in place',
+  not_in_place: 'not in place',
+  not_applicable: 'not applicable',
+  unknown: 'nobody has said',
+});
+
+const POSTURE_CHOICES = Object.freeze([
+  ['in_place', 'In place'],
+  ['partial', 'Partly in place'],
+  ['not_in_place', 'Not in place'],
+  ['not_applicable', 'Not applicable to this client'],
+]);
+
+// The same mapping the server uses, for the one sentence the record modal
+// shows before somebody answers. Four of the vendor's states mean nobody
+// has asked yet, and none of them belongs in that sentence.
+function fromSystemState(state) {
+  if (state === 'active') return 'in_place';
+  if (state === 'partial') return 'partial';
+  if (state === 'inactive') return 'not_in_place';
+  return null;
+}
+
+// Who said so, in words rather than as a source code. Drawn under the
+// answer, because an answer with no stated source is one nobody can act
+// on: it does not say which screen to go and fix.
+function saidBy(answer, item) {
+  if (answer.from === 'system') return item.reading?.sourceLabel ?? 'a connected system';
+  if (answer.from === 'person') return 'a person checked';
+  if (answer.from === 'both') {
+    return `a person checked, and ${item.reading?.sourceLabel ?? 'the system'} agrees`;
+  }
+  return null;
+}
+
+function postureCell(item) {
+  const cell = document.createElement('td');
+  const answer = item.answer;
+  const chip = POSTURE_CHIP[answer.state];
+  const word = POSTURE_WORD[answer.state] ?? 'nobody has said';
+
+  if (chip) cell.append(text('div', word, chip));
+  else cell.append(text('div', word, 'muted'));
+
+  const who = saidBy(answer, item);
+  if (who) cell.append(text('div', who, 'muted'));
+
+  // The house rule made visible. A person said one thing and a system
+  // says another, and neither is quietly thrown away.
+  if (answer.conflict) {
+    const said = POSTURE_WORD[answer.disagreement.system] ?? 'something else';
+    cell.append(text('div',
+      `${item.reading?.sourceLabel ?? 'The system'} says ${said}. Somebody needs to settle this.`,
+      'warn-text'));
+  }
+
+  if (answer.stale) {
+    cell.append(text('div',
+      `The review was due ${item.evidence?.reviewDue}, ${answer.staleByDays} days ago.`,
+      'warn-text'));
+  }
+
+  // The vendor's own sentence, where there is one and it is not already
+  // the whole answer. "3 of 4 sending domains at enforcement" says more
+  // than a chip can.
+  const detail = item.reading?.detail ?? null;
+  if (detail && answer.from !== 'person') cell.append(text('div', detail, 'muted'));
+
+  return cell;
+}
+
+function checkedCell(item, onRecord) {
+  const cell = document.createElement('td');
+  const evidence = item.evidence ?? null;
+
+  if (evidence) {
+    const who = evidence.checkedByName ? `, ${evidence.checkedByName}` : '';
+    cell.append(text('div', `${evidence.checkedOn}${who}`));
+    if (evidence.note) cell.append(text('div', evidence.note, 'muted'));
+    if (evidence.documentTitle) {
+      cell.append(text('div', `Written up in ${evidence.documentTitle}`, 'muted'));
+    }
+    // Said rather than left blank. A check with no next date is not a
+    // check that never goes out of date.
+    cell.append(text('div',
+      evidence.reviewDue ? `Review due ${evidence.reviewDue}` : 'No review date', 'muted'));
+    cell.append(cpButton('Change', () => onRecord(item), 'small'));
+  } else {
+    cell.append(text('div', 'nobody has checked', 'muted'));
+    cell.append(cpButton('Record', () => onRecord(item), 'small'));
+  }
+  return cell;
+}
+
+// One heading and everything filed under it.
+function securityArea(area, onRecord) {
+  const card = cpCard(null);
+  const head = document.createElement('div');
+  head.className = 'page-head';
+  head.append(text('h3', area.name));
+
+  // Counts on the heading, so the shape of a client's security is
+  // readable without opening seven cards.
+  const marks = document.createElement('div');
+  marks.className = 'tag-row';
+  const mark = (n, label, className) => {
+    if (n) marks.append(text('span', `${n} ${label}`, className));
+  };
+  mark(area.counts.in_place, 'in place', 'chip ok');
+  mark(area.counts.partial, 'partly', 'chip warn');
+  mark(area.counts.not_in_place, 'not in place', 'chip bad');
+  mark(area.counts.not_applicable, 'not applicable', 'chip');
+  mark(area.counts.unknown, 'nobody has said', 'chip');
+  mark(area.gaps, 'paid for and missing', 'chip bad');
+  mark(area.conflicts, 'disagree with a system', 'chip warn');
+  head.append(marks);
+  card.append(head);
+
+  if (area.blurb) card.append(text('p', area.blurb, 'muted'));
+
+  if (area.empty) {
+    // Drawn, not hidden. "We have not looked at their network" and
+    // "their network is fine" are the two facts this product exists to
+    // keep apart, and a heading left out says the second one.
+    card.append(cpEmpty(
+      `Nothing is listed under ${area.name}`,
+      'That is not the same as there being nothing to say. The headings and the items under them are set up once and are the same on every client.',
+    ));
+    return card;
+  }
+
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['What', 'Entitled to', 'In place', 'Somebody checked']) hr.append(text('th', h));
+  thead.append(hr);
+  const tbody = document.createElement('tbody');
+
+  for (const item of area.items) {
+    const tr = document.createElement('tr');
+    if (item.gap) tr.className = 'is-gap';
+
+    const what = document.createElement('td');
+    what.append(text('div', item.name));
+    const detail = item.detail ?? item.featureDetail ?? null;
+    if (detail) what.append(text('div', detail, 'muted'));
+    tr.append(what);
+
+    const entitled = document.createElement('td');
+    if (item.standalone) {
+      // Not a cross. Nobody sells network segmentation as a line item,
+      // and "not included" about it would be a claim nobody made.
+      entitled.append(text('span', 'not a plan feature', 'muted'));
+    } else if (!item.entitlement) {
+      entitled.append(text('span', 'nothing has been said', 'muted'));
+    } else if (!item.entitlement.decided) {
+      entitled.append(text('span', 'undecided', 'chip'));
+    } else {
+      const kind = item.entitlement.included === 'yes'
+        ? 'ok' : (item.entitlement.included === 'no' ? '' : 'warn');
+      entitled.append(text('span', inclusionWord(item.entitlement.included), `chip ${kind}`.trim()));
+      if (item.gap) entitled.append(text('div', 'and it is not in place', 'warn-text'));
+    }
+    tr.append(entitled);
+
+    tr.append(postureCell(item));
+    tr.append(checkedCell(item, onRecord));
+    tbody.append(tr);
+  }
+
+  table.append(thead, tbody);
+  // The system's own card class: no padding, and it scrolls sideways
+  // rather than squeezing four columns into a phone.
+  const wrap = document.createElement('div');
+  wrap.className = 'card flush';
+  wrap.append(table);
+  card.append(wrap);
+  return card;
+}
+
+// Saying what is true for this client, about one item.
+function recordSecurityEvidence(clientId, item, documents, after) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  body.append(text('p', item.name, 'strong'));
+
+  // What the systems say, repeated here, so somebody recording an answer
+  // does it with the machine's version in front of them rather than from
+  // memory.
+  if (item.reading && item.answer.from !== 'person') {
+    const says = POSTURE_WORD[fromSystemState(item.reading.state)] ?? null;
+    if (says) {
+      body.append(text('p',
+        `${item.reading.sourceLabel ?? 'A connected system'} says ${says}.`, 'muted'));
+    }
+  }
+
+  const stateWrap = document.createElement('label');
+  stateWrap.append(text('span', 'Is it in place'));
+  const chosen = document.createElement('select');
+  for (const [value, label] of POSTURE_CHOICES) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    chosen.append(option);
+  }
+  if (item.evidence?.state) chosen.value = item.evidence.state;
+  stateWrap.append(chosen);
+  body.append(stateWrap);
+
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'What you actually looked at'));
+  const note = document.createElement('textarea');
+  note.rows = 3;
+  note.value = item.evidence?.note ?? '';
+  note.placeholder = 'Conditional access reviewed in the tenant, all six policies enabled';
+  noteWrap.append(note);
+  body.append(noteWrap);
+
+  const checkedWrap = document.createElement('label');
+  checkedWrap.append(text('span', 'When it was true'));
+  const checked = document.createElement('input');
+  checked.type = 'date';
+  // The day it was checked, which is today unless somebody is writing up
+  // work they did last week. Defaulting to today and letting them change
+  // it is the difference between a date and a timestamp of the typing.
+  checked.value = item.evidence?.checkedOn ?? new Date().toISOString().slice(0, 10);
+  checkedWrap.append(checked);
+  body.append(checkedWrap);
+
+  const dueWrap = document.createElement('label');
+  dueWrap.append(text('span', 'Look again by'));
+  const due = document.createElement('input');
+  due.type = 'date';
+  due.value = item.evidence?.reviewDue ?? '';
+  dueWrap.append(due);
+  body.append(dueWrap);
+  body.append(text('p',
+    'Leave it empty if there is no date. An answer with no review date is drawn as having none, rather than as being current forever.',
+    'muted'));
+
+  const docWrap = document.createElement('label');
+  docWrap.append(text('span', 'Written up in'));
+  const doc = document.createElement('select');
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = 'nothing in here';
+  doc.append(none);
+  for (const entry of documents) {
+    const option = document.createElement('option');
+    option.value = entry.id;
+    option.textContent = entry.title;
+    doc.append(option);
+  }
+  doc.value = item.evidence?.documentId ?? '';
+  docWrap.append(doc);
+  body.append(docWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Save', async () => {
+    try {
+      await api(`/api/security/clients/${clientId}/items/${item.id}`, {
+        method: 'PUT',
+        body: {
+          state: chosen.value,
+          note: note.value.trim() || null,
+          checkedOn: checked.value || null,
+          reviewDue: due.value || null,
+          documentId: doc.value || null,
+        },
+      });
+      closeModal();
+      toast('Recorded');
+      await after();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  }, 'small primary'));
+
+  if (item.evidence) {
+    // Taking it back, which is not the same as answering no. The item
+    // goes back to "nobody has said", which is what is true once
+    // somebody withdraws what they said.
+    actions.append(cpButton('Withdraw this answer', async () => {
+      try {
+        await api(`/api/security/clients/${clientId}/items/${item.id}`, { method: 'DELETE' });
+        closeModal();
+        toast('Withdrawn');
+        await after();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    }, 'small'));
+  }
+  body.append(actions);
+
+  openModal('Record what is true here', body);
+}
+
 async function openClientSecurity(clientId, pane) {
   pane.replaceChildren(text('p', 'Reading...', 'muted'));
   let result;
+  let documents = [];
   try {
     result = await api(`/api/security/clients/${clientId}`);
+    // For the "written up in" picker. A failure here is not a reason to
+    // refuse the whole screen: the picker simply offers nothing.
+    try {
+      const docs = await api(`/api/documents/clients/${clientId}`);
+      documents = (docs.documents ?? []).map((d) => ({ id: d.id, title: d.title }));
+    } catch {
+      documents = [];
+    }
   } catch (err) {
     pane.replaceChildren(text('p', err.message, 'muted'));
     return;
   }
   pane.replaceChildren();
 
+  const again = () => openClientSecurity(clientId, pane);
+  const onRecord = (item) => recordSecurityEvidence(clientId, item, documents, again);
+
   const head = cpCard(null);
-  head.append(text('h2', 'Security'));
-  pane.append(head);
-
-  const group = result.group ?? null;
-  if (!group) {
-    // Said rather than guessed. Matching a group called "Security" would
-    // work here and quietly show the wrong rows somewhere else.
-    head.append(text('p',
-      'No group of plan features is mapped to the Security domain, so there is nothing this section can honestly show.',
-      'muted'));
-    pane.append(cpEmpty(
-      'Nobody has said which features are the security ones',
-      'The Plans screen is where a group of features is filed under a technology domain. Until one is, this section would be guessing from a name.',
-    ));
-    return;
+  const title = document.createElement('div');
+  title.className = 'page-head';
+  title.append(text('h2', 'Security'));
+  if (state.user?.role === 'admin') {
+    title.append(cpButton('Edit the headings', () => editSecurityShape(again), 'small'));
   }
+  head.append(title);
 
-  const rows = result.features ?? [];
+  // One sentence, written from the counts. Not a score: a percentage here
+  // would be a number nobody can check and everybody would quote.
+  head.append(text('p', result.summary, 'muted'));
 
   if (!result.onPlan) {
     head.append(text('p',
-      'Nobody has recorded a plan for this client, so nothing below is decided. That is not the same as them being unprotected.',
+      'Nobody has recorded a plan for this client, so the Entitled to column is undecided throughout. That is not the same as them being unprotected.',
       'muted'));
   }
+  pane.append(head);
 
-  const counts = document.createElement('div');
-  counts.className = 'stat-row';
-  counts.append(
-    stat(rows.filter((r) => r.included === 'yes').length, 'included', 'good'),
-    stat(rows.filter((r) => r.included === 'addon' || r.included === 'optional' || r.included === 'payg').length, 'add on or optional'),
-    stat(rows.filter((r) => r.included === 'no').length, 'not included'),
-    // The number worth seeing: where this client is not on the standard.
-    stat(rows.filter((r) => r.origin === 'override').length, 'set for this client',
-      rows.some((r) => r.origin === 'override') ? 'warn' : ''),
-    // Undecided is not a cross. It is nobody having said.
-    stat(rows.filter((r) => !r.decided).length, 'nobody has said',
-      rows.some((r) => !r.decided) ? 'warn' : ''),
-  );
-  head.append(counts);
-
-  // The row that matters at 2am and in a QBR: they pay for it and the
-  // system that would run it says they are not running it. Drawn apart
-  // from the entitlement counts, because it is a different question.
-  const gaps = rows.filter((r) => r.included === 'yes'
-    && (r.inPlace?.state === 'inactive' || r.inPlace?.state === 'partial'));
-  const running = rows.filter((r) => r.inPlace?.state === 'active');
-  const unwell = rows.filter((r) => (r.inPlace?.health?.unresponsiveAgents ?? 0) > 0);
-  if (running.length > 0 || gaps.length > 0 || unwell.length > 0) {
-    const live = document.createElement('div');
-    live.className = 'stat-row';
-    live.append(
-      stat(running.length, 'running, per Huntress', running.length > 0 ? 'good' : ''),
-      stat(gaps.length, 'entitled, not running', gaps.length > 0 ? 'bad' : ''),
-      stat(unwell.length, 'not calling home', unwell.length > 0 ? 'warn' : ''),
-    );
-    head.append(live);
-  }
-
-  if (rows.length === 0) {
+  const areas = result.areas ?? [];
+  if (!areas.length) {
     pane.append(cpEmpty(
-      `No features are filed under ${group.name}`,
-      'The group exists and is mapped to the Security domain, but nothing has been put in it yet. Plans is where features are grouped.',
+      'There are no headings yet',
+      'The Security section is organised into headings that are the same on every client. An administrator sets them up once.',
     ));
     return;
   }
 
-  const card = cpCard(null);
-  card.className = 'card flush';
-  const table = document.createElement('table');
-  const thead = document.createElement('thead');
-  const hr = document.createElement('tr');
-  for (const h of ['What', 'Entitled to', 'Where that comes from', 'In place']) {
-    hr.append(text('th', h));
+  for (const area of areas) pane.append(securityArea(area, onRecord));
+
+  // A plan feature in the Security group that nobody filed anywhere.
+  // Named rather than dropped: a security control missing from the
+  // security screen is the worst thing this section can do.
+  const left = result.unfiled ?? [];
+  if (left.length) {
+    const card = cpCard(null);
+    card.append(text('h3', 'Not under any heading'));
+    card.append(text('p',
+      left.length === 1
+        ? 'One security feature on the plan is not filed under a heading above, so nothing here asks about it.'
+        : `${left.length} security features on the plan are not filed under a heading above, so nothing here asks about them.`,
+      'muted'));
+    const row = document.createElement('div');
+    row.className = 'tag-row';
+    for (const feature of left) row.append(text('span', feature.name, 'chip warn'));
+    card.append(row);
+    pane.append(card);
   }
-  thead.append(hr);
-  const tbody = document.createElement('tbody');
 
-  for (const row of rows) {
-    const tr = document.createElement('tr');
-
-    const what = document.createElement('td');
-    what.append(text('div', row.name));
-    if (row.detail) what.append(text('div', row.detail, 'muted'));
-    tr.append(what);
-
-    tr.append(inclusionCell(row));
-
-    // Where the answer comes from, named, so when it is wrong somebody
-    // knows which screen to go and fix.
-    const origin = document.createElement('td');
-    if (row.origin === 'override') {
-      origin.append(text('div', 'set for this client', 'chip warn'));
-      if (row.reason) origin.append(text('div', row.reason, 'muted'));
-      if (row.plan?.decided) {
-        origin.append(text('div', `The plan says ${inclusionWord(row.plan.included)}.`, 'muted'));
-      }
-    } else if (row.plan?.fromPlanName) {
-      origin.append(text('span', row.plan.fromPlanName, 'muted'));
-    } else {
-      origin.append(text('span', 'nobody has said', 'muted'));
-    }
-    tr.append(origin);
-
-    tr.append(inPlaceCell(row));
-
-    tbody.append(tr);
-  }
-  table.append(thead, tbody);
-  card.append(table);
-  pane.append(card);
-
-  pane.append(securityProvenance(result, rows));
+  pane.append(securityProvenance(result, result.features ?? []));
 }
+
+// --- the headings themselves, which are Lindentech's and not a client's ----
+//
+// Reached from a client page because that is where somebody notices a
+// heading is wrong, but it changes every client at once and says so.
+
+async function editSecurityShape(after) {
+  let shape;
+  try {
+    shape = await api('/api/security/shape');
+  } catch (err) {
+    return toast(err.message, 'bad');
+  }
+
+  const body = document.createElement('div');
+  // Adding a heading or an item opens its own modal over this one,
+  // which replaces the body. Coming back has to re-open this modal, not
+  // just redraw a node that is no longer on the screen.
+  const redraw = async () => {
+    try {
+      shape = await api('/api/security/shape');
+    } catch (err) {
+      return toast(err.message, 'bad');
+    }
+    draw();
+    openModal('The Security headings', body, { wide: true });
+    return undefined;
+  };
+
+  const filed = (areaId) => shape.items.filter((i) => String(i.areaId) === String(areaId));
+
+  function draw() {
+    body.replaceChildren();
+    body.append(text('p',
+      'These headings and the items under them are the same on every client. Changing one changes every client\'s Security section.',
+      'muted'));
+
+    for (const area of shape.areas) {
+      const block = document.createElement('div');
+      block.className = 'shape-area';
+
+      const head = document.createElement('div');
+      head.className = 'page-head';
+      head.append(text('strong', area.name));
+      head.append(cpButton('Add an item', () => addSecurityItem(area, shape, redraw), 'small'));
+      head.append(cpButton('Remove', async () => {
+        try {
+          await api(`/api/security/areas/${area.id}`, { method: 'DELETE' });
+          toast('Heading removed');
+          await redraw();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      }, 'small'));
+      block.append(head);
+
+      const rows = filed(area.id);
+      if (!rows.length) {
+        block.append(text('p', 'nothing under this heading yet', 'muted'));
+      } else {
+        const list = document.createElement('div');
+        list.className = 'tag-row';
+        for (const item of rows) {
+          const chip = document.createElement('span');
+          chip.className = 'chip';
+          chip.append(text('span', item.featureName ?? item.name ?? 'Untitled'));
+          if (!item.featureId) chip.append(text('span', ' (stands alone)', 'muted'));
+          const drop = cpButton('x', async () => {
+            try {
+              await api(`/api/security/items/${item.id}`, { method: 'DELETE' });
+              toast('Item removed');
+              await redraw();
+            } catch (err) {
+              toast(err.message, 'bad');
+            }
+          }, 'small');
+          chip.append(drop);
+          list.append(chip);
+        }
+        block.append(list);
+      }
+      body.append(block);
+    }
+
+    if ((shape.unfiled ?? []).length) {
+      const note = document.createElement('div');
+      note.className = 'notice';
+      note.append(text('div',
+        `${shape.unfiled.length} plan feature${shape.unfiled.length === 1 ? '' : 's'} in the Security group ${shape.unfiled.length === 1 ? 'is' : 'are'} not under any heading.`));
+      body.append(note);
+    }
+
+    const add = document.createElement('div');
+    add.className = 'toolbar';
+    add.append(cpButton('Add a heading', () => addSecurityArea(redraw), 'small primary'));
+    add.append(cpButton('Done', async () => { closeModal(); await after(); }, 'small'));
+    body.append(add);
+  }
+
+  draw();
+  openModal('The Security headings', body, { wide: true });
+  return undefined;
+}
+
+function addSecurityArea(after) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'Heading'));
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.placeholder = 'Physical and Premises';
+  nameWrap.append(name);
+  body.append(nameWrap);
+
+  const blurbWrap = document.createElement('label');
+  blurbWrap.append(text('span', 'The question it answers'));
+  const blurb = document.createElement('input');
+  blurb.type = 'text';
+  blurb.placeholder = 'Who can get into the building, and what is in it';
+  blurbWrap.append(blurb);
+  body.append(blurbWrap);
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Add it', async () => {
+    if (!name.value.trim()) return toast('A heading needs a name', 'bad');
+    try {
+      await api('/api/security/areas', {
+        method: 'POST',
+        body: { name: name.value.trim(), blurb: blurb.value.trim() || null },
+      });
+      closeModal();
+      toast('Heading added');
+      await after();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+    return undefined;
+  }, 'small primary'));
+  body.append(actions);
+
+  openModal('Add a heading', body);
+}
+
+function addSecurityItem(area, shape, after) {
+  const body = document.createElement('div');
+  body.className = 'form';
+  body.append(text('p', `Under ${area.name}, on every client.`, 'muted'));
+
+  const filed = new Set(shape.items.filter((i) => i.featureId).map((i) => String(i.featureId)));
+
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'What kind of item'));
+  const kind = document.createElement('select');
+  for (const [value, label] of [
+    ['feature', 'A plan feature, so the entitlement comes from the plan'],
+    ['standalone', 'Something we check that nobody sells as a line item'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    kind.append(option);
+  }
+  kindWrap.append(kind);
+  body.append(kindWrap);
+
+  const featureWrap = document.createElement('label');
+  featureWrap.append(text('span', 'Which feature'));
+  const feature = document.createElement('select');
+  // Only the ones not already filed. A feature belongs under exactly one
+  // heading, and offering one that is already somewhere else would be
+  // offering an error the database is about to refuse.
+  const free = shape.features.filter((f) => !filed.has(String(f.id)));
+  for (const entry of free) {
+    const option = document.createElement('option');
+    option.value = entry.id;
+    option.textContent = entry.name;
+    feature.append(option);
+  }
+  featureWrap.append(feature);
+  body.append(featureWrap);
+  if (!free.length) {
+    featureWrap.append(text('span', 'Every plan feature is already under a heading.', 'muted'));
+  }
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'What it is called'));
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.placeholder = 'Network segmentation';
+  nameWrap.append(name);
+  body.append(nameWrap);
+
+  const detailWrap = document.createElement('label');
+  detailWrap.append(text('span', 'What somebody checking it should look at'));
+  const detail = document.createElement('input');
+  detail.type = 'text';
+  detail.placeholder = 'VLANs separated, and the rules between them written down';
+  detailWrap.append(detail);
+  body.append(detailWrap);
+
+  const applyKind = () => {
+    featureWrap.hidden = kind.value !== 'feature';
+    nameWrap.hidden = kind.value === 'feature';
+  };
+  kind.addEventListener('change', applyKind);
+  applyKind();
+
+  const actions = document.createElement('div');
+  actions.className = 'toolbar';
+  actions.append(cpButton('Add it', async () => {
+    const asFeature = kind.value === 'feature';
+    if (asFeature && !feature.value) return toast('Pick a feature', 'bad');
+    if (!asFeature && !name.value.trim()) return toast('An item needs a name', 'bad');
+    try {
+      await api('/api/security/items', {
+        method: 'POST',
+        body: {
+          areaId: area.id,
+          featureId: asFeature ? feature.value : null,
+          name: asFeature ? null : name.value.trim(),
+          detail: detail.value.trim() || null,
+        },
+      });
+      closeModal();
+      toast('Item added');
+      await after();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+    return undefined;
+  }, 'small primary'));
+  body.append(actions);
+
+  openModal('Add an item', body);
+}
+
 
 // Where the last column's answers came from, and what it still cannot
 // answer. One block under the table rather than a repeated line on every

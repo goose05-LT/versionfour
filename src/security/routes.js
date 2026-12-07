@@ -255,4 +255,111 @@ router.delete('/mapping/feature/:featureId', async (req, res, next) => {
   }
 });
 
+// --- evidence: what a person says is true for one client -----------------
+//
+// Checked against the client before anything is written, the same as a
+// read. Somebody who cannot see a client cannot record against them.
+
+router.put('/clients/:id/items/:itemId', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
+
+    const saved = await securityService.recordEvidence(req.user.tenantId, client.id,
+      req.params.itemId, req.body ?? {}, req.user.id);
+
+    await req.audit({
+      action: Actions.SECURITY_EVIDENCE_RECORDED,
+      outcome: 'ok',
+      objectType: 'security_item',
+      objectId: req.params.itemId,
+      clientId: client.id,
+      // The state and the dates, not the note. A note can carry anything
+      // somebody typed about a client's defences and the audit log is
+      // not the place to copy it to.
+      detail: { state: saved.state, checkedOn: saved.checkedOn, reviewDue: saved.reviewDue },
+    });
+    return res.json(saved);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/clients/:id/items/:itemId', async (req, res, next) => {
+  try {
+    const client = await clientStore.findById(req.user.tenantId, req.params.id);
+    if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'client' })) return undefined;
+
+    const gone = await securityService.clearEvidence(req.user.tenantId, client.id,
+      req.params.itemId);
+    await req.audit({
+      action: Actions.SECURITY_EVIDENCE_RECORDED,
+      outcome: 'ok',
+      objectType: 'security_item',
+      objectId: req.params.itemId,
+      clientId: client.id,
+      detail: { withdrawn: true },
+    });
+    return res.json(gone);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- the headings and items themselves ------------------------------------
+//
+// Lindentech's shape, not a client's, so these are admin and carry no
+// client id. Changing one changes every client's Security section at
+// once, which is the point and is also why it is not on a client page.
+
+router.get('/shape', async (req, res, next) => {
+  try {
+    return res.json(await securityService.shape(req.user.tenantId));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+const shaped = async (req, res, next, run, what) => {
+  try {
+    const result = await run();
+    await req.audit({
+      action: Actions.SECURITY_SHAPE_CHANGED,
+      outcome: 'ok',
+      objectType: what.objectType,
+      objectId: result?.id ?? what.objectId ?? null,
+      detail: what.detail,
+    });
+    return res.json(result);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+};
+
+router.post('/areas', requireAdmin, (req, res, next) => shaped(req, res, next,
+  () => securityService.createArea(req.user.tenantId, req.body ?? {}, req.user.id),
+  { objectType: 'security_area', detail: { created: req.body?.name ?? null } }));
+
+router.patch('/areas/:areaId', requireAdmin, (req, res, next) => shaped(req, res, next,
+  () => securityService.updateArea(req.user.tenantId, req.params.areaId, req.body ?? {}),
+  { objectType: 'security_area', objectId: req.params.areaId, detail: { changed: true } }));
+
+router.delete('/areas/:areaId', requireAdmin, (req, res, next) => shaped(req, res, next,
+  () => securityService.removeArea(req.user.tenantId, req.params.areaId),
+  { objectType: 'security_area', objectId: req.params.areaId, detail: { removed: true } }));
+
+router.post('/items', requireAdmin, (req, res, next) => shaped(req, res, next,
+  () => securityService.createItem(req.user.tenantId, req.body ?? {}, req.user.id),
+  { objectType: 'security_item', detail: { created: req.body?.name ?? req.body?.featureId ?? null } }));
+
+router.patch('/items/:itemId', requireAdmin, (req, res, next) => shaped(req, res, next,
+  () => securityService.updateItem(req.user.tenantId, req.params.itemId, req.body ?? {}),
+  { objectType: 'security_item', objectId: req.params.itemId, detail: { changed: true } }));
+
+router.delete('/items/:itemId', requireAdmin, (req, res, next) => shaped(req, res, next,
+  () => securityService.removeItem(req.user.tenantId, req.params.itemId),
+  { objectType: 'security_item', objectId: req.params.itemId, detail: { removed: true } }));
+
 export default router;

@@ -25,6 +25,8 @@ import * as featureSourceStore from '../stores/featureSourceStore.js';
 import * as huntressStore from '../stores/huntressStore.js';
 import * as domainAuthStore from '../stores/domainAuthStore.js';
 import * as planService from '../plans/planService.js';
+import * as securityStore from '../stores/securityStore.js';
+import { buildAreas, summarise, unfiled } from '../domain/securityPosture.js';
 import * as planStore from '../stores/planStore.js';
 import { getHuntressConnector, getEasyDmarcConnector } from '../connectors/index.js';
 import { matchOrganisations, acceptableProposals, sentenceFor as linkSentence } from '../domain/clientLinks.js';
@@ -535,12 +537,19 @@ export async function syncDomainAuthentication(tenantId, { auditor = null, log =
 // whatever the system mapped to it says, and the honest sentence when
 // nothing can say anything.
 export async function forClient(tenantId, clientId) {
-  const [plan, mapped, links, huntressRow, domainRow] = await Promise.all([
+  const [plan, mapped, links, huntressRow, domainRow, areas, items, evidence] = await Promise.all([
     planService.forClient(tenantId, clientId),
     featureSourceStore.sourceByFeature(tenantId),
     clientLinkStore.listForClient(tenantId, clientId),
     huntressStore.findForClient(tenantId, clientId),
     domainAuthStore.findForClient(tenantId, clientId),
+    // The section's own shape, which is no longer "whichever plan
+    // features happen to sit in the Security group". An item can be a
+    // plan feature or can stand alone, and both are filed under a
+    // heading somebody chose.
+    securityStore.listAreas(tenantId),
+    securityStore.listItems(tenantId),
+    securityStore.listEvidence(tenantId, clientId),
   ]);
 
   const readings = { huntress: huntressRow, easydmarc: domainRow };
@@ -551,7 +560,7 @@ export async function forClient(tenantId, clientId) {
     ? (plan.features ?? []).filter((f) => String(f.groupId) === String(group.id))
     : [];
 
-  return {
+  const out = {
     group,
     onPlan: plan.onPlan,
     // One block per vendor, so the screen can say where each answer
@@ -633,6 +642,31 @@ export async function forClient(tenantId, clientId) {
       };
     }),
   };
+
+  // Everything above is per plan feature. The headings are the screen's
+  // shape, so they are assembled from the features rather than instead
+  // of them: the entitlement and the vendor reading are looked up by
+  // feature id, and an item with no feature simply has neither.
+  const entitlements = new Map(
+    (plan.features ?? []).map((f) => [String(f.featureId ?? f.id), f]),
+  );
+  // Named for what it is at this point: the answer each feature already
+  // has, not the raw vendor rows above, which are keyed by vendor.
+  const inPlaceByFeature = new Map(
+    (out.features ?? []).map((f) => [String(f.featureId ?? f.id), f.inPlace]),
+  );
+  const byItem = new Map(evidence.map((row) => [String(row.itemId), row]));
+
+  out.areas = buildAreas({
+    areas, items, entitlements, readings: inPlaceByFeature, evidence: byItem,
+  });
+  out.summary = summarise(out.areas);
+  // A plan feature in the Security group that nobody has filed under a
+  // heading. Named rather than dropped: a security control missing from
+  // the security screen is the worst thing this section can do.
+  out.unfiled = unfiled(rows, items);
+
+  return out;
 }
 
 // --- the domains, ours against theirs ------------------------------------
@@ -871,4 +905,88 @@ export async function agentsForClient(tenantId, clientId) {
     quietAfterDays: QUIET_AFTER_DAYS,
     ...match,
   };
+}
+
+// --- the section's own shape, and one client's answers ---------------------
+//
+// Thin over the store. The rules that matter are in
+// domain/securityPosture.js, which is where they can be tested without
+// a database.
+
+const EVIDENCE_STATES = Object.freeze(['in_place', 'partial', 'not_in_place', 'not_applicable']);
+
+// Every heading, every item, and the plan features in the Security group
+// that nobody has filed under one. For the admin screen, so adding an
+// item can offer the features that are not yet anywhere.
+export async function shape(tenantId) {
+  const [areas, items, plan] = await Promise.all([
+    securityStore.listAreas(tenantId),
+    securityStore.listItems(tenantId),
+    planStore.listFeatures(tenantId),
+  ]);
+  const groups = await planStore.listGroups(tenantId);
+  const securityGroup = groups.find((g) => g.domainKey === 'security') ?? null;
+  const inSecurityGroup = securityGroup
+    ? plan.filter((f) => String(f.groupId) === String(securityGroup.id))
+    : [];
+
+  return {
+    areas,
+    items,
+    // Offered when adding an item: every feature, because filing
+    // "Security Baseline Assessment" from Reporting under Governance is
+    // a reasonable thing to want and refusing it would be arbitrary.
+    features: plan.map((f) => ({ id: f.id, name: f.name, groupId: f.groupId })),
+    unfiled: unfiled(inSecurityGroup, items),
+  };
+}
+
+export async function createArea(tenantId, data, userId) {
+  return securityStore.createArea(tenantId, data, userId);
+}
+
+export async function updateArea(tenantId, id, data) {
+  return securityStore.updateArea(tenantId, id, data);
+}
+
+export async function removeArea(tenantId, id) {
+  return securityStore.removeArea(tenantId, id);
+}
+
+export async function createItem(tenantId, data, userId) {
+  if (!data.areaId) {
+    const err = new Error('Say which heading it goes under');
+    err.status = 400;
+    throw err;
+  }
+  return securityStore.createItem(tenantId, data, userId);
+}
+
+export async function updateItem(tenantId, id, data) {
+  return securityStore.updateItem(tenantId, id, data);
+}
+
+export async function removeItem(tenantId, id) {
+  return securityStore.removeItem(tenantId, id);
+}
+
+export async function recordEvidence(tenantId, clientId, itemId, body, userId) {
+  if (!EVIDENCE_STATES.includes(body.state)) {
+    const err = new Error(`Say whether it is in place. One of: ${EVIDENCE_STATES.join(', ')}`);
+    err.status = 400;
+    throw err;
+  }
+  // The item has to exist and has to be this tenant's. Without this a
+  // guessed id would write a row nothing can ever draw.
+  const item = await securityStore.findItem(tenantId, itemId);
+  if (!item) {
+    const err = new Error('That item does not exist');
+    err.status = 400;
+    throw err;
+  }
+  return securityStore.recordEvidence(tenantId, clientId, itemId, body, userId);
+}
+
+export async function clearEvidence(tenantId, clientId, itemId) {
+  return securityStore.clearEvidence(tenantId, clientId, itemId);
 }

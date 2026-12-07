@@ -106,6 +106,12 @@ export const Actions = {
   // logged as one. It is the question an attacker inside the building
   // would ask first.
   CLIENT_SECURITY_READ: 'client.security.read',
+  // What a person said is true for one client, and the headings and
+  // items that question was asked under. The first is about a client
+  // and the second is about Lindentech's own shape, so they are two
+  // actions rather than one.
+  SECURITY_EVIDENCE_RECORDED: 'client.security.evidence',
+  SECURITY_SHAPE_CHANGED: 'security.shape.changed',
   PROCESS_READ: 'process.read',
   PROCESS_TEMPLATE_CHANGED: 'process.template.changed',
   PROCESS_ADOPTED: 'process.adopted',
