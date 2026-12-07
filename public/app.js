@@ -84,14 +84,18 @@ function when(value) {
 }
 
 // One generic modal, as the house vocabulary says.
-// `wide` is for the dialogs that are a screen rather than a question: a plan
-// inclusion carries a row per plan, the text of what is covered, what is out
-// of scope, who is accountable and which systems it happens in. At 520px
-// that reads as a column of fragments.
-function openModal(title, body, { wide = false } = {}) {
+// `wide` is for the dialogs that are a screen rather than a question: a
+// standard, a security record. At 520px those read as a column of fragments.
+// `full` is for the ones that are a workbench rather than a screen: the plan
+// inclusion is a row per plan, two bodies of text being edited, who is
+// accountable and which systems it happens in, all in one sitting.
+function openModal(title, body, { wide = false, full = false } = {}) {
   $('modal-title').textContent = title;
   $('modal-body').replaceChildren(body);
-  document.querySelector('.modal').classList.toggle('wide', wide);
+  const modal = document.querySelector('.modal');
+  // full implies wide's two columns where there is room, and then some.
+  modal.classList.toggle('wide', wide || full);
+  modal.classList.toggle('full', full);
   $('modal-backdrop').hidden = false;
   const focusable = body.querySelector('input, select, button');
   if (focusable) focusable.focus();
@@ -6731,11 +6735,24 @@ async function openInclusion(featureId) {
   }
   body.append(where);
 
+  // Two columns, because this dialog is a workbench and the two halves of
+  // it are different work. On the left the answers that are picked from a
+  // list: which plans, who is accountable, what it links to. On the right
+  // the prose somebody is actually writing. One stack at 1500px would be
+  // a single line of text running the width of a monitor, which is wider
+  // than anybody reads.
+  const columns = document.createElement('div');
+  columns.className = 'modal-columns';
+  const left = document.createElement('div');
+  const right = document.createElement('div');
+  columns.append(left, right);
+  body.append(columns);
+
   // Which plans give it, set here rather than only by knowing that the cells
   // on the grid are clickable. Finding a control by guessing is not finding
   // a control.
   if (plans.length) {
-    body.append(text('h3', 'Which plans give it', 'sub'));
+    left.append(text('h3', 'Which plans give it', 'sub'));
     const list = document.createElement('div');
     list.className = 'pick-list';
     const planSelects = new Map();
@@ -6772,7 +6789,7 @@ async function openInclusion(featureId) {
       }
       list.append(row);
     }
-    body.append(list);
+    left.append(list);
 
     if (admin) {
       const tools = document.createElement('div');
@@ -6813,7 +6830,7 @@ async function openInclusion(featureId) {
         }
       });
       tools.append(save);
-      body.append(tools);
+      left.append(tools);
     }
   }
 
@@ -6827,19 +6844,19 @@ async function openInclusion(featureId) {
     note.append(document.createTextNode(
       result.overriding.map((o) => `${o.clientName} (${INCLUSION_MARK[o.included] ?? o.included})`).join(', '),
     ));
-    body.append(note);
+    left.append(note);
   }
 
   if (!described.hasOutOfScope) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
     warn.textContent = 'Nothing is written down as out of scope. That is the half that stops an argument later.';
-    body.append(warn);
+    right.append(warn);
   }
 
-  body.append(text('h3', 'What it covers', 'sub'));
+  right.append(text('h3', 'What it covers', 'sub'));
   for (const section of content.sections) {
-    body.append(sectionBlock(section, {
+    right.append(sectionBlock(section, {
       onEdit: admin ? () => editSection(feature, section) : null,
       onRemove: admin ? () => dropSection(feature, section) : null,
     }));
@@ -6850,27 +6867,27 @@ async function openInclusion(featureId) {
     add.type = 'button';
     add.className = 'small';
     add.addEventListener('click', () => newSection(feature));
-    body.append(add);
+    right.append(add);
   }
 
   // Who owns it, who does it, and where. Drawn after it is in the document
   // so the block can redraw itself in place.
-  body.append(text('h3', 'Who does it', 'sub'));
+  left.append(text('h3', 'Who does it', 'sub'));
   const raci = document.createElement('div');
-  body.append(raci);
+  left.append(raci);
   queueMicrotask(() => renderAccountability(raci, 'plan_feature', featureId));
 
   // Where the how-to lives.
-  body.append(text('h3', 'Linked guidance', 'sub'));
+  left.append(text('h3', 'Linked guidance', 'sub'));
   if (feature.standardTitle) {
     const row = document.createElement('div');
     row.className = 'link-row';
     row.append(text('span', 'assessed', 'kind'));
     row.append(text('span', `Evidence for the standard "${feature.standardTitle}"`));
-    body.append(row);
+    left.append(row);
   }
   if (!links.length) {
-    body.append(text('p',
+    left.append(text('p',
       'Nothing linked. An inclusion that cannot be explained beyond its name is one somebody will interpret for themselves.',
       'muted'));
   } else {
@@ -6912,7 +6929,7 @@ async function openInclusion(featureId) {
         });
         row.append(remove);
       }
-      body.append(row);
+      left.append(row);
     }
   }
 
@@ -6931,7 +6948,7 @@ async function openInclusion(featureId) {
   }
   body.append(actions);
 
-  openModal(feature.name, body, { wide: true });
+  openModal(feature.name, body, { full: true });
 }
 
 async function editSection(feature, section) {

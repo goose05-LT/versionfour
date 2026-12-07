@@ -492,6 +492,25 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 .matrix td.cell { text-align: center; width: 140px; }
 
+/* The row name is a sentence, not a column heading.
+   Glyn, 07/12/2026: "the plans are not all showing with third plan
+   hidden to the right."
+   The design system sets white-space: nowrap on every th, which is right
+   for a header row of three words and wrong here: the longest inclusion
+   name then sets the width of the whole grid, the grid stops honouring
+   its own width: 100%, and the last plan falls off the right of the
+   screen with only a scrollbar to say so. A plan nobody can see is a
+   plan nobody checks. */
+
+.matrix tbody th,
+.matrix tbody th .row-open { white-space: normal; }
+
+/* And the plan columns keep a floor, so a long inclusion cannot squeeze
+   them to nothing on the way to fitting. Past that floor the flush card
+   scrolls, which is the honest answer for a tenant with ten plans. */
+
+.matrix thead th + th { min-width: 110px; }
+
 .mark { font-size: 15px; line-height: 1; }
 
 .mark.yes { color: var(--ok); }
