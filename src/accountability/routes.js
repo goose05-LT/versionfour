@@ -5,6 +5,8 @@ import express from 'express';
 
 import * as store from '../stores/accountabilityStore.js';
 import { resolve, accountableChange, resolveSystems, SUBJECTS, KINDS } from '../domain/accountability.js';
+import { registerSummary, whoDirectory } from '../domain/raci.js';
+import * as registerService from './registerService.js';
 import { SYSTEM_TYPES, isSystemType } from '../domain/systemTypes.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
@@ -312,6 +314,47 @@ router.delete('/systems/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
+// --- the register: everything, and who is on it -----------------------------
+//
+// Before the two segment route below, or /register/mine would be read as a
+// subject type called "register".
+//
+// Everybody can read it, and that is the point. A RACI that only its
+// author can see has not been published, and the question it exists to
+// answer, "who do I go to", is asked by the people who are not on it.
+// Writing is still admin, through the routes already here.
+router.get('/register', async (req, res, next) => {
+  try {
+    // Clients are off by default: four hundred account names would bury
+    // the forty things the firm runs. Asked for explicitly they come in,
+    // entitlement unchanged, because the client rows are filtered to what
+    // this person may see before they leave.
+    const includeClients = req.query.clients === 'true';
+    const built = await registerService.register(req.user.tenantId, req.user, { includeClients });
+
+    const rows = includeClients
+      ? built.rows.filter((row) => row.subjectType !== 'client' || req.canSeeClient(row.subjectId))
+      : built.rows;
+
+    await req.audit({
+      action: Actions.REGISTER_READ, outcome: 'ok',
+      detail: { rows: rows.length, clients: includeClients },
+    });
+
+    // The counts and the directory are recomputed from what this person
+    // may actually see, or somebody narrowed to two clients would read a
+    // total that includes the other four hundred.
+    return res.json({
+      ...built,
+      rows,
+      summary: registerSummary(rows),
+      who: whoDirectory(rows),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
 // --- who is accountable and responsible, for anything -----------------------
 
 router.get('/:subjectType/:subjectId', async (req, res, next) => {
@@ -342,7 +385,7 @@ router.post('/:subjectType/:subjectId', async (req, res, next) => {
     const { subjectType, subjectId } = req.params;
     const { kind, teamId, roleId, userId } = req.body ?? {};
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing anybody can be accountable for');
-    if (!KIND_SET.has(kind)) return bad(res, 'kind must be accountable or responsible');
+    if (!KIND_SET.has(kind)) return bad(res, 'kind must be responsible, accountable, consulted or informed');
     if (await refuseForSubject(req, res, subjectType, subjectId)) return undefined;
     if (!teamId && !roleId && !userId) return bad(res, 'name a team, a role or a person');
     // One of the three, not two. A row that names a team and a role is two

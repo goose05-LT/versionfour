@@ -15,7 +15,29 @@
 //   managed services report is the TAM's on both counts, and saying so is
 //   more useful than leaving one of them blank.
 
-export const KINDS = ['accountable', 'responsible'];
+//   **Consulted** is asked before, and that is two way. **Informed** is
+//   told after, and that is one way. They carry no rule of their own,
+//   which is why they came later, and the distinction is still worth
+//   keeping: consulted is a conversation somebody has to make time for.
+//
+// In RACI's own order, which is the order every screen draws them in.
+export const KINDS = ['responsible', 'accountable', 'consulted', 'informed'];
+
+// The two with a rule, and the two without. A screen that is chasing gaps
+// cares about the first pair, because a thing nobody is accountable for is
+// a problem and a thing nobody is informed about usually is not.
+export const DECIDING_KINDS = ['responsible', 'accountable'];
+
+export const KIND_MEANING = Object.freeze({
+  responsible: 'Does the work.',
+  accountable: 'Answers for it. There is exactly one.',
+  consulted: 'Asked before it happens. Two way.',
+  informed: 'Told after it happens. One way.',
+});
+
+export const KIND_LETTER = Object.freeze({
+  responsible: 'R', accountable: 'A', consulted: 'C', informed: 'I',
+});
 
 export const SUBJECTS = [
   'plan_feature',
@@ -39,9 +61,17 @@ export function whoKind(entry) {
   return null;
 }
 
-function label(entry) {
+// Whoever the row names, however it names them. Exported because the RACI
+// register has to print the same name this file sorts by, and two spellings
+// of one person is how a table stops being readable.
+export function nameOf(entry) {
+  if (!entry) return 'nobody';
   return entry.userName ?? entry.roleName ?? entry.teamName
     ?? 'somebody who no longer exists';
+}
+
+function label(entry) {
+  return nameOf(entry);
 }
 
 // Sort so a screen reads the same way every time: teams, then roles, then
@@ -60,10 +90,17 @@ export function resolve(entries = []) {
   const live = entries.filter((e) => e && !e.deletedAt);
   const accountable = live.filter((e) => e.kind === 'accountable').sort(order);
   const responsible = live.filter((e) => e.kind === 'responsible').sort(order);
+  const consulted = live.filter((e) => e.kind === 'consulted').sort(order);
+  const informed = live.filter((e) => e.kind === 'informed').sort(order);
 
   return {
     accountable: accountable[0] ?? null,
     responsible,
+    // No rule on these two, so they are plain lists. Empty means nobody
+    // has been named, which on these two is often the right answer and
+    // is never reported as a gap.
+    consulted,
+    informed,
     // More than one accountable should be impossible, because the database
     // refuses it. If it ever happens the screen says so rather than quietly
     // showing the first.
@@ -72,6 +109,8 @@ export function resolve(entries = []) {
     // covering it.
     hasAccountable: accountable.length > 0,
     hasResponsible: responsible.length > 0,
+    hasConsulted: consulted.length > 0,
+    hasInformed: informed.length > 0,
     // The usual and perfectly correct case: one team owns it end to end.
     sameTeamBoth: Boolean(
       accountable[0]?.teamId

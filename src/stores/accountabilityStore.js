@@ -661,3 +661,93 @@ export async function unlinkSystem(tenantId, id) {
   if (!rows[0]) throw new NotFoundError('that link was not there');
   return { ok: true };
 }
+
+// --- the register -----------------------------------------------------------
+//
+// Every thing anybody can be named against, from six tables in one query,
+// so the RACI screen is two round trips rather than seven. A UNION rather
+// than six calls because the screen wants them interleaved and sorted
+// together, and sorting six lists in JavaScript to then merge them is the
+// same work done twice.
+//
+// `context` is what the item hangs off: the band for a plan inclusion, the
+// domain for a standard, the process for a step. Without it a table of 300
+// rows has four things called "Review" in it and no way to tell them apart.
+//
+// Clients are deliberately left out by default. A client is a thing
+// somebody is accountable for, and including all of them would bury the
+// forty things the firm actually runs under four hundred account names.
+export async function listRegisterItems(tenantId, { includeClients = false } = {}) {
+  const { rows } = await query(
+    `SELECT 'plan_feature' AS subject_type, f.id AS subject_id, f.name AS name,
+            g.name AS context, f.position AS position
+       FROM plan_features f
+       LEFT JOIN plan_feature_groups g ON g.id = f.group_id AND g.deleted_at IS NULL
+      WHERE f.tenant_id = $1 AND f.deleted_at IS NULL
+
+      UNION ALL
+     SELECT 'standard', s.id, s.title, d.name, s.position
+       FROM standards s
+       LEFT JOIN technology_domains d ON d.id = s.domain_id AND d.deleted_at IS NULL
+      WHERE s.tenant_id = $1 AND s.deleted_at IS NULL
+
+      UNION ALL
+     SELECT 'process_template', p.id, p.name, p.category, 0
+       FROM process_templates p
+      WHERE p.tenant_id = $1 AND p.deleted_at IS NULL
+
+      UNION ALL
+     SELECT 'process_template_step', ps.id, ps.title, p.name, ps.position
+       FROM process_template_steps ps
+       JOIN process_templates p ON p.id = ps.template_id AND p.deleted_at IS NULL
+      WHERE ps.tenant_id = $1 AND ps.deleted_at IS NULL
+
+      UNION ALL
+     SELECT 'onboarding_template_step', os.id, os.title, o.name, os.position
+       FROM onboarding_template_steps os
+       JOIN onboarding_templates o ON o.id = os.template_id AND o.deleted_at IS NULL
+      WHERE os.tenant_id = $1 AND os.deleted_at IS NULL
+
+      UNION ALL
+     SELECT 'client', c.id, c.name, 'Client', 0
+       FROM clients c
+      WHERE $2::boolean AND c.tenant_id = $1 AND c.deleted_at IS NULL AND NOT c.is_self
+
+      ORDER BY context NULLS LAST, position, name`,
+    [tenantId, includeClients],
+  );
+  return rows.map(camelKeys);
+}
+
+// Every responsibility the tenant holds, of every kind, with the names
+// resolved. One query, because the register needs all of them and asking
+// per subject is three hundred queries for one screen.
+export async function listAllResponsibilities(tenantId) {
+  const { rows } = await query(
+    `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
+            t.name AS team_name, t.key AS team_key,
+            ro.name AS role_name, ro.key AS role_key,
+            u.name AS user_name
+       FROM responsibilities r
+       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
+       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = r.user_id
+      WHERE r.tenant_id = $1 AND r.deleted_at IS NULL`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+// The roles one person holds, so "mine" can reach a row that named the
+// role rather than the person.
+export async function rolesHeldBy(tenantId, userId) {
+  const { rows } = await query(
+    `SELECT ur.role_id, r.name AS role_name, r.key AS role_key
+       FROM user_roles ur
+       JOIN roles r ON r.id = ur.role_id AND r.deleted_at IS NULL
+      WHERE ur.tenant_id = $1 AND ur.user_id = $2 AND ur.deleted_at IS NULL
+      ORDER BY r.position, lower(r.name)`,
+    [tenantId, userId],
+  );
+  return rows.map(camelKeys);
+}

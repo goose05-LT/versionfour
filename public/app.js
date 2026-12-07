@@ -39,6 +39,16 @@ const state = {
   currentTemplate: null,
   currentProcess: null,
   currentRun: null,
+  // The RACI register and what the reader has narrowed it to. Here rather
+  // than beside its own screen, because start() runs before that part of
+  // the file does and a deep link to #/raci would find it undefined.
+  register: {
+    data: null,
+    filters: {
+      mine: false, who: '', subjectType: '', kind: '',
+      gapsOnly: false, unnamedOnly: false, q: '', clients: false,
+    },
+  },
 };
 
 // --- plumbing ---------------------------------------------------------------
@@ -257,7 +267,7 @@ $('signout').addEventListener('click', async () => {
 // 'client' and 'search' have no nav button. They are reached by opening a
 // client or by searching, which is why they are in this list and not in the
 // header.
-const VIEWS = ['overview', 'clients', 'client', 'self', 'knowledge', 'search', 'processes', 'standards', 'plans', 'onboarding', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
+const VIEWS = ['overview', 'clients', 'client', 'self', 'knowledge', 'search', 'processes', 'standards', 'plans', 'onboarding', 'raci', 'assets', 'admin', 'import', 'connectors', 'audit', 'users'];
 
 // --- where you are, in the address bar --------------------------------------
 //
@@ -457,6 +467,7 @@ function showView(name, { load = true } = {}) {
   if (name === 'standards') loadStandards();
   if (name === 'plans') loadPlans();
   if (name === 'onboarding') loadOnboarding();
+  if (name === 'raci') loadRaci();
   if (name === 'connectors') loadConnectors();
 }
 
@@ -8607,7 +8618,7 @@ function reopenSubject(subjectType, subjectId) {
 // hide: sections this subject answers some other way. An onboarding step
 // already carries the team whose job it is, snapshotted into every run, so
 // asking again here would be two places to keep in step.
-async function renderAccountability(holder, subjectType, subjectId, { onChange, hide = [], instead = null } = {}) {
+async function renderAccountability(holder, subjectType, subjectId, { onChange, hide = [], instead = null, reopen = true } = {}) {
   holder.replaceChildren();
   const admin = state.user?.role === 'admin';
   const hidden = new Set(hide);
@@ -8620,7 +8631,80 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
     return;
   }
 
-  const redraw = () => renderAccountability(holder, subjectType, subjectId, { onChange, hide, instead });
+  const redraw = () => renderAccountability(holder, subjectType, subjectId, { onChange, hide, instead, reopen });
+
+  // The three kinds that can hold more than one name draw the same way,
+  // so they draw from one place. Accountable is apart because it holds
+  // exactly one and says so.
+  const MANY = {
+    responsible: {
+      title: 'Responsible',
+      weight: 'as many as it takes',
+      empty: 'Nobody is doing it yet.',
+    },
+    consulted: {
+      title: 'Consulted',
+      weight: 'asked before, two way',
+      empty: 'Nobody is asked first. On most things that is the right answer.',
+    },
+    informed: {
+      title: 'Informed',
+      weight: 'told after, one way',
+      empty: 'Nobody is told afterwards.',
+    },
+  };
+
+  function manyBlock(kind) {
+    const words = MANY[kind];
+    const entries = result[kind] ?? [];
+    const block = document.createElement('div');
+    block.className = `section-block${entries.length ? '' : ' is-empty'}`;
+
+    const bHead = document.createElement('div');
+    bHead.className = 'section-head';
+    bHead.append(text('b', words.title));
+    bHead.append(text('span', words.weight, 'weight'));
+    if (admin) {
+      const add = text('button', 'Add');
+      add.type = 'button';
+      add.className = 'small';
+      add.addEventListener('click', () => nameSomebody(subjectType, subjectId, kind, result, onChange, reopen));
+      bHead.append(add);
+    }
+    block.append(bHead);
+
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      row.className = 'link-row';
+      row.append(text('span', entry.userId ? 'person' : (entry.roleId ? 'role' : 'team'), 'kind'));
+      row.append(text('span', whoLabel(entry)));
+      if (entry.note) row.append(text('span', entry.note, 'muted'));
+      if (admin) {
+        const remove = text('button', 'Remove');
+        remove.type = 'button';
+        remove.className = 'small';
+        remove.addEventListener('click', async () => {
+          try {
+            await api(`/api/accountability/entries/${entry.id}`, { method: 'DELETE' });
+            await redraw();
+            if (onChange) onChange();
+          } catch (err) {
+            toast(err.message, 'bad');
+          }
+        });
+        row.append(remove);
+      }
+      block.append(row);
+    }
+
+    if (!entries.length) block.append(text('div', words.empty, 'unwritten'));
+    if (kind === 'responsible' && result.sameTeamBoth) {
+      block.append(text('div',
+        'The same team on both counts, which is the normal case and not a mistake.',
+        'muted'));
+    }
+    return block;
+  }
 
   // --- accountable ---------------------------------------------------------
   const block = document.createElement('div');
@@ -8634,7 +8718,7 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
     const set = text('button', result.accountable ? 'Change' : 'Name somebody');
     set.type = 'button';
     set.className = 'small';
-    set.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'accountable', result, onChange));
+    set.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'accountable', result, onChange, reopen));
     head.append(set);
   }
   block.append(head);
@@ -8667,56 +8751,18 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
       holder.append(shown);
     }
   } else {
-  const rBlock = document.createElement('div');
-  rBlock.className = `section-block${result.responsible.length ? '' : ' is-empty'}`;
-
-  const rHead = document.createElement('div');
-  rHead.className = 'section-head';
-  rHead.append(text('b', 'Responsible'));
-  rHead.append(text('span', 'as many as it takes', 'weight'));
-  if (admin) {
-    const add = text('button', 'Add');
-    add.type = 'button';
-    add.className = 'small';
-    add.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'responsible', result, onChange));
-    rHead.append(add);
+    holder.append(manyBlock('responsible'));
   }
-  rBlock.append(rHead);
 
-  if (result.responsible.length) {
-    for (const entry of result.responsible) {
-      const row = document.createElement('div');
-      row.className = 'link-row';
-      const kind = entry.userId ? 'person' : (entry.roleId ? 'role' : 'team');
-      row.append(text('span', kind, 'kind'));
-      row.append(text('span', whoLabel(entry)));
-      if (entry.note) row.append(text('span', entry.note, 'muted'));
-      if (admin) {
-        const remove = text('button', 'Remove');
-        remove.type = 'button';
-        remove.className = 'small';
-        remove.addEventListener('click', async () => {
-          try {
-            await api(`/api/accountability/entries/${entry.id}`, { method: 'DELETE' });
-            await redraw();
-            if (onChange) onChange();
-          } catch (err) {
-            toast(err.message, 'bad');
-          }
-        });
-        row.append(remove);
-      }
-      rBlock.append(row);
-    }
-    if (result.sameTeamBoth) {
-      rBlock.append(text('div',
-        'The same team on both counts, which is the normal case and not a mistake.',
-        'muted'));
-    }
-  } else {
-    rBlock.append(text('div', 'Nobody is doing it yet.', 'unwritten'));
-  }
-  holder.append(rBlock);
+  // --- consulted and informed ----------------------------------------------
+  //
+  // The quiet half of RACI. No rule on either, so an empty one is an
+  // answer rather than a hole, and neither is ever reported as a gap.
+  // They are here because the register draws four columns and an editor
+  // that can only fill two is an editor people work around.
+  for (const kind of ['consulted', 'informed']) {
+    if (hidden.has(kind)) continue;
+    holder.append(manyBlock(kind));
   }
 
   // --- systems -------------------------------------------------------------
@@ -8772,7 +8818,7 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
   holder.append(sBlock);
 }
 
-async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
+async function nameSomebody(subjectType, subjectId, kind, current, onChange, reopen = true) {
   const [teams, roles, users] = await Promise.all([
     teamOptions(),
     roleOptions(),
@@ -8858,7 +8904,10 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
       if (result.change?.replaces) toast(result.change.text, 'warn');
       else toast('Saved', 'ok');
       if (onChange) onChange();
-      await reopenSubject(subjectType, subjectId);
+      // The register opens this editor in its own modal and redraws
+      // itself, so reopening the subject there would swap one modal for
+      // another under the reader.
+      if (reopen) await reopenSubject(subjectType, subjectId);
     } catch (err) {
       toast(err.message, 'bad');
     }
@@ -8866,7 +8915,12 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange) {
   actions.append(save);
   body.append(actions);
 
-  openModal(kind === 'accountable' ? 'Who is accountable' : 'Who is responsible', body);
+  openModal({
+    accountable: 'Who is accountable',
+    responsible: 'Who is responsible',
+    consulted: 'Who is asked first',
+    informed: 'Who is told afterwards',
+  }[kind] ?? 'Who', body);
 }
 
 async function nameSystem(subjectType, subjectId, onChange) {
@@ -19837,4 +19891,442 @@ async function drawStandardSignal(box, standard, admin) {
 
 function sourceWord(source) {
   return { huntress: 'Huntress', easydmarc: 'EasyDMARC', inforcer: 'Inforcer' }[source] ?? source;
+}
+
+// --- who does what: the RACI across everything ------------------------------
+//
+// The per subject block above answers "who owns this one thing". This
+// screen answers the other direction, which is the one people actually
+// ask: what am I on the hook for, and who is on the hook for the rest.
+//
+// Three things it is built to hold:
+//
+//   Everybody sees everybody. A RACI only its author can read has not
+//   been published. There is no narrowing by who you are, only filtering
+//   by who you choose, and Mine is a filter rather than a wall.
+//
+//   Nobody named is not the same as nobody needed. The empty column for
+//   consulted on forty rows is an honest answer; the empty column for
+//   accountable on forty rows is forty problems, and only the second is
+//   counted as a gap.
+//
+//   How a row reached you is part of the answer. Named by your own name,
+//   through a role you hold, or through the team you are in: three
+//   different strengths of claim, and the screen says which rather than
+//   flattening them into a tick.
+
+const RACI_LETTER = {
+  responsible: 'R', accountable: 'A', consulted: 'C', informed: 'I',
+};
+
+// How the row found you. Said in words, because "mine" on its own invites
+// the reader to assume the strongest version of it.
+const REACHED = {
+  name: 'you, by name',
+  role: 'a role you hold',
+  team: 'your team',
+};
+
+async function loadRaci() {
+  const scope = $('raci-scope');
+  const table = $('raci-table');
+  scope.textContent = 'Loading';
+  table.replaceChildren();
+
+  try {
+    const query = state.register.filters.clients ? '?clients=true' : '';
+    state.register.data = await api(`/api/accountability/register${query}`);
+  } catch (err) {
+    scope.textContent = 'Could not load';
+    table.append(cpEmpty('That did not load', err.message));
+    return;
+  }
+  drawRaci();
+}
+
+function drawRaci() {
+  const data = state.register.data;
+  if (!data) return;
+  const filters = state.register.filters;
+
+  $('raci-scope').textContent = `${data.rows.length} things`;
+
+  drawRaciLegend(data);
+  drawRaciCounts(data);
+  drawRaciFilters(data);
+  drawRaciTable(data, filters);
+  drawRaciWho(data);
+}
+
+// What the four letters mean, once, on the screen that uses them. An
+// acronym everybody half remembers is worse than one nobody does.
+function drawRaciLegend(data) {
+  const holder = $('raci-legend');
+  holder.replaceChildren();
+  const card = cpCard(null);
+  const list = document.createElement('div');
+  list.className = 'raci-legend';
+  for (const kind of data.kinds) {
+    const item = document.createElement('div');
+    item.className = 'raci-legend-item';
+    item.append(text('span', kind.letter, `raci-letter ${kind.key}`));
+    const words = document.createElement('div');
+    words.append(text('b', kind.key));
+    words.append(text('div', kind.meaning, 'muted'));
+    item.append(words);
+    list.append(item);
+  }
+  card.append(list);
+
+  // Who the reader is, so Mine is not an unexplained switch. Said plainly
+  // where it is thin, because one person with no roles and no team is
+  // what a new tenant looks like and pretending otherwise helps nobody.
+  const me = data.me ?? {};
+  const bits = [];
+  if (me.teamName) bits.push(`you are in ${me.teamName}`);
+  if (me.roles?.length) bits.push(`you hold ${me.roles.map((r) => r.name).join(' and ')}`);
+  card.append(text('p',
+    bits.length
+      ? `Mine means anything that names you, ${bits.join(', and anything that names ')}.`
+      : 'Mine means anything that names you. You are in no team and hold no role, so nothing reaches you that way yet.',
+    'muted small'));
+  holder.append(card);
+}
+
+function drawRaciCounts(data) {
+  const holder = $('raci-counts');
+  holder.replaceChildren();
+  const s = data.summary;
+  const row = document.createElement('div');
+  row.className = 'stat-row';
+  row.append(
+    stat(s.total, 'things', ''),
+    stat(s.mine, 'reach you', s.mine ? 'ok' : ''),
+    stat(s.named, 'fully named', s.named ? 'ok' : ''),
+    stat(s.noAccountable, 'nobody accountable', s.noAccountable ? 'bad' : ''),
+    stat(s.noResponsible, 'nobody responsible', s.noResponsible ? 'warn' : ''),
+    stat(s.nobody, 'nobody at all', s.nobody ? 'bad' : ''),
+  );
+  holder.append(row);
+  holder.append(text('p',
+    'Consulted and informed are never counted as gaps. Nobody consulted on a routine step is usually the right answer, and a screen that nags about it teaches people to ignore it.',
+    'muted small'));
+}
+
+function drawRaciFilters(data) {
+  const bar = $('raci-filters');
+  bar.replaceChildren();
+  const filters = state.register.filters;
+
+  const redraw = () => {
+    drawRaciTable(state.register.data, state.register.filters);
+    drawRaciCounts(state.register.data);
+  };
+
+  const mine = text('button', 'Mine');
+  mine.type = 'button';
+  mine.className = filters.mine ? 'small primary' : 'small';
+  mine.addEventListener('click', () => {
+    filters.mine = !filters.mine;
+    drawRaciFilters(data);
+    redraw();
+  });
+  bar.append(mine);
+
+  const who = document.createElement('select');
+  const anyone = document.createElement('option');
+  anyone.value = '';
+  anyone.textContent = 'Anyone';
+  who.append(anyone);
+  // Everybody pickable, including a team nobody has named on anything.
+  // A team with nothing against it is a real and interesting answer.
+  for (const party of data.parties) {
+    const option = document.createElement('option');
+    option.value = party.who;
+    option.textContent = `${party.name} (${party.whoKind})`;
+    if (party.who === filters.who) option.selected = true;
+    who.append(option);
+  }
+  who.addEventListener('change', () => { filters.who = who.value; redraw(); });
+  bar.append(who);
+
+  const kind = document.createElement('select');
+  for (const [value, label] of [
+    ['', 'Any column'],
+    ...data.kinds.map((k) => [k.key, `${k.letter}: ${k.key}`]),
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if (value === filters.kind) option.selected = true;
+    kind.append(option);
+  }
+  kind.addEventListener('change', () => { filters.kind = kind.value; redraw(); });
+  bar.append(kind);
+
+  const subject = document.createElement('select');
+  for (const [value, label] of [
+    ['', 'Everything'],
+    ...data.subjectKinds.map((s) => [s.key, s.plural]),
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    if (value === filters.subjectType) option.selected = true;
+    subject.append(option);
+  }
+  subject.addEventListener('change', () => { filters.subjectType = subject.value; redraw(); });
+  bar.append(subject);
+
+  const gaps = text('button', 'Gaps only');
+  gaps.type = 'button';
+  gaps.className = filters.gapsOnly ? 'small primary' : 'small';
+  gaps.addEventListener('click', () => {
+    filters.gapsOnly = !filters.gapsOnly;
+    drawRaciFilters(data);
+    redraw();
+  });
+  bar.append(gaps);
+
+  const find = document.createElement('input');
+  find.type = 'search';
+  find.placeholder = 'Find a thing or a name';
+  find.value = filters.q;
+  find.addEventListener('input', () => { filters.q = find.value; redraw(); });
+  bar.append(find);
+
+  // Clients off by default: four hundred account names would bury the
+  // forty things the firm runs. It is a second fetch because the server
+  // decides what this person may see.
+  const clients = text('button', filters.clients ? 'Clients in' : 'Clients out');
+  clients.type = 'button';
+  clients.className = filters.clients ? 'small primary' : 'small';
+  clients.addEventListener('click', () => {
+    state.register.filters.clients = !filters.clients;
+    loadRaci();
+  });
+  bar.append(clients);
+
+  if (filters.mine || filters.who || filters.kind || filters.subjectType
+      || filters.gapsOnly || filters.q) {
+    const clear = text('button', 'Clear');
+    clear.type = 'button';
+    clear.className = 'small quiet';
+    clear.addEventListener('click', () => {
+      const keepClients = filters.clients;
+      state.register.filters = {
+        mine: false, who: '', subjectType: '', kind: '',
+        gapsOnly: false, unnamedOnly: false, q: '', clients: keepClients,
+      };
+      drawRaciFilters(state.register.data);
+      drawRaciTable(state.register.data, state.register.filters);
+      drawRaciCounts(state.register.data);
+    });
+    bar.append(clear);
+  }
+}
+
+// The filtering is the same rules as the server's, run here, because the
+// register is small enough to hold and a filter in two places is a filter
+// that will one day disagree with itself.
+function narrowRegister(rows, f) {
+  const needle = f.q ? f.q.trim().toLowerCase() : null;
+  const KINDS = ['responsible', 'accountable', 'consulted', 'informed'];
+
+  return rows.filter((row) => {
+    if (f.mine && !row.mine) return false;
+    if (f.subjectType && row.subjectType !== f.subjectType) return false;
+    if (f.gapsOnly && !row.gaps.length) return false;
+    if (f.who) {
+      const kinds = f.kind ? [f.kind] : KINDS;
+      if (!kinds.some((k) => (row[k] ?? []).some((c) => c.who === f.who))) return false;
+    } else if (f.kind && !(row[f.kind] ?? []).length) {
+      return false;
+    }
+    if (needle) {
+      const hay = [
+        row.name, row.context, row.subjectName,
+        ...KINDS.flatMap((k) => (row[k] ?? []).map((c) => c.name)),
+      ].filter(Boolean).join(' ').toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
+}
+
+function drawRaciTable(data, filters) {
+  const holder = $('raci-table');
+  holder.replaceChildren();
+  const rows = narrowRegister(data.rows, filters);
+
+  if (!data.rows.length) {
+    holder.append(cpEmpty(
+      'Nothing to be accountable for yet',
+      'No inclusions, standards or processes have been typed. This table fills itself from them: there is no separate list of items to keep in step.',
+    ));
+    return;
+  }
+
+  if (!rows.length) {
+    holder.append(cpEmpty(
+      'Nothing matches that',
+      `${data.rows.length} things are in the register. None of them match what you have narrowed to.`,
+    ));
+    return;
+  }
+
+  const card = cpCard(null);
+  if (rows.length !== data.rows.length) {
+    card.append(text('p', `${rows.length} of ${data.rows.length} things`, 'muted small'));
+  }
+
+  const table = document.createElement('table');
+  table.className = 'banded raci-table';
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  hr.append(text('th', 'What'));
+  for (const kind of data.kinds) {
+    hr.append(text('th', `${kind.letter} ${kind.key}`, `raci-col ${kind.key}`));
+  }
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  let lastContext = null;
+  for (const row of rows) {
+    // A banner row per context, so three hundred rows read as the dozen
+    // groups they actually are rather than one wall.
+    const group = `${row.subjectName}: ${row.context ?? 'no group'}`;
+    if (group !== lastContext) {
+      const banner = document.createElement('tr');
+      banner.className = 'raci-group';
+      const cell = document.createElement('th');
+      cell.colSpan = 5;
+      cell.append(text('span', group));
+      banner.append(cell);
+      body.append(banner);
+      lastContext = group;
+    }
+    body.append(raciRow(row, data));
+  }
+  table.append(body);
+  card.append(table);
+  holder.append(card);
+}
+
+function raciRow(row, data) {
+  const tr = document.createElement('tr');
+  if (row.mine) tr.className = 'raci-mine';
+
+  const what = document.createElement('th');
+  const open = text('button', row.name);
+  open.type = 'button';
+  open.className = 'row-open';
+  open.addEventListener('click', () => openRaciSubject(row));
+  what.append(open);
+  if (row.mine) {
+    // Why it is yours, not only that it is. A row that is yours because
+    // forty people share your team is a different fact from one with
+    // your name on it.
+    what.append(text('div', `Reaches ${REACHED[row.mineHow] ?? 'you'}`, 'muted small'));
+  }
+  if (row.conflict) {
+    what.append(text('div', 'Two accountable, which means nobody is', 'chip bad'));
+  }
+  tr.append(what);
+
+  for (const kind of data.kinds) {
+    const cell = document.createElement('td');
+    cell.className = `raci-col ${kind.key}`;
+    const names = row[kind.key] ?? [];
+    if (!names.length) {
+      // Absent is not empty. A gap on the two that carry a rule is said
+      // in red; on the two that do not, it is just quiet.
+      const missing = row.gaps.includes(kind.key);
+      cell.append(text('span', missing ? 'nobody' : '-', missing ? 'chip bad' : 'muted'));
+    }
+    for (const who of names) {
+      const chip = text('span', who.name, `chip who-${who.whoKind}${who.reaches ? ' who-mine' : ''}`);
+      chip.title = who.reaches
+        ? `${who.whoKind}, and it reaches ${REACHED[who.reaches] ?? 'you'}`
+        : who.whoKind;
+      cell.append(chip);
+      if (who.note) cell.append(text('div', who.note, 'muted small'));
+    }
+    tr.append(cell);
+  }
+
+  return tr;
+}
+
+// The same editor the subject's own page uses, in a modal. A register you
+// can read but not fix is a register that goes stale, and a second editor
+// is two editors that drift.
+function openRaciSubject(row) {
+  const body = document.createElement('div');
+  body.append(text('p', `${row.subjectName} in ${row.context ?? 'no group'}`, 'muted'));
+  const holder = document.createElement('div');
+  body.append(holder);
+  openModal(row.name, body, { wide: true });
+  renderAccountability(holder, row.subjectType, row.subjectId, {
+    reopen: false,
+    onChange: () => { loadRaci(); },
+  });
+}
+
+// Everyone named anywhere, and what they carry. This is the half Glyn
+// asked for as "the whole org can see everyone": a name on its own hides
+// that one person is accountable for eleven things and another for none.
+function drawRaciWho(data) {
+  const holder = $('raci-who');
+  holder.replaceChildren();
+  const card = cpCard('Everyone named, and what they carry');
+
+  if (!data.who.length) {
+    card.append(cpEmpty(
+      'Nobody is named on anything yet',
+      'Teams and roles exist, but nothing has been handed to them. Open any row above and name who is responsible and who answers for it.',
+    ));
+    holder.append(card);
+    return;
+  }
+
+  card.append(text('p',
+    'Counted per column and never added together: being accountable for eleven things is not the same load as being informed about eleven.',
+    'muted small'));
+
+  const table = document.createElement('table');
+  table.className = 'banded';
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Who', 'What they are', 'R', 'A', 'C', 'I', 'Things']) hr.append(text('th', h));
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  for (const party of data.who) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('th');
+    const pick = text('button', party.name);
+    pick.type = 'button';
+    pick.className = 'row-open';
+    pick.addEventListener('click', () => {
+      state.register.filters.who = party.who;
+      state.register.filters.mine = false;
+      drawRaciFilters(data);
+      drawRaciTable(data, state.register.filters);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+    name.append(pick);
+    tr.append(name);
+    tr.append(text('td', party.whoKind, `chip who-${party.whoKind}`));
+    for (const kind of ['responsible', 'accountable', 'consulted', 'informed']) {
+      tr.append(text('td', String(party[kind]), party[kind] ? '' : 'muted'));
+    }
+    tr.append(text('td', String(party.total)));
+    body.append(tr);
+  }
+  table.append(body);
+  card.append(table);
+  holder.append(card);
 }

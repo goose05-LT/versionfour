@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   KINDS,
+  DECIDING_KINDS,
   SUBJECTS,
   resolve,
   describe as describeRaci,
@@ -19,8 +20,12 @@ const TAM_R = { kind: 'responsible', teamId: 't-tam', teamName: 'Technical Accou
 const SEC = { kind: 'responsible', teamId: 't-sec', teamName: 'Security' };
 const DESK = { kind: 'responsible', teamId: 't-desk', teamName: 'Service Desk' };
 
-test('the two kinds are the two kinds', () => {
-  assert.deepEqual(KINDS, ['accountable', 'responsible']);
+test('the four kinds are the four kinds, in RACI order', () => {
+  // Responsible first, because the letters are R A C I and a screen that
+  // draws them in a different order from the acronym it is named after
+  // makes the reader check twice every time.
+  assert.deepEqual(KINDS, ['responsible', 'accountable', 'consulted', 'informed']);
+  assert.deepEqual(DECIDING_KINDS, ['responsible', 'accountable']);
   assert.ok(SUBJECTS.includes('plan_feature'));
   assert.ok(SUBJECTS.includes('standard'));
   assert.ok(SUBJECTS.includes('client'));

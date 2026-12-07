@@ -4520,3 +4520,94 @@ table.banded td .row-open + .row-open { margin-left: 10px; }
 /* How often, where an inclusion recurs. Stronger than the free-text detail
    beneath it, because it is the part a client holds us to. */
 .matrix .detail.cadence { color: var(--ink-soft); font-weight: 600; }
+
+/* --- who does what: the RACI register ------------------------------------
+ *
+ * No colour of its own. The four columns are told apart by weight, by a
+ * tinted left edge in the action colour, and by the letter, all of which
+ * come from the shared tokens. A fifth and sixth hue invented here would
+ * be two more things to keep in step with lindentech-ui, and the table
+ * has to stay readable in both themes with no second palette to check.
+ */
+
+.raci-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--gap);
+}
+
+.raci-legend-item {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+
+.raci-letter {
+  display: inline-grid;
+  place-items: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  flex: 0 0 auto;
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  background: var(--accent-tint);
+  color: var(--accent-text);
+  border: 1px solid var(--accent-line);
+}
+
+/* Accountable is the one with a rule, so it is the one that reads as
+ * filled. The other three are quieter on purpose. */
+.raci-letter.accountable {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+.raci-table th.raci-col,
+.raci-table td.raci-col {
+  border-left: 2px solid var(--border);
+  vertical-align: top;
+}
+
+.raci-table th.raci-col.accountable,
+.raci-table td.raci-col.accountable {
+  border-left-color: var(--accent-line);
+}
+
+.raci-table td.raci-col .chip {
+  margin: 0 0.25rem 0.25rem 0;
+}
+
+/* The three ways a row can name somebody, told apart without colour:
+ * a team is plain, a role is outlined in the action colour, a person is
+ * in the monospace face, the same way an id is everywhere else. */
+.chip.who-role { border-color: var(--accent-line); }
+.chip.who-person { font-family: var(--mono); font-size: 0.85em; }
+
+/* A name that reaches the reader. Not a colour: the whole row is already
+ * marked, and two signals saying the same thing is noise. */
+.chip.who-mine { font-weight: 700; border-color: var(--accent); }
+
+.raci-table tr.raci-mine > th:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.raci-table tr.raci-group > th {
+  background: var(--surface-sunk);
+  color: var(--ink-soft);
+  font-size: 0.85em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* A body row's first cell is a th, and th is uppercase and nowrap across
+ * the whole system. That is right for a heading and wrong for the name of
+ * a thing, so the register's own rows opt out. The group banner is also a
+ * th and keeps the heading treatment, which is what it is. */
+.raci-table tbody tr:not(.raci-group) > th {
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  font-size: var(--t-table);
+  color: var(--ink);
+}

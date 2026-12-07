@@ -154,6 +154,10 @@ export const Actions = {
   SYSTEM_CHANGED: 'system.changed',
   SYSTEM_LINKED: 'system.linked',
   RESPONSIBILITY_CHANGED: 'responsibility.changed',
+  // The whole firm's RACI in one read. Logged because with clients in it
+  // the register names every client, which is the read this product
+  // promised to keep a trail of.
+  REGISTER_READ: 'responsibility.register.read',
   CLIENT_OWNERSHIP_CHANGED: 'client.ownership.changed',
   ONBOARDING_READ: 'onboarding.read',
   ONBOARDING_TEMPLATE_CHANGED: 'onboarding.template.changed',

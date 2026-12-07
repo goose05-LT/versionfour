@@ -108,6 +108,11 @@
         <a class="link" href="#/standards" data-view="standards">Standards</a>
         <a class="link" href="#/plans" data-view="plans">Plans</a>
         <a class="link" href="#/onboarding" data-view="onboarding">Onboarding</a>
+        <!-- The RACI, read the other way round: not "who owns this thing"
+             but "what am I on the hook for". Top level rather than in
+             Admin, because the people who need it most are the ones who
+             are not administrators. -->
+        <a class="link" href="#/raci" data-view="raci">Who does what</a>
         <a class="link" href="#/knowledge" data-view="knowledge">Knowledge</a>
       </span>
       <!-- data-admin on the group as well as the link, or an admin only
@@ -316,6 +321,26 @@
         </div>
         <div id="run-steps" class="steps"></div>
       </div>
+    </section>
+
+    <!-- Who does what: the RACI across everything -->
+    <section id="view-raci" hidden>
+      <div class="page-head">
+        <h1>Who does what</h1>
+        <span class="chip" id="raci-scope"></span>
+      </div>
+      <p class="lede">
+        The RACI, across every inclusion, standard, process and step
+        VersionFour knows about. Everybody can see everybody: the whole
+        point of writing it down is that the person who needs it is the
+        one who is not on it.
+      </p>
+
+      <div id="raci-legend"></div>
+      <div id="raci-counts"></div>
+      <div id="raci-filters" class="toolbar"></div>
+      <div id="raci-table"></div>
+      <div id="raci-who"></div>
     </section>
 
     <!-- Assets -->
