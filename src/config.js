@@ -26,6 +26,14 @@ function bool(name, fallback) {
   throw new Error(`${name} must be a boolean, got "${raw}"`);
 }
 
+// A comma separated setting, lowercased. Empty entries are dropped, so a
+// trailing comma is a typo rather than an outage.
+function list(name, fallback) {
+  const raw = str(name, null);
+  if (raw === null) return fallback;
+  return raw.split(',').map((part) => part.trim().toLowerCase()).filter(Boolean);
+}
+
 // A PEM pasted into an App Service setting arrives with literal \n sequences.
 function pem(name) {
   const raw = str(name, null);
@@ -64,6 +72,11 @@ const config = {
   isProduction,
   port: int('PORT', 4040),
   publicOrigin,
+  // Names that are not the application, only ways somebody types it:
+  // the bare domain and www. A GET to one is sent to publicOrigin and
+  // nothing else happens. Empty by default, because a redirect nobody
+  // configured is a redirect nobody can be surprised by.
+  redirectHosts: list('REDIRECT_HOSTS', []),
   // VersionFour launches for Lindentech alone. The tenant row still exists,
   // and this names which one this process serves.
   tenantSlug: str('TENANT_SLUG', 'lindentech'),
@@ -102,6 +115,17 @@ export function validate(c = config) {
     if (!c.entra.configured) {
       problems.push('Entra sign in is required in production: set ENTRA_TENANT_ID, ENTRA_CLIENT_ID, ENTRA_PRIVATE_KEY and ENTRA_CERTIFICATE');
     }
+  }
+  // The application's own name in the redirect list sends it to itself
+  // forever. Cheap to check here, miserable to diagnose in a browser.
+  let canonicalHost = null;
+  try {
+    canonicalHost = new URL(c.publicOrigin).hostname.toLowerCase();
+  } catch {
+    problems.push(`publicOrigin is not a URL: "${c.publicOrigin}"`);
+  }
+  if (canonicalHost && c.redirectHosts.includes(canonicalHost)) {
+    problems.push(`REDIRECT_HOSTS contains ${canonicalHost}, which is the application's own host`);
   }
   if (c.appSecret && c.appSecret.length < 32) {
     problems.push('APP_SECRET must be at least 32 characters');

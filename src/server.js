@@ -107,6 +107,41 @@ export function securityHeaders(req, res, next) {
   next();
 }
 
+// The bare domain and www are not the application, they are two more
+// ways to type its name. A GET to either is sent to config.publicOrigin
+// before a session is read or an audit row is written, because nobody
+// has asked for anything yet.
+//
+// Deliberately a named list rather than "anything that is not the
+// canonical host". The azurewebsites.net name has to keep answering as
+// itself: it is the way back in when a custom domain or its certificate
+// breaks, which is exactly the moment a bounce to the broken name would
+// be no help at all.
+//
+// 302 and not 301. A browser caches a 301 more or less forever, and the
+// plan is that versionfour.com.au stops redirecting here one day and
+// becomes a marketing site. A permanent redirect would mean everybody
+// who ever visited keeps landing on the application instead.
+export function redirectAliasHosts(req, res, next) {
+  if (!config.redirectHosts.length) return next();
+  const host = String(req.headers.host ?? '').toLowerCase().split(':')[0];
+  if (!config.redirectHosts.includes(host)) return next();
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    return res.status(404).json({ error: 'Not found.' });
+  }
+
+  // Appended by hand rather than through new URL(). A path beginning
+  // "//" is a host to the URL parser, so new URL('//elsewhere.example',
+  // origin) resolves to elsewhere.example and this becomes an open
+  // redirect. It is the whole reason this is three lines and not one.
+  const path = req.originalUrl.startsWith('/') && !req.originalUrl.startsWith('//')
+    ? req.originalUrl
+    : '/';
+  res.setHeader('Cache-Control', 'no-store');
+  return res.redirect(302, `${config.publicOrigin}${path}`);
+}
+
 export function createApp({ tenant = currentTenant } = {}) {
   const app = express();
 
@@ -116,6 +151,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.disable('x-powered-by');
 
   app.use(securityHeaders);
+  app.use(redirectAliasHosts);
   app.use(express.json({ limit: '256kb' }));
 
   app.use((req, _res, next) => {
