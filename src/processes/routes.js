@@ -215,15 +215,26 @@ async function refuseForProcess(req, res, clientProcessId) {
 router.get('/clients/:clientId', async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
-    const processes = await processService.listForClient(req.user.tenantId, req.params.clientId);
+    const { processes, summary } = await processService
+      .listForClient(req.user.tenantId, req.params.clientId);
     await req.audit({
       action: Actions.PROCESS_READ,
       outcome: 'ok',
       objectType: 'client_processes',
       clientId: req.params.clientId,
-      detail: { returned: processes.length },
+      // Counted apart, because the list now includes the standards
+      // this client does not follow and "returned 14" would stop
+      // meaning "14 processes are set up here".
+      detail: {
+        returned: processes.length,
+        adopted: processes.filter((p) => p.standing !== 'notAdopted').length,
+      },
     });
-    return res.json({ processes, runs: await processStore.listRuns(req.user.tenantId, req.params.clientId) });
+    return res.json({
+      processes,
+      summary,
+      runs: await processStore.listRuns(req.user.tenantId, req.params.clientId),
+    });
   } catch (err) {
     return handle(err, res, next);
   }

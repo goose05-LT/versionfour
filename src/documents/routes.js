@@ -22,7 +22,7 @@ import {
   addPrerequisite, removePrerequisite, setMinutes, minutesInWords,
   titleForKind, normaliseTags, startingBody, inConvention,
   reviewMonthsFor, reviewDueFrom, normaliseReviewMonths, DEFAULT_REVIEW_MONTHS,
-  planReview, reviewVerdict, reviewIsStale,
+  planReview, reviewVerdict, reviewIsStale, universalSummary,
   REVIEW_OUTCOMES, RETIRE_REASONS,
 } from '../domain/documents.js';
 import {
@@ -243,14 +243,14 @@ router.get('/clients/:clientId', async (req, res, next) => {
       detail: { count: documents.length },
     });
 
-    const universalWithState = universal.map((document) => ({
-      ...document,
-      state: summarise(document, { systemName: document.systemName }, now),
-      // Absent is not empty: null here means this client follows the
-      // universal document, which is a different fact from nobody
-      // having looked.
-      exception: exceptions.get(document.id) ?? null,
-    }));
+    // A count and the departures, not forty documents written about
+    // nobody in particular. See universalSummary for why, and for why
+    // the exceptions are the one part that stays.
+    //
+    // This also stops a client page fetching the whole universal
+    // library to draw a list it then collapses. Knowledge is where
+    // that list belongs and it has its own endpoint.
+    const universalWithState = universalSummary(universal, exceptions);
 
     return res.json({
       client: { id: client.id, name: client.name },
@@ -261,7 +261,6 @@ router.get('/clients/:clientId', async (req, res, next) => {
       // written about them.
       coverage: coverage(documents, now),
       universal: universalWithState,
-      universalByDomain: fileByDomain(universalWithState, domains),
       domains,
     });
   } catch (err) {

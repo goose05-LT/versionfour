@@ -9,6 +9,8 @@ import {
   resolveProcess,
   runProgress,
   snapshotFor,
+  standingsFor,
+  describeStandings,
   stepsToFollow,
 } from '../domain/processInheritance.js';
 import { Actions } from '../audit/auditService.js';
@@ -65,7 +67,16 @@ export async function listForClient(tenantId, clientId) {
       divergenceText: resolved.divergenceText,
     });
   }
-  return out;
+
+  // Every standard, not only the ones set up here. A client page that
+  // lists what we do for them and nothing else cannot say what we do
+  // not do for them, and that is the more useful half of the answer.
+  // Only published standards: an unpublished one is a draft of ours
+  // and not yet a thing any client is measured against.
+  const templates = await processStore.listTemplates(tenantId, { includeUnpublished: false });
+  const rows = standingsFor(templates, out);
+
+  return { processes: rows, summary: describeStandings(rows) };
 }
 
 // Who is affected, before somebody edits a standard step. Changing the

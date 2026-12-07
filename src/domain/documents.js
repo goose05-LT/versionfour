@@ -801,3 +801,56 @@ export function coverage(documents = [], now = new Date()) {
 }
 
 export { freshness };
+
+// --- what "applies everywhere" looks like from a client's page ---------------
+//
+// Glyn, 07/12/2026: "I would also not want to show all universal
+// documents at a client level. That would create a lot of noise."
+//
+// He is right, and the noise gets worse as the product works. Every
+// universal guide written makes every client page longer without
+// saying anything new about any client. At forty of them the list of
+// things written about this client is below the fold, under a list of
+// things written about nobody in particular.
+//
+// But one part of it is a fact about this client and has to stay: the
+// ones they do differently. "We do not do backups that way" is exactly
+// the thing somebody needs to see before following the standard guide
+// at 2am, and it is the reason instead_of_id exists at all.
+//
+// So the page gets a count and the exceptions. The count is honest
+// about what is not shown, and Knowledge is where the rest live.
+export function universalSummary(universal = [], exceptions = new Map()) {
+  const departures = [];
+
+  for (const document of universal) {
+    const instead = exceptions instanceof Map
+      ? exceptions.get(document.id)
+      : exceptions?.[document.id];
+    if (!instead) continue;
+    departures.push({
+      // The universal document being departed from.
+      id: document.id,
+      title: document.title,
+      domainId: document.domainId ?? null,
+      domainName: document.domainName ?? null,
+      // What this client does instead, which is where the link goes.
+      instead: {
+        id: instead.id,
+        title: instead.title,
+        status: instead.status ?? null,
+      },
+    });
+  }
+
+  departures.sort((a, b) => String(a.title).localeCompare(String(b.title)));
+
+  return {
+    total: universal.length,
+    // Separate from total rather than derived from the array length,
+    // because the screen says both numbers in one sentence and
+    // working one out from the other is how they end up disagreeing.
+    exceptionCount: departures.length,
+    exceptions: departures,
+  };
+}

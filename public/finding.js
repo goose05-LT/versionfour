@@ -157,6 +157,13 @@ export function findDocuments(documents = [], filter = {}) {
     if (filter.kind && document_.kind !== filter.kind) continue;
     if (filter.tag && !(document_.tags ?? []).includes(filter.tag)) continue;
     if (filter.flag && !hasFlag(document_, filter.flag)) continue;
+    if (filter.siteId) {
+      // 'whole' is a filter and not an absence. A document with no
+      // site is about the whole client, which is a thing somebody
+      // deliberately looks for on a client with six sites.
+      const mine = document_.siteId ?? 'whole';
+      if (mine !== filter.siteId) continue;
+    }
 
     if (!term) {
       rows.push({ document: document_, hit: null });
@@ -174,6 +181,7 @@ export function findDocuments(documents = [], filter = {}) {
 // count you cannot use to decide where to click.
 export function tallyDocuments(documents = []) {
   const domains = new Map();
+  const sites = new Map();
   const kinds = new Map();
   const tags = new Map();
   const flags = { empty: 0, overdue: 0, draft: 0 };
@@ -188,9 +196,31 @@ export function tallyDocuments(documents = []) {
         // is a job rather than a place.
         position: document_.domainId ? (document_.domainPosition ?? 0) : Number.MAX_SAFE_INTEGER,
         count: 0,
+        // Counted per domain as well as over the whole list, because a
+        // tile saying "Network, 14 documents" and a tile saying
+        // "Network, 14 documents, 6 of them overdue" are different
+        // invitations, and only the second one is honest about what is
+        // behind it.
+        empty: 0,
+        overdue: 0,
+        draft: 0,
       });
     }
-    domains.get(key).count += 1;
+    const domain = domains.get(key);
+    domain.count += 1;
+    for (const flag of FLAGS) {
+      if (hasFlag(document_, flag.key)) domain[flag.key] += 1;
+    }
+
+    const siteKey = document_.siteId ?? 'whole';
+    if (!sites.has(siteKey)) {
+      sites.set(siteKey, {
+        siteId: siteKey,
+        name: document_.siteId ? (document_.siteName ?? 'Unknown site') : 'The whole client',
+        count: 0,
+      });
+    }
+    sites.get(siteKey).count += 1;
 
     kinds.set(document_.kind, (kinds.get(document_.kind) ?? 0) + 1);
     for (const tag of document_.tags ?? []) tags.set(tag, (tags.get(tag) ?? 0) + 1);
@@ -203,6 +233,14 @@ export function tallyDocuments(documents = []) {
     total: documents.length,
     domains: [...domains.values()]
       .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)),
+    // The whole client first, then the sites by name. Not an absence
+    // sorted last: a document about the whole client is the broadest
+    // thing here, not the least filed.
+    sites: [...sites.values()].sort((a, b) => {
+      if (a.siteId === 'whole') return -1;
+      if (b.siteId === 'whole') return 1;
+      return a.name.localeCompare(b.name);
+    }),
     kinds: [...kinds.entries()].map(([key, count]) => ({ key, count })),
     tags: [...tags.entries()]
       .map(([tag, count]) => ({ tag, count }))
@@ -233,4 +271,134 @@ export function groupByDomain(rows = []) {
   }
   return [...groups.values()]
     .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+}
+
+// --- the table, and what sorting one means ----------------------------------
+//
+// Glyn, 07/12/2026: "I am think table format, with grid option
+// grouping documents but you drill in and table format."
+//
+// A table is a promise that the column headings are questions you can
+// ask. So each of these is a question: which was touched last, what is
+// overdue, what is about the warehouse. The grouped view answers "what
+// is there"; the table answers "which one".
+
+export const SORTS = Object.freeze([
+  { key: 'title', name: 'Title', dir: 'asc' },
+  { key: 'kind', name: 'Kind', dir: 'asc' },
+  { key: 'domain', name: 'Domain', dir: 'asc' },
+  { key: 'site', name: 'Site', dir: 'asc' },
+  { key: 'status', name: 'Status', dir: 'asc' },
+  // The two people actually sort by, and both of them want the
+  // interesting end first.
+  { key: 'review', name: 'Review', dir: 'asc' },
+  { key: 'updated', name: 'Updated', dir: 'desc' },
+]);
+
+export const SORT_KEYS = Object.freeze(SORTS.map((s) => s.key));
+
+export function defaultDirection(key) {
+  return SORTS.find((s) => s.key === key)?.dir ?? 'asc';
+}
+
+const text_ = (v) => String(v ?? '');
+const compareText = (a, b) => text_(a).localeCompare(text_(b), undefined, { sensitivity: 'base' });
+
+// A date that is not there is not a date at the beginning of time.
+//
+// Sorting by review with nulls treated as zero puts every document
+// nobody set a review date on at the top of "most overdue", which is
+// the opposite of true: nobody said it was due, so nobody is late.
+// Missing sorts last in both directions, deliberately, and the column
+// says "no date" rather than leaving the cell blank.
+function compareDates(a, b) {
+  const x = a ? new Date(a).getTime() : null;
+  const y = b ? new Date(b).getTime() : null;
+  const xBad = x === null || Number.isNaN(x);
+  const yBad = y === null || Number.isNaN(y);
+  if (xBad && yBad) return 0;
+  if (xBad) return 1;
+  if (yBad) return -1;
+  return x - y;
+}
+
+// Which values are an absence rather than one end of the range.
+//
+// Held out of the direction entirely: last ascending and last
+// descending. Doing this inside the comparator and then multiplying
+// by the direction is the bug, because it turns "nobody said when
+// this is due" into "due longer ago than anything else" the moment
+// somebody clicks the heading a second time.
+//
+// A site is not in here. "The whole client" is a real answer and a
+// broader one than any building, so it sorts first ascending and last
+// descending like any other value.
+function isMissing(key, document_) {
+  if (key === 'review') {
+    if (!document_.reviewDue) return true;
+    return Number.isNaN(new Date(document_.reviewDue).getTime());
+  }
+  if (key === 'updated') {
+    if (!document_.updatedAt) return true;
+    return Number.isNaN(new Date(document_.updatedAt).getTime());
+  }
+  // Not filed yet is a job rather than a place, and it sorts last
+  // wherever it turns up. Which is what the grouped list already
+  // does, so the table has to do it too or the two disagree.
+  if (key === 'domain') return !document_.domainId;
+  return false;
+}
+
+const STATUS_ORDER = { draft: 0, current: 1, superseded: 2 };
+
+function compareBy(key, a, b) {
+  switch (key) {
+    case 'kind': return compareText(a.kind, b.kind);
+    case 'domain':
+      // By the order the domains are shown in, not alphabetically, so
+      // a table sorted by domain and a list grouped by domain put them
+      // in the same order. The unfiled pile never reaches here: it is
+      // held out by isMissing above.
+      return (a.domainPosition ?? 0) - (b.domainPosition ?? 0)
+        || compareText(a.domainName, b.domainName);
+    case 'site':
+      // The whole client first. See the sites tally for why that is
+      // not the same as "no value".
+      if (!a.siteId && !b.siteId) return 0;
+      if (!a.siteId) return -1;
+      if (!b.siteId) return 1;
+      return compareText(a.siteName, b.siteName);
+    case 'status':
+      return (STATUS_ORDER[a.status] ?? 9) - (STATUS_ORDER[b.status] ?? 9);
+    case 'review': return compareDates(a.reviewDue, b.reviewDue);
+    case 'updated': return compareDates(a.updatedAt, b.updatedAt);
+    default: return compareText(a.title, b.title);
+  }
+}
+
+// Rows in, rows out: the same `{ document, hit }` shape findDocuments
+// returns, so the two compose without the screen unpacking anything.
+// A copy, not a sort in place, because the caller's array is the
+// unfiltered list and reordering it under them is a bug that shows up
+// three screens away.
+export function sortDocuments(rows = [], { by = 'updated', dir } = {}) {
+  const key = SORT_KEYS.includes(by) ? by : 'updated';
+  const direction = dir === 'asc' || dir === 'desc' ? dir : defaultDirection(key);
+  const sign = direction === 'desc' ? -1 : 1;
+
+  return [...rows].sort((left, right) => {
+    const a = left.document ?? left;
+    const b = right.document ?? right;
+
+    // Before the direction is applied, never after. See isMissing.
+    const missing = (isMissing(key, a) ? 1 : 0) - (isMissing(key, b) ? 1 : 0);
+    if (missing !== 0) return missing;
+
+    const by_ = compareBy(key, a, b);
+    // Reversing a sort must not reverse the tie break as well, or two
+    // documents with the same date swap places every time somebody
+    // clicks the heading twice and the list looks unstable.
+    if (by_ !== 0) return by_ * sign;
+    return compareText(a.title, b.title);
+  });
 }

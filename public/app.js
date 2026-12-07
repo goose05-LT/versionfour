@@ -14,9 +14,12 @@ import {
   findDocuments,
   tallyDocuments,
   groupByDomain,
+  sortDocuments,
+  defaultDirection,
   searchHit,
   extractAround,
   FLAGS,
+  SORTS,
 } from './finding.js';
 
 const $ = (id) => document.getElementById(id);
@@ -10718,10 +10721,47 @@ const FINDER_TAGS_SHOWN = 12;
 
 state.finders = {};
 
+// Table or groups, remembered across reloads and across screens.
+//
+// One setting for the whole application rather than one per client.
+// Somebody who reads documentation as a table reads it as a table
+// everywhere, and a preference that has to be set again on the next
+// client is a preference nobody sets.
+const FINDER_VIEW_KEY = 'v4.documents.view';
+
+function finderView() {
+  if (state.finderView) return state.finderView;
+  let saved = null;
+  try {
+    saved = localStorage.getItem(FINDER_VIEW_KEY);
+  } catch {
+    saved = null;
+  }
+  // Groups first for somebody who has never chosen. A new person needs
+  // to see the shape of the documentation before they can ask it a
+  // question, and fourteen domains with counts is that shape.
+  state.finderView = saved === 'table' || saved === 'groups' ? saved : 'groups';
+  return state.finderView;
+}
+
+function setFinderView(view) {
+  state.finderView = view;
+  try {
+    localStorage.setItem(FINDER_VIEW_KEY, view);
+  } catch {
+    // A browser refusing storage is not a reason to refuse the click.
+  }
+}
+
 function finderState(key) {
   if (!state.finders[key]) {
     state.finders[key] = {
-      q: '', domainId: '', kind: '', tag: '', flag: '',
+      q: '', domainId: '', kind: '', tag: '', flag: '', siteId: '',
+      // Which column the table is sorted by. Per list rather than
+      // global: sorting a client's documentation by site is a useful
+      // thing to do and a meaningless one in Knowledge.
+      sort: 'updated',
+      dir: 'desc',
       // Which groups this person has opened and closed by hand. Two
       // sets rather than one, because "I opened this" and "I closed
       // this" both have to outrank the default without either one
@@ -10740,7 +10780,8 @@ function finderShowsChrome(n) {
 }
 
 function finderFiltering(mine) {
-  return Boolean(mine.q.trim() || mine.domainId || mine.kind || mine.tag || mine.flag);
+  return Boolean(mine.q.trim() || mine.domainId || mine.kind || mine.tag
+    || mine.flag || mine.siteId);
 }
 
 // A chip that turns a count into a way in.
@@ -10781,7 +10822,187 @@ function finderHitLine(hit, shown = ['the title', 'the purpose']) {
   return line;
 }
 
-function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
+// --- the table -------------------------------------------------------------
+//
+// Seven columns, each of them a question somebody actually asks:
+// which one, what shape is it, where does it belong, which site, is it
+// finished, is it stale, who touched it last. A heading you can click
+// is the promise that the column means something.
+//
+// The flags stay as chips on the title rather than becoming columns of
+// their own. "Nothing written" and "overdue" are not properties you
+// scan down a column for, they are warnings that have to be next to
+// the name of the thing they are about.
+
+// A cell that says nothing is a cell nobody can read. Absent is not
+// empty, so the word goes in rather than the space being left.
+function docCell(value, className = '') {
+  const td = document.createElement('td');
+  if (className) td.className = className;
+  if (value === null || value === undefined || value === '') {
+    td.append(text('span', 'none', 'quiet'));
+  } else if (typeof value === 'string') {
+    td.append(document.createTextNode(value));
+  } else {
+    td.append(value);
+  }
+  return td;
+}
+
+function reviewCell(document_) {
+  const td = document.createElement('td');
+  td.className = 'doc-t-review';
+  if (!document_.reviewDue) {
+    // Not "never", and not blank. Nobody said when this should be
+    // read again, which is a different fact from it never needing to
+    // be, and the table sorts it last for the same reason.
+    td.append(text('span', 'no date', 'quiet'));
+    return td;
+  }
+  const state_ = document_.state?.review;
+  const overdue = state_?.state === 'overdue';
+  td.append(text('span', String(document_.reviewDue).slice(0, 10), overdue ? 'bad' : ''));
+  return td;
+}
+
+// A column where every row says the same thing is not a column, it
+// is a word repeated two hundred times. Knowledge is the case that
+// made this worth doing: a universal document is about no client, so
+// "Whole client" ran down the whole table saying nothing.
+function columnsFor(tally) {
+  const drop = new Set();
+  if (tally.sites.length <= 1) drop.add('site');
+  if (tally.domains.length <= 1) drop.add('domain');
+  if (tally.kinds.length <= 1) drop.add('kind');
+  return SORTS.filter((column) => !drop.has(column.key));
+}
+
+function documentTable(rows, mine, redraw, linkTo, columns) {
+  const shown = new Set(columns.map((c) => c.key));
+  const table = document.createElement('table');
+  table.className = 'doc-table';
+
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const column of columns) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    const on = mine.sort === column.key;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `doc-t-sort${on ? ' on' : ''}`;
+    button.append(text('span', column.name));
+    // The arrow only on the column doing the sorting. An arrow on
+    // every heading is seven claims about the order, six of them
+    // false.
+    if (on) button.append(text('span', mine.dir === 'asc' ? '↑' : '↓', 'doc-t-dir'));
+    button.setAttribute('aria-sort', on ? (mine.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    button.addEventListener('click', () => {
+      // Clicking the column already sorting turns it round. Clicking a
+      // new one starts at whichever end of it is interesting: titles
+      // from A, dates from the most recent.
+      if (mine.sort === column.key) mine.dir = mine.dir === 'asc' ? 'desc' : 'asc';
+      else { mine.sort = column.key; mine.dir = defaultDirection(column.key); }
+      redraw();
+    });
+    th.append(button);
+    headRow.append(th);
+  }
+  head.append(headRow);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  for (const row of rows) {
+    const doc = row.document;
+    const tr = document.createElement('tr');
+    tr.className = 'doc-t-row';
+    if (doc.status === 'draft') tr.classList.add('is-draft');
+    if (doc.insteadOfId) tr.classList.add('is-exception');
+
+    // The title is the link. The whole row is clickable too, but the
+    // anchor is what makes middle click and "open in new tab" work,
+    // and a table where only some rows can be opened that way would
+    // be worse than one where none can.
+    const titleCell = document.createElement('td');
+    titleCell.className = 'doc-t-title';
+    const link = document.createElement('a');
+    const to = linkTo(doc);
+    link.href = to.href;
+    link.append(text('span', doc.title, 'doc-t-name'));
+    link.addEventListener('click', (event) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      event.preventDefault();
+      to.open();
+    });
+    titleCell.append(link);
+
+    const marks = document.createElement('span');
+    marks.className = 'doc-t-marks';
+    if (doc.insteadOfId) marks.append(text('span', 'instead of the usual way', 'chip'));
+    if (!doc.state?.content?.explained) marks.append(text('span', 'nothing written', 'chip warn'));
+    if (doc.state?.origin?.stale) marks.append(text('span', 'gone stale', 'chip bad'));
+    if (marks.children.length) titleCell.append(marks);
+
+    // Why this row is in the list, when a search put it there and the
+    // reason is not the title.
+    const why = finderHitLine(row.hit, ['the title']);
+    if (why) titleCell.append(why);
+
+    tr.append(titleCell);
+    if (shown.has('kind')) tr.append(docCell(kindName(doc.kind), 'doc-t-kind'));
+    if (shown.has('domain')) tr.append(docCell(doc.domainName ?? null, 'doc-t-domain'));
+    // No site is not a missing value: the document is about the whole
+    // client, which is a larger claim than being about one building.
+    if (shown.has('site')) {
+      tr.append(docCell(doc.siteId ? (doc.siteName ?? 'Unknown site') : 'Whole client', 'doc-t-site'));
+    }
+    tr.append(docCell(doc.status, 'doc-t-status'));
+    tr.append(reviewCell(doc));
+    tr.append(docCell(when(doc.updatedAt) ?? null, 'doc-t-updated'));
+    body.append(tr);
+  }
+  table.append(body);
+  return table;
+}
+
+// --- the grid of domains ----------------------------------------------------
+//
+// What is here, before which one. A tile per domain with its count and
+// what is wrong inside it, and clicking one files you into the table
+// already filtered to it. The counts are the whole point: a tile that
+// says only "Network" is a folder, and a tile that says "Network, 14
+// documents, 6 overdue" is a decision.
+function domainGrid(tally, onPick) {
+  const grid = document.createElement('div');
+  grid.className = 'doc-grid';
+
+  for (const domain of tally.domains) {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'doc-tile clickable';
+    if (domain.domainId === 'none') tile.classList.add('is-unfiled');
+    tile.append(text('span', domain.name, 'doc-tile-name'));
+    tile.append(text('span',
+      `${domain.count} document${domain.count === 1 ? '' : 's'}`, 'doc-tile-n'));
+
+    const marks = document.createElement('span');
+    marks.className = 'doc-tile-marks';
+    if (domain.empty) marks.append(text('span', `${domain.empty} with nothing written`, 'chip warn'));
+    if (domain.overdue) marks.append(text('span', `${domain.overdue} overdue`, 'chip bad'));
+    if (domain.draft) marks.append(text('span', `${domain.draft} draft`, 'chip'));
+    // Said out loud rather than left blank. A tile with no chips could
+    // mean nothing is wrong or could mean nobody checked, and those
+    // are not the same tile.
+    if (!marks.children.length) marks.append(text('span', 'all written and in date', 'quiet'));
+    tile.append(marks);
+
+    tile.addEventListener('click', () => onPick(domain.domainId));
+    grid.append(tile);
+  }
+  return grid;
+}
+
+function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null }) {
   const mine = finderState(key);
   const tally = tallyDocuments(documents);
   const wrap = document.createElement('div');
@@ -10803,6 +11024,15 @@ function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
   const redraw = () => {
     rows = findDocuments(documents, mine);
     const filtering = finderFiltering(mine);
+    // Groups until there is enough to need a choice. Under nine
+    // documents the whole list is on the screen either way, and a
+    // table of six rows with seven sortable headings is furniture.
+    const view = finderShowsChrome(documents.length) && linkTo ? finderView() : 'groups';
+    // The grid is a domain picker. While it is up, the row of domain
+    // chips above it is the same fourteen names and the same fourteen
+    // counts, said smaller. Two pickers for one choice is the noise
+    // this screen was meant to lose.
+    const gridShowing = view === 'groups' && !filtering && documents.length >= FINDER_MORE_FROM;
 
     count.textContent = filtering
       ? `${rows.length} of ${documents.length}`
@@ -10813,8 +11043,15 @@ function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
       el.classList.toggle('on', on);
       el.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
+    for (const el of wrap.querySelectorAll('[data-view]')) {
+      const on = el.dataset.view === view;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
     const clear = wrap.querySelector('.finder-clear');
     if (clear) clear.hidden = !filtering;
+    const domainRow = wrap.querySelector('.finder-domains');
+    if (domainRow) domainRow.hidden = gridShowing;
 
     results.replaceChildren();
 
@@ -10823,6 +11060,31 @@ function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
         'Nothing matches that',
         'There are documents here, just none answering this. The words inside them are searched too, so a narrower word usually finds more than a shorter one.',
       ));
+      return;
+    }
+
+    if (view === 'table') {
+      const columns = columnsFor(tally);
+      // A column that is not drawn cannot be the one sorting the
+      // table, or the arrow is on nothing and clicking a heading
+      // looks like it does the wrong thing.
+      if (!columns.some((c) => c.key === mine.sort)) { mine.sort = 'updated'; mine.dir = 'desc'; }
+      results.append(documentTable(sortDocuments(rows, { by: mine.sort, dir: mine.dir }),
+        mine, redraw, linkTo, columns));
+      return;
+    }
+
+    // The grid is the way in, not a second list. Nothing is filtered
+    // yet, so it shows every domain; pick one and you are in the
+    // table looking at it. Once a filter is on, showing the shape of
+    // the documentation again would be answering a question nobody
+    // asked twice, so the groups take over.
+    if (gridShowing) {
+      results.append(domainGrid(tally, (domainId) => {
+        mine.domainId = domainId;
+        setFinderView('table');
+        redraw();
+      }));
       return;
     }
 
@@ -10885,11 +11147,32 @@ function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
     bar.append(count);
 
     const clear = cpButton('Clear', () => {
-      mine.q = ''; mine.domainId = ''; mine.kind = ''; mine.tag = ''; mine.flag = '';
+      mine.q = ''; mine.domainId = ''; mine.kind = ''; mine.tag = '';
+      mine.flag = ''; mine.siteId = '';
       search.value = '';
       redraw();
     }, 'small finder-clear');
     bar.append(clear);
+
+    // Two ways of looking at the same list, and the choice is kept.
+    // Only where the caller gave us somewhere for a row to go: a list
+    // whose rows are drawn by a callback we cannot turn into a link
+    // has no table.
+    if (linkTo) {
+      const views = document.createElement('div');
+      views.className = 'finder-views';
+      for (const [value, label] of [['groups', 'Groups'], ['table', 'Table']]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'finder-view clickable';
+        button.dataset.view = value;
+        button.append(text('span', label));
+        button.addEventListener('click', () => { setFinderView(value); redraw(); });
+        views.append(button);
+      }
+      bar.append(views);
+    }
+
     if (extra) bar.append(extra);
     wrap.append(bar);
 
@@ -10918,6 +11201,22 @@ function documentFinder({ key, documents, drawRow, nothing, extra = null }) {
           () => pick('flag', flag.key), flag.key === 'empty' ? 'tag warn' : (flag.key === 'overdue' ? 'tag bad' : 'tag'));
         chip.dataset.field = 'flag';
         chip.dataset.value = flag.key;
+        row.append(chip);
+      }
+      wrap.append(row);
+    }
+
+    // Only where more than one answer exists. A client with one site
+    // gets no site filter, because "The whole client, 14" beside
+    // "Head office, 14" is two chips that do the same thing.
+    if (tally.sites.length > 1) {
+      const row = document.createElement('div');
+      row.className = 'tag-row finder-sites';
+      for (const site of tally.sites) {
+        const chip = finderChip(site.name, site.count, mine.siteId === site.siteId,
+          () => pick('siteId', site.siteId));
+        chip.dataset.field = 'siteId';
+        chip.dataset.value = site.siteId;
         row.append(chip);
       }
       wrap.append(row);
@@ -11023,6 +11322,10 @@ async function renderClientDocuments(pane) {
     key: `client:${clientId}`,
     documents: result.documents,
     drawRow: (document_) => clientDocumentRow(document_, clientId),
+    linkTo: (document_) => ({
+      href: routeHref('clients', clientId, 'documents', document_.id),
+      open: () => openDocument(document_.id),
+    }),
   }));
   pane.append(filed);
 
@@ -11109,6 +11412,10 @@ async function loadKnowledge() {
     key: 'knowledge',
     documents: all,
     drawRow: knowledgeRow,
+    linkTo: (doc) => ({
+      href: routeHref('knowledge', doc.id),
+      open: () => openDocument(doc.id, { paneId: 'knowledge-pane', back: () => loadKnowledge() }),
+    }),
     nothing: cpEmpty(
       'Nothing applies everywhere yet',
       'This is where a how-to that is true at every client lives, so the other sixty-four can find it. Nothing has been written, which is not the same as nothing being worth writing.',
@@ -11163,19 +11470,30 @@ $('knowledge-new').addEventListener('click', () => addDocument({
 // to know which area the guide lives in. Never mixed into the client's
 // list and never counted in the client's coverage, because both would
 // be a claim that somebody wrote them for this client.
+// --- what applies everywhere, seen from one client's page -------------------
+//
+// Glyn, 07/12/2026: "I would also not want to show all universal
+// documents at a client level. That would create a lot of noise."
+//
+// So this is one line and the departures from it, not a second list of
+// documents written about nobody in particular. The count is there so
+// the page is honest that forty things are not being shown, and
+// Knowledge is one click away.
+//
+// The exceptions stay in full, and they are the reason this section
+// exists at all. "Backups: this client does it differently" is the
+// sentence somebody needs before following the standard guide at 2am,
+// and it is a fact about this client rather than about the library.
 function drawUniversalGroup(pane, result, client) {
-  const universal = result.universal ?? [];
+  const universal = result.universal ?? { total: 0, exceptionCount: 0, exceptions: [] };
   const card = cpCard(null);
   const head = document.createElement('div');
   head.className = 'section-head';
   head.append(text('h2', 'Applies everywhere'));
-  head.append(text('span', `${universal.length}`, 'chip'));
+  head.append(text('span', String(universal.total), 'chip'));
   card.append(head);
-  card.append(text('p',
-    `How we do these things at every client. Not written for ${client?.name ?? 'this client'}, and not counted as their documentation.`,
-    'muted'));
 
-  if (!universal.length) {
+  if (!universal.total) {
     card.append(text('p',
       'Nothing has been written that applies everywhere yet. Knowledge, in the header, is where those live.',
       'muted'));
@@ -11183,57 +11501,60 @@ function drawUniversalGroup(pane, result, client) {
     return;
   }
 
-  // The catalogue is the list that grows without bound, so it is the
-  // one that most needs finding rather than scrolling. Same component,
-  // same domains, same search.
-  card.append(documentFinder({
-    key: `universal:${client?.id ?? 'none'}`,
-    documents: universal,
-    drawRow: (doc) => universalDocumentRow(doc, client),
-  }));
+  const line = document.createElement('p');
+  line.className = 'muted';
+  line.append(document.createTextNode(
+    `${universal.total} document${universal.total === 1 ? '' : 's'} say how we do things at every client. `
+    + `${universal.exceptionCount
+      ? `${client?.name ?? 'This client'} does ${universal.exceptionCount} of them differently.`
+      : `${client?.name ?? 'This client'} follows all of them.`}`,
+  ));
+  card.append(line);
+
+  // Only the departures, and only when there are some. A heading over
+  // an empty list is a question nobody asked.
+  if (universal.exceptionCount) {
+    const list = document.createElement('div');
+    list.className = 'doc-list doc-exceptions';
+    for (const entry of universal.exceptions) list.append(universalExceptionRow(entry, client));
+    card.append(list);
+  }
+
+  // A link in the sentence rather than a button under it. Buttons in
+  // this design system are styled on the element, so an anchor
+  // wearing a button class would be a button everywhere except in the
+  // stylesheet, and the fix for that is a hex value in the wrong file.
+  const more = document.createElement('p');
+  more.className = 'muted';
+  const link = document.createElement('a');
+  link.append(text('span', `See all ${universal.total} in Knowledge`));
+  openable(link, routeHref('knowledge'), () => showView('knowledge'));
+  more.append(link);
+  card.append(more);
+
   pane.append(card);
 }
 
-// One row of the documentation that applies everywhere, drawn on a
-// client's page, where the question is whether it applies to them.
-function universalDocumentRow(doc, client) {
+// One universal document this client does not follow. The link goes to
+// what they do instead, because that is the document that is true
+// here, and the standard one is named underneath so nobody has to
+// guess what was departed from.
+function universalExceptionRow(entry, client) {
   const el = document.createElement('a');
-  el.className = 'doc clickable is-universal';
+  el.className = 'doc clickable is-exception';
+
   const line = document.createElement('div');
   line.className = 'doc-head';
-  line.append(text('span', doc.title, 'doc-title'));
-
-  // The one that does not apply here.
-  //
-  // Glyn, 02/12/2026: "Any exceptions should be flagged
-  // differently." The row stays, because knowing which standard this
-  // client departs from is the point of it, but the title is struck
-  // through, the flag is plain, and the link goes to the document
-  // that is actually true for them. A universal guide sitting here
-  // looking like it applies is the 2am failure this is for.
-  if (doc.exception) {
-    el.classList.add('is-replaced');
-    line.append(text('span', 'does not apply here', 'chip bad'));
-  }
-
-  for (const tag of doc.tags ?? []) line.append(text('span', tag, 'tag'));
+  line.append(text('span', entry.instead.title, 'doc-title'));
+  line.append(text('span', 'instead of the usual way', 'chip'));
+  if (entry.instead.status === 'draft') line.append(text('span', 'draft', 'chip warn'));
   el.append(line);
-  if (doc.exception) {
-    el.append(text('div',
-      `${client?.name ?? 'This client'} does this differently: ${doc.exception.title}`,
-      'doc-instead'));
-  } else if (doc.summary) {
-    el.append(text('div', doc.summary, 'muted'));
-  }
-  el.append(text('div', [doc.domainName, `written by ${doc.createdByName ?? 'somebody who has left'}`]
-    .filter(Boolean).join(' · '), 'doc-meta'));
 
-  if (doc.exception) {
-    openable(el, routeHref('clients', client?.id, 'documents', doc.exception.id),
-      () => openDocument(doc.exception.id));
-  } else {
-    openable(el, routeHref('knowledge', doc.id), () => openDocument(doc.id));
-  }
+  el.append(text('div', `Instead of ${entry.title}`, 'doc-instead'));
+  if (entry.domainName) el.append(text('div', entry.domainName, 'doc-meta'));
+
+  openable(el, routeHref('clients', client?.id, 'documents', entry.instead.id),
+    () => openDocument(entry.instead.id));
   return el;
 }
 
@@ -14296,44 +14617,108 @@ async function renderClientProcesses(pane, data) {
     return;
   }
 
-  const adopted = result.processes ?? [];
+  const rows = result.processes ?? [];
+  // The count in the rail is what is set up here, not how many
+  // standards exist. A client with nothing adopted should read as a
+  // client with nothing adopted.
+  const adopted = rows.filter((row) => row.standing !== 'notAdopted');
   state.client.counts.processes = adopted.length;
   drawClientNav();
 
   const head = cpCard(null);
   head.append(text('h2', 'Processes'));
   head.append(text('p',
-    'What Lindentech does for this client, and where they differ from the standard.',
+    'Every standard process and where this client stands against it: followed, done differently, or not done here.',
     'muted'));
+  if (result.summary) head.append(text('p', result.summary, 'muted'));
   pane.append(head);
 
-  if (!adopted.length) {
+  if (!rows.length) {
     pane.append(cpEmpty(
-      'This client follows no process yet',
-      'Nothing has been adopted for them. The standard processes are on the Processes screen, where one can be adopted and then changed for this client.',
+      'There are no standard processes yet',
+      'Processes, in the header, is where the way Lindentech does a thing is written down. Once one exists, every client is measured against it here.',
     ));
     return;
   }
 
-  const list = cpCard(null);
-  for (const process of adopted) {
-    const el = document.createElement('div');
-    el.className = 'step clickable';
-    const line = document.createElement('div');
-    line.className = 'step-head';
-    line.append(text('span', process.displayName ?? process.name, 'step-title'));
-    if (process.divergence) {
-      line.append(text('span', `${process.divergence} differences`, 'chip warn'));
-    }
-    el.append(line);
-    if (process.divergenceText) el.append(text('div', process.divergenceText, 'step-detail'));
-    el.addEventListener('click', () => {
+  // Grouped by standing, in the order somebody cares about them:
+  // what is different here, what is ours alone, what is ordinary,
+  // and what we do not do. Each group headed and counted, so a client
+  // with forty standards is a page with four headings.
+  for (const standing of PROCESS_STANDINGS) {
+    const mine = rows.filter((row) => row.standing === standing.key);
+    if (!mine.length) continue;
+
+    const card = cpCard(null);
+    const title = document.createElement('div');
+    title.className = 'section-head';
+    title.append(text('h3', standing.name));
+    title.append(text('span', String(mine.length), 'chip'));
+    card.append(title);
+    if (standing.note) card.append(text('p', standing.note, 'muted'));
+
+    for (const process of mine) card.append(clientProcessRow(process, data));
+    pane.append(card);
+  }
+}
+
+// The four standings, in the order they matter on a client's page.
+// "Not done here" last and explained, because an empty space where a
+// standard should be is the thing somebody has to be able to read as
+// a decision rather than as an oversight.
+const PROCESS_STANDINGS = [
+  {
+    key: 'changed',
+    name: 'Done differently here',
+    note: 'This client departs from the standard. Open one to see which steps.',
+  },
+  {
+    key: 'clientOnly',
+    name: 'Only this client',
+    note: 'Processes this client has that are not one of ours.',
+  },
+  { key: 'follows', name: 'Follows the standard', note: null },
+  {
+    key: 'notAdopted',
+    name: 'Not done here',
+    note: 'Standards nobody has adopted for this client. Not a failing on its own, but it should be a decision rather than a gap.',
+  },
+];
+
+function clientProcessRow(process, data) {
+  // Not adopted means there is nothing of this client's to open, so
+  // the row is a statement rather than a link. A row that looks
+  // clickable and is not is worse than one that does not.
+  const adopted = Boolean(process.id);
+  const el = document.createElement(adopted ? 'a' : 'div');
+  el.className = adopted ? 'step clickable' : 'step is-quiet';
+
+  const line = document.createElement('div');
+  line.className = 'step-head';
+  line.append(text('span', process.displayName ?? process.templateName ?? 'Untitled process', 'step-title'));
+
+  // `changes` is the number. The chip used to read `${process.divergence}`,
+  // which is an object and always truthy, so every adopted process
+  // wore "[object Object] differences" whether it had any or not.
+  if (process.changes > 0) {
+    line.append(text('span',
+      `${process.changes} difference${process.changes === 1 ? '' : 's'}`, 'chip warn'));
+  }
+  if (process.category) line.append(text('span', process.category, 'chip'));
+  if (process.stepCount !== null && process.stepCount !== undefined) {
+    line.append(text('span', `${process.stepCount} steps`, 'chip'));
+  }
+  el.append(line);
+
+  if (process.divergenceText) el.append(text('div', process.divergenceText, 'step-detail'));
+
+  if (adopted) {
+    openable(el, routeHref('processes', process.id), () => {
       showView('processes', { load: false });
       openClientProcess(process.id);
     });
-    list.append(el);
   }
-  pane.append(list);
+  return el;
 }
 
 // Which outside systems know about this client. Four states, kept

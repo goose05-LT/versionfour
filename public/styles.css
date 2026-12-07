@@ -4116,3 +4116,181 @@ button.quiet:hover { color: var(--bad); }
 .doc-print-only { display: none; }
 
 .doc-print-foot .only-public { display: none; }
+
+/* --- documentation as a table, and as a grid of domains ---------------------
+ *
+ * Glyn, 07/12/2026: "It is still to hard to find and see. I am think
+ * table format, with grid option grouping documents but you drill in
+ * and table format."
+ *
+ * Two views over the same list. The grid answers "what is here", the
+ * table answers "which one". The accordion that was here before tried
+ * to answer both and was a scroll either way. */
+
+.finder-views {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.finder-view {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  padding: 5px 12px;
+}
+
+.finder-view + .finder-view { border-left: 1px solid var(--border); }
+
+.finder-view.on {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.finder-view.on:hover:not(:disabled) { background: var(--accent-strong); }
+
+/* --- the table --- */
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-table, 13px);
+}
+
+.doc-table th {
+  text-align: left;
+  border-bottom: 1px solid var(--border-strong);
+  padding: 0;
+  white-space: nowrap;
+}
+
+/* The heading is the button, so the whole cell is the hit area and
+   there is no strip of dead space beside the word. */
+.doc-t-sort {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  padding: 6px 10px;
+}
+
+.doc-t-sort:hover:not(:disabled) { background: var(--surface-sunk); color: var(--accent-text); }
+.doc-t-sort.on { color: var(--accent-text); }
+.doc-t-dir { margin-left: 5px; }
+
+.doc-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 7px 10px;
+  vertical-align: top;
+}
+
+.doc-t-row:hover td { background: var(--surface-sunk); }
+
+/* A row that is a draft or an exception says so in a chip beside its
+   title. The tint is a second, quieter telling of the same thing, so
+   a page of two hundred rows has a shape before it is read. */
+.doc-t-row.is-draft .doc-t-name { color: var(--ink-soft); }
+.doc-t-row.is-exception { box-shadow: inset 3px 0 0 var(--accent-line); }
+
+.doc-t-title { width: 46%; }
+.doc-t-title a { font-weight: 500; }
+
+.doc-t-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: 6px;
+}
+
+.doc-t-kind,
+.doc-t-domain,
+.doc-t-site,
+.doc-t-status { white-space: nowrap; }
+
+.doc-t-review,
+.doc-t-updated {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-t-review .bad { color: var(--bad); font-weight: 600; }
+
+/* Absent is not empty. The word goes in the cell, in a colour that
+   says it is the absence rather than the value. */
+.doc-table .quiet { color: var(--ink-faint); font-style: italic; }
+
+/* The table is the one place here that does not fold down gracefully:
+   seven columns on a phone is a horizontal scroll whatever we do, so
+   let it be one deliberately rather than crushing the titles. */
+@media (max-width: 720px) {
+  .finder-results:has(.doc-table) { overflow-x: auto; }
+  .doc-table { min-width: 680px; }
+}
+
+/* --- the grid of domains --- */
+
+.doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.doc-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  min-height: 92px;
+}
+
+.doc-tile:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.doc-tile.is-unfiled { border-style: dashed; }
+
+.doc-tile-name { font-weight: 600; font-size: 14px; }
+
+.doc-tile-n {
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.doc-tile-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+.doc-tile-marks .quiet { color: var(--ink-faint); font-size: 12px; }
+
+/* --- the departures from what applies everywhere --- */
+
+.doc-exceptions { margin: 10px 0; }
+
+/* display: flex beats the browser's own [hidden] rule, so a chip row
+   told to hide stays on the screen without this. */
+.tag-row[hidden] { display: none; }
+
+/* A row that states a fact rather than opening something. The
+   standards nobody adopted for this client are real information and
+   belong on the page, but they have nothing behind them to click. */
+.step.is-quiet { opacity: 0.72; }
+.step.is-quiet .step-title { font-weight: 500; }

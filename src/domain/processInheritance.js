@@ -236,3 +236,113 @@ export function runProgress(snapshot = [], items = []) {
     percent: total === 0 ? 0 : Math.round((done / total) * 100),
   };
 }
+
+// --- where one client stands against every standard -------------------------
+//
+// Glyn, 07/12/2026: "Processes on the other hand, should be something
+// that shows client level override and our processing standards. Or
+// maybe it would be exceptions. I dont know."
+//
+// It is exceptions, and it is the same idea documents already use for
+// the guides that apply everywhere. A client either follows the way
+// we do a thing, does it their own way, or does not do it at all, and
+// those three are what the screen has to say.
+//
+// The screen used to list only the processes adopted for a client,
+// which answers "what have we set up here" and leaves the more useful
+// question unasked. "We do not run offboarding for this client" is
+// invisible when the only thing drawn is a list of what we do run,
+// and an absence nobody can see is an absence nobody fixes.
+//
+// Four standings:
+//
+//   follows     adopted from the standard and identical to it
+//   changed     adopted and departed from, with the differences named
+//   clientOnly  a process this client has and the standard does not
+//   notAdopted  a standard we do not do here
+//
+// notAdopted is not a failing. Plenty of standards do not apply to a
+// client who has no servers, and the point is that somebody can see
+// the decision rather than infer it from a gap.
+
+export const STANDINGS = Object.freeze([
+  { key: 'changed', name: 'Done differently here' },
+  { key: 'clientOnly', name: 'Only this client' },
+  { key: 'follows', name: 'Follows the standard' },
+  { key: 'notAdopted', name: 'Not done here' },
+]);
+
+export const STANDING_KEYS = Object.freeze(STANDINGS.map((s) => s.key));
+
+function standingOf(adopted) {
+  if (adopted.clientOnly) return 'clientOnly';
+  return adopted.divergence?.identical === false ? 'changed' : 'follows';
+}
+
+// templates: the standards, as listTemplates returns them.
+// adopted:   what listForClient already builds, one row per client process.
+export function standingsFor(templates = [], adopted = []) {
+  const byTemplate = new Map();
+  const rows = [];
+
+  for (const process of adopted) {
+    if (process.templateId) byTemplate.set(process.templateId, process);
+    rows.push({
+      ...process,
+      standing: standingOf(process),
+      // The number the screen says. It was reading `divergence`
+      // itself, which is an object and is always truthy, so every
+      // adopted process wore a chip reading "[object Object]
+      // differences" whether it had any or not.
+      changes: process.divergence?.changes ?? 0,
+    });
+  }
+
+  for (const template of templates) {
+    if (byTemplate.has(template.id)) continue;
+    rows.push({
+      id: null,
+      templateId: template.id,
+      templateName: template.name,
+      displayName: template.name,
+      category: template.category ?? null,
+      clientOnly: false,
+      stepCount: template.stepCount ?? null,
+      divergence: null,
+      // Not "no differences". Nobody adopted it, so there is nothing
+      // to differ from, and saying "follows the standard exactly"
+      // here would be a claim that we do it.
+      divergenceText: 'Not adopted for this client.',
+      changes: 0,
+      standing: 'notAdopted',
+    });
+  }
+
+  const order = new Map(STANDING_KEYS.map((key, i) => [key, i]));
+  rows.sort((a, b) => (order.get(a.standing) ?? 9) - (order.get(b.standing) ?? 9)
+    || String(a.displayName ?? '').localeCompare(String(b.displayName ?? '')));
+
+  return rows;
+}
+
+// The one line above the list. A client who follows everything should
+// read as a client who follows everything, not as four zeroes.
+export function describeStandings(rows = []) {
+  const n = (key) => rows.filter((r) => r.standing === key).length;
+  const changed = n('changed');
+  const only = n('clientOnly');
+  const notHere = n('notAdopted');
+  const follows = n('follows');
+
+  if (!rows.length) return 'There are no standard processes yet.';
+  if (!changed && !only && !notHere) {
+    return `Follows all ${follows} standard process${follows === 1 ? '' : 'es'}.`;
+  }
+
+  const parts = [];
+  if (follows) parts.push(`follows ${follows}`);
+  if (changed) parts.push(`${changed} done differently`);
+  if (only) parts.push(`${only} only here`);
+  if (notHere) parts.push(`${notHere} not done here`);
+  return `${parts.join(', ')}.`.replace(/^./, (c) => c.toUpperCase());
+}
