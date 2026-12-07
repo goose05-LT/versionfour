@@ -4456,3 +4456,21 @@ button.quiet:hover { color: var(--bad); }
 }
 
 .shape-area .chip button:hover { color: var(--bad); }
+
+
+/* The Security headings on the client rail.
+ *
+ * Glyn, 07/12/2026: "agh see how it is security security would it not be
+ * better to have all view and then per area on LHS?"
+ *
+ * They are parts of one section rather than sections of their own, so
+ * they sit in from the All above them and read a shade quieter. */
+
+.client-nav a.is-part {
+  margin-left: 22px;
+  width: calc(100% - 22px);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.client-nav a.is-part[aria-current="true"] { color: var(--accent-text); }

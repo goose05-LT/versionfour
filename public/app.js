@@ -10216,9 +10216,17 @@ const CLIENT_GROUPS = [
     // Security is its own group rather than a line under Account
     // management, because "what are they protected by" is the question
     // somebody asks at 2am and in a QBR, and it is not a billing question.
+    //
+    // Glyn, 07/12/2026: "agh see how it is security security would it not
+    // be better to have all view and then per area on LHS?" It was a
+    // group called Security wrapping one link called Security. The
+    // headings are the rail now, and "All" is the first of them: the
+    // sections below are filled in from the tenant's own headings by
+    // sectionsOf(), because they are data and this list is not.
     name: 'Security',
+    dynamic: 'security',
     sections: [
-      { key: 'security', name: 'Security' },
+      { key: 'security', name: 'All' },
     ],
   },
   {
@@ -10251,8 +10259,26 @@ const CLIENT_GROUPS = [
   },
 ];
 
-// Flat, for everything that just wants to look a section up.
+// Flat, for everything that just wants to look a section up. The dynamic
+// ones are not here: they are all the same section with a different part
+// of it showing, and a lookup by key would find them seven times.
 const CLIENT_SECTIONS = CLIENT_GROUPS.flatMap((group) => group.sections);
+
+// What a group actually draws on the rail. Static for all but one: the
+// Security headings are the tenant's data, so they are added here rather
+// than written into the constant above, where they would be a guess
+// about somebody else's shape.
+function sectionsOf(group) {
+  if (group.dynamic !== 'security') return group.sections;
+  const areas = state.securityAreas ?? [];
+  if (!areas.length) return group.sections;
+  return [
+    ...group.sections,
+    ...areas.map((area) => ({
+      key: 'security', area: area.key, name: area.name, count: area.count,
+    })),
+  ];
+}
 
 // An asset belongs to a typed section when somebody has confirmed its
 // VersionFour type. Halo's own type is never enough: an unmapped asset is
@@ -10300,10 +10326,16 @@ async function openClient(id, section = 'overview', detail = null) {
     // And which document. A runbook is the thing people send each
     // other links to, so it needs an address of its own.
     document: section === 'documents' ? detail : null,
+    // And which Security heading, by its key.
+    securityArea: section === 'security' ? detail : null,
   };
   // A filter belongs to the client it was set on. Carrying it to the next
   // one shows an empty table for a client that has plenty.
   state.clientAssets = { status: 'all', type: null, q: '' };
+  // Before the rail is drawn, because the Security headings are part of
+  // it. Cached after the first client, so this costs one request a
+  // session rather than one a client.
+  await ensureSecurityAreas();
   showView('client');
   drawClientHead();
   drawClientNav();
@@ -10423,7 +10455,8 @@ function drawClientNav() {
   nav.append(toggle);
 
   for (const group of CLIENT_GROUPS) {
-    const here = group.sections.some((s) => s.key === state.client.section);
+    const drawn = sectionsOf(group);
+    const here = drawn.some((s) => s.key === state.client.section);
     // A group can be closed even when you are inside it. Forcing it open
     // would make the one control somebody is most likely to press do
     // nothing, so it closes and says "here" instead.
@@ -10445,21 +10478,28 @@ function drawClientNav() {
 
     if (!expanded) continue;
 
-    for (const section of group.sections) {
+    for (const section of drawn) {
       const link = document.createElement('a');
-      link.setAttribute('aria-current', String(section.key === state.client.section));
+      // Which part of a section is showing counts as where you are, or
+      // every Security heading would be marked current at once.
+      const part = section.area ?? null;
+      const current = section.key === state.client.section
+        && part === (section.key === 'security' ? (state.client.securityArea ?? null) : part);
+      link.setAttribute('aria-current', String(current));
       if (section.soon) link.classList.add('is-soon');
+      if (section.area) link.classList.add('is-part');
       link.append(text('span', section.name));
       // A count that has not been established yet is simply absent. Drawing
       // a nought for something nobody has loaded is a claim, not a count.
-      const n = state.client.counts[section.key];
+      const n = section.count ?? state.client.counts[section.key];
       if (section.soon) link.append(text('span', 'soon', 'n'));
       else if (n !== undefined) link.append(text('span', String(n), 'n'));
-      openable(link, routeHref('clients', state.client.id, section.key), () => {
+      openable(link, routeHref('clients', state.client.id, section.key, section.area), () => {
         // Sites on the rail means the list of them, even when one is
         // open. The open site is reached by its own route or by
         // clicking it, not by the rail quietly remembering.
         if (section.key === 'sites') state.client.site = null;
+        if (section.key === 'security') state.client.securityArea = section.area ?? null;
         showClientSection(section.key);
       });
       nav.append(link);
@@ -10490,12 +10530,15 @@ async function showClientSection(key) {
   // says: a site is reopened by its route, not by remembering.
   if (key !== 'sites') state.client.site = null;
   if (key !== 'documents') state.client.document = null;
+  if (key !== 'security') state.client.securityArea = null;
   // The open site, or the open document, is part of where you are, so
   // it goes in the address bar: a refresh comes back to it, and a link
   // to it opens it.
   setRoute('clients', state.client.data?.client?.id, key,
     (key === 'sites' && state.client.site)
     || (key === 'documents' && state.client.document)
+    // Which heading, so a link to one opens it and a refresh stays on it.
+    || (key === 'security' && state.client.securityArea)
     || null);
   drawClientNav();
   const pane = $('cp-pane');
@@ -10522,7 +10565,7 @@ async function showClientSection(key) {
     case 'networks': return renderClientNetworks(pane);
     case 'processes': return renderClientProcesses(pane, data);
     case 'assets': return renderClientAssets(pane, data);
-    case 'security': return openClientSecurity(data.client.id, pane);
+    case 'security': return openClientSecurity(data.client.id, pane, state.client.securityArea);
     case 'sites': return renderClientSites(pane, data);
     case 'onboarding': return renderClientOnboarding(pane, data);
     case 'roadmap': return renderClientRoadmap(pane, data);
@@ -11714,6 +11757,26 @@ function inConventionHere(doc) {
   if (!entry) return true;
   if (!entry.prefix) return true;
   return String(doc.title ?? '').toLowerCase().startsWith(entry.prefix.toLowerCase());
+}
+
+// The Security headings, which are the rail under Security and are the
+// same on every client. Fetched once per session.
+async function ensureSecurityAreas() {
+  if (state.securityAreas) return;
+  try {
+    const shape = await api('/api/security/shape');
+    state.securityAreas = (shape.areas ?? []).map((area) => ({
+      key: area.key,
+      name: area.name,
+      // How many items are filed under it, so an empty heading says so
+      // on the rail rather than only once you open it.
+      count: (shape.items ?? []).filter((i) => String(i.areaId) === String(area.id)).length,
+    }));
+  } catch {
+    // A rail that cannot list the headings still opens the section. The
+    // All view works and draws them itself.
+    state.securityAreas = [];
+  }
 }
 
 async function ensureDocKinds() {
@@ -16949,11 +17012,14 @@ function checkedCell(item, onRecord) {
 }
 
 // One heading and everything filed under it.
-function securityArea(area, onRecord) {
+// named is false on a heading's own page, where the page title already
+// says which heading this is. Saying it twice is the thing this rail was
+// changed to stop doing.
+function securityArea(area, onRecord, named = true) {
   const card = cpCard(null);
   const head = document.createElement('div');
   head.className = 'page-head';
-  head.append(text('h3', area.name));
+  if (named) head.append(text('h3', area.name));
 
   // Counts on the heading, so the shape of a client's security is
   // readable without opening seven cards.
@@ -17155,7 +17221,8 @@ function recordSecurityEvidence(clientId, item, documents, after) {
   openModal('Record what is true here', body);
 }
 
-async function openClientSecurity(clientId, pane) {
+// areaKey is which heading the rail is on, or null for all of them.
+async function openClientSecurity(clientId, pane, areaKey = null) {
   pane.replaceChildren(text('p', 'Reading...', 'muted'));
   let result;
   let documents = [];
@@ -17175,21 +17242,49 @@ async function openClientSecurity(clientId, pane) {
   }
   pane.replaceChildren();
 
-  const again = () => openClientSecurity(clientId, pane);
+  const again = () => openClientSecurity(clientId, pane, areaKey);
   const onRecord = (item) => recordSecurityEvidence(clientId, item, documents, again);
+
+  const all = result.areas ?? [];
+  // One heading, or all of them. A key in the address that matches no
+  // heading shows all of them rather than an empty page: a renamed or
+  // removed heading in somebody's bookmark should not look like a
+  // client with no security.
+  const only = areaKey ? all.find((a) => a.key === areaKey) ?? null : null;
+  const areas = only ? [only] : all;
 
   const head = cpCard(null);
   const title = document.createElement('div');
   title.className = 'page-head';
-  title.append(text('h2', 'Security'));
+  title.append(text('h2', only ? only.name : 'Security'));
   if (state.user?.role === 'admin') {
     title.append(cpButton('Edit the headings', () => editSecurityShape(again), 'small'));
   }
   head.append(title);
 
+  if (only) {
+    // Where you are, and the way back out, because the rail is a list of
+    // headings and nothing on it says this is one of seven.
+    const crumb = document.createElement('p');
+    crumb.className = 'muted';
+    const back = document.createElement('a');
+    back.append(text('span', 'All of Security'));
+    // A real link, so it middle clicks into a new tab like everything
+    // else on this page.
+    openable(back, routeHref('clients', clientId, 'security'), () => {
+      state.client.securityArea = null;
+      showClientSection('security');
+    });
+    crumb.append(back);
+    crumb.append(text('span', ` is ${all.length} headings. This is one of them.`));
+    head.append(crumb);
+  }
+
   // One sentence, written from the counts. Not a score: a percentage here
   // would be a number nobody can check and everybody would quote.
-  head.append(text('p', result.summary, 'muted'));
+  // Scoped to what is on the screen, so a heading's page does not open
+  // with a sentence about the other six.
+  head.append(text('p', only ? summariseAreas(areas) : result.summary, 'muted'));
 
   if (!result.onPlan) {
     head.append(text('p',
@@ -17198,7 +17293,6 @@ async function openClientSecurity(clientId, pane) {
   }
   pane.append(head);
 
-  const areas = result.areas ?? [];
   if (!areas.length) {
     pane.append(cpEmpty(
       'There are no headings yet',
@@ -17207,12 +17301,12 @@ async function openClientSecurity(clientId, pane) {
     return;
   }
 
-  for (const area of areas) pane.append(securityArea(area, onRecord));
+  for (const area of areas) pane.append(securityArea(area, onRecord, !only));
 
   // A plan feature in the Security group that nobody filed anywhere.
   // Named rather than dropped: a security control missing from the
   // security screen is the worst thing this section can do.
-  const left = result.unfiled ?? [];
+  const left = only ? [] : (result.unfiled ?? []);
   if (left.length) {
     const card = cpCard(null);
     card.append(text('h3', 'Not under any heading'));
@@ -17229,6 +17323,36 @@ async function openClientSecurity(clientId, pane) {
   }
 
   pane.append(securityProvenance(result, result.features ?? []));
+}
+
+// The same sentence the server writes for the whole section, for one
+// heading. Written here rather than asked for, because the screen
+// already has every number in it and a second round trip for a sentence
+// is a round trip for a sentence.
+function summariseAreas(areas) {
+  const rows = areas.flatMap((area) => area.items ?? []);
+  if (!rows.length) return 'Nothing is listed under this heading yet.';
+  const counts = {};
+  for (const row of rows) counts[row.answer.state] = (counts[row.answer.state] ?? 0) + 1;
+  if (counts.unknown === rows.length) {
+    return rows.length === 1
+      ? 'Nobody has said anything about the one item here.'
+      : `Nobody has said anything about any of the ${rows.length} items here.`;
+  }
+  const said = [];
+  if (counts.in_place) said.push(`${counts.in_place} in place`);
+  if (counts.partial) said.push(`${counts.partial} partly`);
+  if (counts.not_in_place) said.push(`${counts.not_in_place} not in place`);
+  if (counts.not_applicable) said.push(`${counts.not_applicable} not applicable`);
+  if (counts.unknown) said.push(`${counts.unknown} nobody has said`);
+  const gaps = rows.filter((r) => r.gap).length;
+  const conflicts = rows.filter((r) => r.answer.conflict).length;
+  const stale = rows.filter((r) => r.answer.stale).length;
+  let out = `${said.join(', ')}.`;
+  if (gaps) out += ` ${gaps} ${gaps === 1 ? 'thing they pay for is' : 'things they pay for are'} not in place.`;
+  if (conflicts) out += ` ${conflicts} ${conflicts === 1 ? 'item disagrees' : 'items disagree'} with what the systems report.`;
+  if (stale) out += ` ${stale} ${stale === 1 ? 'is' : 'are'} overdue a review.`;
+  return out;
 }
 
 // --- the headings themselves, which are Lindentech's and not a client's ----
@@ -17254,6 +17378,12 @@ async function editSecurityShape(after) {
     } catch (err) {
       return toast(err.message, 'bad');
     }
+    // The rail is built from the cached headings, so a heading added or
+    // removed here has to clear that cache. Without this the rail keeps
+    // offering one that is gone until the next reload.
+    state.securityAreas = null;
+    await ensureSecurityAreas();
+    drawClientNav();
     draw();
     openModal('The Security headings', body, { wide: true });
     return undefined;
