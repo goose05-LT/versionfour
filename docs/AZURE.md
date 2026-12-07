@@ -436,3 +436,32 @@ REDIRECT_HOSTS=versionfour.com.au,www.versionfour.com.au
 Empty by default, so the code is inert until the names exist. `validate()`
 refuses a list containing the application's own host, because a redirect
 loop is cheap to catch here and miserable to diagnose in a browser.
+
+### Done, 07/12/2026
+
+All three names are live and `PUBLIC_ORIGIN` is
+`https://app.versionfour.com.au`. The certificates are App Service
+managed, GeoTrust, renewing themselves, valid to 7 June 2027.
+
+Two things that cost time and will again:
+
+**`az webapp config ssl bind` is broken** in the CLI build on this
+machine. It fails with `object of type 'NoneType' has no len()` before
+it sends anything, and `az webapp config ssl create` prints a
+`JSONDecodeError` traceback while actually succeeding. Bind through the
+REST API instead:
+
+```
+PUT /subscriptions/{sub}/resourceGroups/versionfour-rg/providers/Microsoft.Web/sites/versionfour-lindentech/hostNameBindings/{host}?api-version=2023-12-01
+{"properties":{"siteName":"versionfour-lindentech","hostNameType":"Verified","sslState":"SniEnabled","thumbprint":"..."}}
+```
+
+Thumbprints come from `az resource show --resource-type
+Microsoft.Web/certificates --name <host> --query properties.thumbprint`.
+
+**A restart overlaps.** For a few minutes after an app setting changes,
+some requests are still answered by the previous process, so a check
+can report the old behaviour and be believed. `/healthz` returning
+`ok` is not proof the new settings are live: it was answered by the old
+process. Test something only the new configuration can produce. Here
+that was the bare domain returning 302 rather than the page.
