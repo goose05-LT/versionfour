@@ -19,7 +19,8 @@ const ROLE_COLUMNS = `
 `;
 
 const SYSTEM_COLUMNS = `
-  id, tenant_id, key, name, vendor, purpose, url, position, retired_at,
+  id, tenant_id, key, name, vendor, purpose, url, category, team_id,
+  position, retired_at,
   version, created_at, updated_at, deleted_at
 `;
 
@@ -91,17 +92,34 @@ export async function updateTeam(tenantId, id, data, version) {
 export async function deleteTeam(tenantId, id) {
   return tx(async (client) => {
     const { rows: used } = await client.query(
+      // Both halves scoped by tenant, which they were not. The query
+      // named $2 twice and never $1, so Postgres refused it with
+      // "could not determine data type of parameter $1" and deleting a
+      // team has never once worked: every attempt was a 500. Found on
+      // 07/12/2026 clearing up two teams made while testing the
+      // Systems screen.
       `SELECT (SELECT count(*)::integer FROM clients
-                WHERE team_id = $2 AND deleted_at IS NULL AND NOT is_self) AS clients,
+                WHERE tenant_id = $1 AND team_id = $2
+                  AND deleted_at IS NULL AND NOT is_self) AS clients,
               (SELECT count(*)::integer FROM responsibilities
-                WHERE team_id = $2 AND deleted_at IS NULL) AS responsibilities`,
+                WHERE tenant_id = $1 AND team_id = $2
+                  AND deleted_at IS NULL) AS responsibilities,
+              -- Systems filed under this team as their area. Counted
+              -- for the same reason as the other two: the join that
+              -- reads the team's name filters out a deleted row, so the
+              -- system would quietly go back to saying "not said" when
+              -- somebody had in fact said.
+              (SELECT count(*)::integer FROM systems
+                WHERE tenant_id = $1 AND team_id = $2
+                  AND deleted_at IS NULL) AS systems`,
       [tenantId, id],
     );
-    const { clients, responsibilities } = used[0];
-    if (clients > 0 || responsibilities > 0) {
+    const { clients, responsibilities, systems } = used[0];
+    if (clients > 0 || responsibilities > 0 || systems > 0) {
       const parts = [];
       if (clients) parts.push(`${clients} clients`);
       if (responsibilities) parts.push(`${responsibilities} things they are named on`);
+      if (systems) parts.push(`${systems} systems filed as their area`);
       const err = new Error(`That team still has ${parts.join(' and ')}.`);
       err.status = 409;
       throw err;
@@ -315,42 +333,88 @@ export async function saveHaloTeamMappings(tenantId, rows = []) {
 
 // --- systems ----------------------------------------------------------------
 
+// Alphabetical, not by position.
+//
+// Glyn, 07/12/2026: "systems in admin need to be sorted alphabetically."
+// The position column stays, because other screens use these as an
+// ordered picker, but the list somebody scans for a name is in the only
+// order they can predict before they look.
 export async function listSystems(tenantId, { includeRetired = true } = {}) {
   const { rows } = await query(
     `SELECT ${prefixed(SYSTEM_COLUMNS, 's')},
+            t.name AS team_name,
             (SELECT count(*)::integer FROM subject_systems x
               WHERE x.system_id = s.id AND x.deleted_at IS NULL) AS link_count,
             -- Where the how-to lives, which is a different question from
             -- what points at this system.
             (SELECT count(*)::integer FROM subject_links l
               WHERE l.subject_type = 'system' AND l.subject_id = s.id
-                AND l.deleted_at IS NULL) AS knowledge_count
+                AND l.deleted_at IS NULL) AS knowledge_count,
+            -- And the documents that name this system, which is a third
+            -- question again: not what we wrote on the system record,
+            -- but what somebody wrote elsewhere and filed against it.
+            -- Split, because a how-to that is true everywhere and one
+            -- written about a single client are read by different people
+            -- for different reasons, and one number hides which you have.
+            (SELECT count(*)::integer FROM subject_links l
+               JOIN documents d ON d.id = l.subject_id AND d.deleted_at IS NULL
+              WHERE l.subject_type = 'document' AND l.system_id = s.id
+                AND l.deleted_at IS NULL AND d.scope = 'universal') AS universal_document_count,
+            (SELECT count(*)::integer FROM subject_links l
+               JOIN documents d ON d.id = l.subject_id AND d.deleted_at IS NULL
+              WHERE l.subject_type = 'document' AND l.system_id = s.id
+                AND l.deleted_at IS NULL AND d.scope = 'client') AS client_document_count
        FROM systems s
+       LEFT JOIN teams t ON t.id = s.team_id AND t.deleted_at IS NULL
       WHERE s.tenant_id = $1 AND s.deleted_at IS NULL
         AND ($2::boolean OR s.retired_at IS NULL)
-      ORDER BY s.position, lower(s.name)`,
+      ORDER BY lower(s.name)`,
     [tenantId, includeRetired],
+  );
+  return rows.map(camelKeys);
+}
+
+// The documents that name a system, named rather than counted, for the
+// client half of that count: Knowledge is one screen and can be filtered,
+// but a document written about one client lives on that client's page and
+// there is no screen that lists them across all of them.
+export async function systemDocuments(tenantId, systemId) {
+  const { rows } = await query(
+    `SELECT d.id, d.title, d.scope, d.status, d.client_id, d.updated_at,
+            c.name AS client_name,
+            td.name AS domain_name
+       FROM subject_links l
+       JOIN documents d ON d.id = l.subject_id AND d.deleted_at IS NULL
+       LEFT JOIN clients c ON c.id = d.client_id AND c.deleted_at IS NULL
+       LEFT JOIN technology_domains td ON td.id = d.domain_id AND td.deleted_at IS NULL
+      WHERE l.tenant_id = $1 AND l.subject_type = 'document' AND l.system_id = $2
+        AND l.deleted_at IS NULL
+      ORDER BY d.scope, lower(COALESCE(c.name, '')), lower(d.title)`,
+    [tenantId, systemId],
   );
   return rows.map(camelKeys);
 }
 
 export async function createSystem(tenantId, data) {
   const { rows } = await query(
-    `INSERT INTO systems (tenant_id, key, name, vendor, purpose, url, position)
-     VALUES ($1, $2, $3, $4, $5, $6,
-             COALESCE($7, (SELECT COALESCE(max(position), 0) + 10
+    `INSERT INTO systems (tenant_id, key, name, vendor, purpose, url,
+                          category, team_id, position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+             COALESCE($9, (SELECT COALESCE(max(position), 0) + 10
                              FROM systems WHERE tenant_id = $1 AND deleted_at IS NULL)))
      RETURNING ${SYSTEM_COLUMNS}`,
     [
       tenantId, data.key, data.name, data.vendor ?? null,
-      data.purpose ?? null, data.url ?? null, data.position ?? null,
+      data.purpose ?? null, data.url ?? null,
+      blankToNull(data.category ?? null), data.teamId ?? null,
+      data.position ?? null,
     ],
   );
   return camelKeys(rows[0]);
 }
 
-// Vendor, purpose and address can all be emptied, so each one takes a
-// flag beside it rather than a COALESCE.
+// Vendor, purpose, address, type and area can all be emptied, so each
+// one takes a flag beside it rather than a COALESCE.
 //
 // This was COALESCE on all three, which quietly meant the opposite of
 // what the screen does. The edit form sends `url: null` for a field
@@ -365,9 +429,13 @@ export async function updateSystem(tenantId, id, data, version) {
             vendor = CASE WHEN $5::boolean THEN $6 ELSE vendor END,
             purpose = CASE WHEN $7::boolean THEN $8 ELSE purpose END,
             url = CASE WHEN $9::boolean THEN $10 ELSE url END,
-            position = COALESCE($11, position),
-            retired_at = CASE WHEN $12::boolean IS NULL THEN retired_at
-                              WHEN $12::boolean THEN COALESCE(retired_at, now())
+            -- Both can be emptied back to "nobody has said", same as
+            -- the three above and for the same reason.
+            category = CASE WHEN $11::boolean THEN $12 ELSE category END,
+            team_id = CASE WHEN $13::boolean THEN $14::uuid ELSE team_id END,
+            position = COALESCE($15, position),
+            retired_at = CASE WHEN $16::boolean IS NULL THEN retired_at
+                              WHEN $16::boolean THEN COALESCE(retired_at, now())
                               ELSE NULL END,
             version = version + 1, updated_at = now()
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
@@ -377,6 +445,8 @@ export async function updateSystem(tenantId, id, data, version) {
       said(data, 'vendor'), blankToNull(data.vendor ?? null),
       said(data, 'purpose'), blankToNull(data.purpose ?? null),
       said(data, 'url'), blankToNull(data.url ?? null),
+      said(data, 'category'), blankToNull(data.category ?? null),
+      said(data, 'teamId'), blankToNull(data.teamId ?? null),
       data.position ?? null,
       data.retired === undefined ? null : Boolean(data.retired),
     ],

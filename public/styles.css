@@ -4493,3 +4493,26 @@ button.quiet:hover { color: var(--bad); }
 }
 
 .client-nav a.is-part[aria-current="true"] { color: var(--accent-text); }
+
+
+/* A plain table filed into groups.
+ *
+ * Glyn, 07/12/2026: "systems in admin need to be sorted alphabetically.
+ * Also grouped into type."
+ *
+ * The matrix has had a band row since it was built. This is the same
+ * thing on an ordinary table, so the Systems list can be filed by type
+ * without repeating the five column headings above every group. */
+
+table.banded tr.band th {
+  background: var(--surface-sunk);
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-align: left;
+}
+
+table.banded tr.band th .chip { margin-left: 8px; }
+
+/* The two document counts sit side by side in one cell, and a pair of
+   buttons touching each other reads as one word. */
+table.banded td .row-open + .row-open { margin-left: 10px; }

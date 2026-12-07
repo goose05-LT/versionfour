@@ -5,6 +5,7 @@ import express from 'express';
 
 import * as store from '../stores/accountabilityStore.js';
 import { resolve, accountableChange, resolveSystems, SUBJECTS, KINDS } from '../domain/accountability.js';
+import { SYSTEM_TYPES, isSystemType } from '../domain/systemTypes.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
@@ -200,9 +201,50 @@ router.delete('/teams/:id', requireAdmin, async (req, res, next) => {
 
 // --- systems ----------------------------------------------------------------
 
+// The type is a fixed vocabulary and the database says so too. This is
+// the half that gives a person a sentence rather than a constraint name.
+//
+// Null and an empty box both mean nobody has said, which is allowed.
+// None of the fourteen systems that existed when this shipped had been
+// classified, and refusing to save one until somebody picks a type would
+// have made every other edit on the screen wait on that decision.
+function checkSystem(body = {}) {
+  const category = body.category ?? null;
+  if (category === null || category === '') return null;
+  if (!isSystemType(category)) {
+    return `${category} is not a kind of system this knows about.`;
+  }
+  return null;
+}
+
+// The list, and the two vocabularies a screen needs to draw its filters
+// without a second round trip. Teams come down with it because area is a
+// team, and a menu that has to fetch its own options is a menu that is
+// empty for the first half second it is on the screen.
 router.get('/systems', async (req, res, next) => {
   try {
-    return res.json({ systems: await store.listSystems(req.user.tenantId) });
+    const [systems, teams] = await Promise.all([
+      store.listSystems(req.user.tenantId),
+      store.listTeams(req.user.tenantId),
+    ]);
+    return res.json({
+      systems,
+      types: SYSTEM_TYPES,
+      teams: teams.map((t) => ({ id: t.id, name: t.name })),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// What a system is named on, for the half of that count Knowledge cannot
+// show: a document written about one client lives on that client's page,
+// and there is no screen listing those across every client.
+router.get('/systems/:id/documents', async (req, res, next) => {
+  try {
+    return res.json({
+      documents: await store.systemDocuments(req.user.tenantId, req.params.id),
+    });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -211,6 +253,8 @@ router.get('/systems', async (req, res, next) => {
 router.post('/systems', requireAdmin, async (req, res, next) => {
   try {
     if (!req.body?.name) return bad(res, 'name is required');
+    const wrong = checkSystem(req.body);
+    if (wrong) return bad(res, wrong);
     const key = String(req.body.key ?? req.body.name).toLowerCase()
       .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     const system = await store.createSystem(req.user.tenantId, { ...req.body, key });
@@ -228,6 +272,8 @@ router.patch('/systems/:id', requireAdmin, async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
+    const wrong = checkSystem(req.body);
+    if (wrong) return bad(res, wrong);
     const system = await store.updateSystem(req.user.tenantId, req.params.id, req.body, version);
     await req.audit({
       action: Actions.SYSTEM_CHANGED, outcome: 'ok',

@@ -42,7 +42,23 @@ const JOINED = `
   -- screen that draws the document has to say so, and a title fetched
   -- separately is a moment where the document is up without its
   -- exception showing.
-  io.title AS instead_of_title
+  io.title AS instead_of_title,
+  -- Which systems this document names. On the row because the finder
+  -- filters in the browser over the list it already has, and a filter
+  -- that costs a request is a filter people stop using. The index on
+  -- (tenant_id, subject_type, subject_id) is what makes this cheap.
+  --
+  -- Objects rather than two parallel arrays, so the menu can label an
+  -- option without a second lookup, and ordered by name so two
+  -- documents naming the same pair list them the same way round.
+  (SELECT COALESCE(
+            jsonb_agg(jsonb_build_object('id', sy.id, 'name', sy.name)
+                      ORDER BY lower(sy.name)),
+            '[]'::jsonb)
+     FROM subject_links sl
+     JOIN systems sy ON sy.id = sl.system_id AND sy.deleted_at IS NULL
+    WHERE sl.subject_type = 'document' AND sl.subject_id = d.id
+      AND sl.deleted_at IS NULL) AS systems
 `;
 
 const JOINS = `

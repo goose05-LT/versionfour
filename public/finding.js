@@ -82,6 +82,16 @@ export function searchHit(document_ = {}, term = '') {
     }
   }
 
+  // The systems it names. Somebody searching "Huntress" wants the
+  // how-to filed against Huntress, whether or not the word is in the
+  // title, and before this it only matched if they had typed it twice.
+  for (const system of document_.systems ?? []) {
+    const named = String(system?.name ?? '');
+    if (named.toLowerCase().includes(needle)) {
+      return { where: 'a system it names', extract: extractAround(named, needle) };
+    }
+  }
+
   const sections = sectionsOf(document_.body);
 
   // Headings before bodies, because a heading is what the document
@@ -167,6 +177,7 @@ export function findDocuments(documents = [], filter = {}) {
   const tags = chosen(filter.tag);
   const flags = chosen(filter.flag);
   const siteIds = chosen(filter.siteId);
+  const systemIds = chosen(filter.systemId);
   const rows = [];
 
   for (const document_ of documents) {
@@ -189,6 +200,18 @@ export function findDocuments(documents = [], filter = {}) {
       const mine = document_.siteId ?? 'whole';
       if (!siteIds.includes(mine)) continue;
     }
+    if (systemIds.length) {
+      // A document can name several systems, so this is the one filter
+      // where the document's own side is a list too. Naming none of
+      // them is 'none', a filter rather than an absence: a how-to that
+      // says which tool it is about is easier to trust than one that
+      // does not, and finding the ones that do not is the job.
+      const mine = (document_.systems ?? [])
+        .map((system) => String(system?.id ?? ''))
+        .filter(Boolean);
+      const keys = mine.length ? mine : ['none'];
+      if (!systemIds.some((id) => keys.includes(id))) continue;
+    }
 
     if (!term) {
       rows.push({ document: document_, hit: null });
@@ -209,6 +232,7 @@ export function tallyDocuments(documents = []) {
   const sites = new Map();
   const kinds = new Map();
   const tags = new Map();
+  const systems = new Map();
   const flags = { empty: 0, overdue: 0, draft: 0 };
 
   for (const document_ of documents) {
@@ -249,6 +273,20 @@ export function tallyDocuments(documents = []) {
 
     kinds.set(document_.kind, (kinds.get(document_.kind) ?? 0) + 1);
     for (const tag of document_.tags ?? []) tags.set(tag, (tags.get(tag) ?? 0) + 1);
+
+    const named = (document_.systems ?? []).filter((system) => system?.id);
+    if (!named.length) {
+      const nothing = systems.get('none')
+        ?? { systemId: 'none', name: 'No system named', count: 0 };
+      nothing.count += 1;
+      systems.set('none', nothing);
+    }
+    for (const system of named) {
+      const key = String(system.id);
+      const seen = systems.get(key) ?? { systemId: key, name: system.name ?? 'A system', count: 0 };
+      seen.count += 1;
+      systems.set(key, seen);
+    }
     for (const flag of FLAGS) {
       if (hasFlag(document_, flag.key)) flags[flag.key] += 1;
     }
@@ -267,6 +305,13 @@ export function tallyDocuments(documents = []) {
       return a.name.localeCompare(b.name);
     }),
     kinds: [...kinds.entries()].map(([key, count]) => ({ key, count })),
+    // By name, with the pile nobody filed against a system last,
+    // because that one is a job rather than a place.
+    systems: [...systems.values()].sort((a, b) => {
+      if (a.systemId === 'none') return 1;
+      if (b.systemId === 'none') return -1;
+      return a.name.localeCompare(b.name);
+    }),
     tags: [...tags.entries()]
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag)),

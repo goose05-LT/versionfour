@@ -282,3 +282,57 @@ test('groupByDomain', async (t) => {
     assert.deepEqual(groupByDomain([]), []);
   });
 });
+
+// --- which system a document is about ---------------------------------------
+//
+// Added when the Systems screen in Admin grew a count of the documents
+// naming each system, because a count is only worth clicking if the
+// screen it lands on can show exactly those rows.
+
+test('filtering by the system a document names', async (t) => {
+  const halo = { id: 'sys-halo', name: 'HaloPSA' };
+  const ninja = { id: 'sys-ninja', name: 'NinjaRMM' };
+  const documents = [
+    doc({ id: 'both', systems: [halo, ninja] }),
+    doc({ id: 'halo', systems: [halo] }),
+    doc({ id: 'none', systems: [] }),
+    doc({ id: 'missing' }),
+  ];
+
+  await t.test('finds every document that names it', () => {
+    const found = findDocuments(documents, { systemId: ['sys-halo'] });
+    assert.deepEqual(found.map((r) => r.document.id), ['both', 'halo']);
+  });
+
+  await t.test('two systems is an or, not an and', () => {
+    const found = findDocuments(documents, { systemId: ['sys-halo', 'sys-ninja'] });
+    assert.deepEqual(found.map((r) => r.document.id), ['both', 'halo']);
+  });
+
+  await t.test('naming none of them is a filter, not an absence', () => {
+    // Finding the how-tos that do not say which tool they are about is
+    // the housekeeping job this menu exists for.
+    const found = findDocuments(documents, { systemId: ['none'] });
+    assert.deepEqual(found.map((r) => r.document.id), ['none', 'missing']);
+  });
+
+  await t.test('still an and with the other menus', () => {
+    const found = findDocuments(documents, { systemId: ['sys-halo'], kind: ['runbook'] });
+    assert.deepEqual(found, []);
+  });
+
+  await t.test('searching finds the system name as well as the title', () => {
+    const found = findDocuments(documents, { q: 'ninja' });
+    assert.deepEqual(found.map((r) => r.document.id), ['both']);
+    assert.equal(found[0].hit.where, 'a system it names');
+  });
+
+  await t.test('counts them for the menu, with the unnamed pile last', () => {
+    const tally = tallyDocuments(documents);
+    assert.deepEqual(tally.systems, [
+      { systemId: 'sys-halo', name: 'HaloPSA', count: 2 },
+      { systemId: 'sys-ninja', name: 'NinjaRMM', count: 1 },
+      { systemId: 'none', name: 'No system named', count: 2 },
+    ]);
+  });
+});

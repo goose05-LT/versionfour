@@ -22,6 +22,10 @@ import {
   SORTS,
 } from './finding.js';
 import { worklist as planWorklist, summarise as summarisePlanWork } from './planWork.js';
+import {
+  filterSystems, filtering as systemsFiltering, groupByType as groupSystemsByType,
+  summarise as summariseSystems, tallySystems,
+} from './systemList.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -8452,7 +8456,9 @@ async function managePlanGroups() {
 // is the same shape in both places and two nearly-identical screens is how
 // they drift apart.
 
-state.raci = { teams: null, roles: null, systems: null };
+state.raci = {
+  teams: null, roles: null, systems: null, systemTypes: null, systemTeams: null,
+};
 
 async function teamOptions() {
   if (state.raci.teams) return state.raci.teams;
@@ -8464,14 +8470,36 @@ async function teamOptions() {
   return state.raci.teams;
 }
 
-async function systemOptions() {
-  if (state.raci.systems) return state.raci.systems;
-  try {
-    state.raci.systems = (await api('/api/accountability/systems')).systems;
-  } catch {
-    state.raci.systems = [];
+// The list, the kinds of thing a system can be, and the teams an area
+// can be. One request, because the screen needs all three before it can
+// draw a single filter and three requests is three chances to be half
+// drawn.
+//
+// The vocabulary comes from the server rather than being typed here as
+// well, so adding a fifteenth kind is one list in src/domain and not two
+// that drift.
+async function systemCatalogue() {
+  if (!state.raci.systems) {
+    try {
+      const got = await api('/api/accountability/systems');
+      state.raci.systems = got.systems ?? [];
+      state.raci.systemTypes = got.types ?? [];
+      state.raci.systemTeams = got.teams ?? [];
+    } catch {
+      state.raci.systems = [];
+      state.raci.systemTypes = [];
+      state.raci.systemTeams = [];
+    }
   }
-  return state.raci.systems;
+  return {
+    systems: state.raci.systems,
+    types: state.raci.systemTypes ?? [],
+    teams: state.raci.systemTeams ?? [],
+  };
+}
+
+async function systemOptions() {
+  return (await systemCatalogue()).systems;
 }
 
 async function roleOptions() {
@@ -9581,156 +9609,397 @@ async function renderCatalogue() {
   holder.replaceChildren(body);
 }
 
+// What somebody has asked of this list, kept while the tab is open.
+// Not in localStorage: a filter you cannot see the reason for, left on
+// from last week, is how a screen starts lying about what is there.
+state.systemsFilter = { q: '', category: [], teamId: [], showRetired: false };
+
 async function renderSystems() {
   const holder = $('admin-systems');
   holder.replaceChildren(text('p', 'Reading...', 'muted'));
-  let systems;
-  try {
-    state.raci.systems = null;
-    systems = await systemOptions();
-  } catch (err) {
-    toast(err.message, 'bad');
-    return;
-  }
+
+  state.raci.systems = null;
+  const catalogue = await systemCatalogue();
+  const { systems, types, teams } = catalogue;
 
   const admin = state.user?.role === 'admin';
+  const mine = state.systemsFilter;
   const body = document.createElement('div');
   body.append(text('h2', 'Systems'));
   body.append(text('p',
     'Where the work actually happens. A standard that names its system can be checked by somebody who has never seen it before.',
     'muted'));
 
-  if (!systems.length) {
-    body.append(cpEmpty('No systems yet',
-      'Nothing has been typed here, which is not the same as the work happening nowhere.'));
-  }
-
-  // A table rather than a row of chips. A vendor is a column, not a tag:
-  // reading down one column answers "what do we have from Microsoft", and
-  // the chips made every field look like the same kind of thing.
-  const card = document.createElement('div');
-  card.className = 'card flush';
-  const table = document.createElement('table');
-  const thead = document.createElement('thead');
-  const hr = document.createElement('tr');
-  for (const heading of ['System', 'Vendor', 'Knowledge', 'Named on', '']) hr.append(text('th', heading));
-  thead.append(hr);
-  table.append(thead);
-  const tbody = document.createElement('tbody');
-
-  for (const system of systems) {
-    const tr = document.createElement('tr');
-    if (system.retiredAt) tr.className = 'is-retired';
-
-    const nameCell = document.createElement('td');
-    const title = document.createElement('div');
-    title.className = 'who-line';
-    title.append(text('strong', system.name));
-    if (system.retiredAt) title.append(text('span', 'retired', 'chip warn'));
-    nameCell.append(title);
-    // What it is for, and where it is. Both are facts about the system
-    // rather than labels on it.
-    if (system.purpose) nameCell.append(text('div', system.purpose, 'muted'));
-    if (system.url) {
-      const link = document.createElement('a');
-      link.href = system.url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.textContent = system.url.replace(/^https?:\/\//, '');
-      link.className = 'mono';
-      const wrap = document.createElement('div');
-      wrap.append(link);
-      nameCell.append(wrap);
-    }
-    tr.append(nameCell);
-
-    tr.append(text('td', system.vendor ?? 'none recorded', system.vendor ? '' : 'muted'));
-
-    // Where the how-to lives. Nothing written down is a job rather than an
-    // error, and it is said in those words rather than left blank.
-    const knowCell = document.createElement('td');
-    const know = text('button',
-      system.knowledgeCount ? String(system.knowledgeCount) : 'nothing written',
-      system.knowledgeCount ? 'row-open' : 'row-open unwritten');
-    know.type = 'button';
-    know.addEventListener('click', () => openSystemLinks(system));
-    knowCell.append(know);
-    tr.append(knowCell);
-
-    // The count is the thing that decides whether it can be deleted, so it
-    // opens the list rather than just stating a number.
-    const usedCell = document.createElement('td');
-    if (system.linkCount > 0) {
-      const open = text('button', String(system.linkCount), 'row-open');
-      open.type = 'button';
-      open.addEventListener('click', () => showSystemUsage(system));
-      usedCell.append(open);
-    } else {
-      usedCell.append(text('span', 'nothing', 'muted'));
-    }
-    tr.append(usedCell);
-
-    const actions = document.createElement('td');
-    if (admin) {
-      const edit = text('button', 'Edit', 'small');
-      edit.type = 'button';
-      edit.addEventListener('click', () => editSystem(system));
-
-      const toggle = text('button', system.retiredAt ? 'Bring it back' : 'Retire', 'small');
-      toggle.type = 'button';
-      toggle.addEventListener('click', async () => {
-        try {
-          await api(`/api/accountability/systems/${system.id}`, {
-            method: 'PATCH', body: { version: system.version, retired: !system.retiredAt },
-          });
-          state.raci.systems = null;
-          renderSystems();
-        } catch (err) {
-          toast(err.message, 'bad');
-        }
-      });
-      actions.append(edit, toggle);
-
-      // Delete is only offered when nothing points at it. Where something
-      // does, the way out is to move those first, which is what the count
-      // opens. A system that was the evidence for a standard is part of
-      // why that standard says what it says.
-      if (system.linkCount === 0) {
-        const remove = text('button', 'Delete', 'small');
-        remove.type = 'button';
-        remove.addEventListener('click', async () => {
-          if (!window.confirm(`Delete "${system.name}"? Nothing points at it.`)) return;
-          try {
-            await api(`/api/accountability/systems/${system.id}`, { method: 'DELETE' });
-            state.raci.systems = null;
-            toast('System deleted', 'ok');
-            renderSystems();
-          } catch (err) {
-            toast(err.message, 'bad');
-          }
-        });
-        actions.append(remove);
-      }
-    }
-    tr.append(actions);
-    tbody.append(tr);
-  }
-
-  table.append(tbody);
-  card.append(table);
-  if (systems.length) body.append(card);
-
+  // At the top, before the list rather than under it.
+  //
+  // Glyn, 07/12/2026: "the new system button needs to be at the top."
+  // Under a table it is only findable by scrolling past everything you
+  // were not looking for, and it moves every time a system is added.
   if (admin) {
     const bar = document.createElement('div');
     bar.className = 'toolbar';
     const add = text('button', 'New system', 'primary');
     add.type = 'button';
-    add.addEventListener('click', () => editSystem(null));
+    add.addEventListener('click', () => editSystem(null, catalogue));
     bar.append(add);
     body.append(bar);
   }
 
+  if (!systems.length) {
+    body.append(cpEmpty('No systems yet',
+      'Nothing has been typed here, which is not the same as the work happening nowhere.'));
+    holder.replaceChildren(body);
+    return;
+  }
+
+  const note = text('p', '', 'muted');
+  const results = document.createElement('div');
+  const syncMenus = [];
+
+  const finder = document.createElement('div');
+  finder.className = 'finder-bar';
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'finder-search';
+  search.value = mine.q;
+  search.placeholder = 'Search the name, the vendor or what it is for';
+  search.addEventListener('input', () => { mine.q = search.value; redraw(); });
+  finder.append(search);
+  finder.append(note);
+
+  const clear = cpButton('Clear', () => {
+    mine.q = '';
+    mine.category = [];
+    mine.teamId = [];
+    search.value = '';
+    redraw();
+  }, 'small finder-clear');
+  finder.append(clear);
+
+  // Retired systems are out by default and the box says how many, so
+  // the number on the screen and the number in the table agree.
+  const retiredWrap = document.createElement('label');
+  retiredWrap.className = 'inline';
+  const retiredBox = document.createElement('input');
+  retiredBox.type = 'checkbox';
+  retiredBox.checked = mine.showRetired;
+  retiredBox.addEventListener('change', () => {
+    mine.showRetired = retiredBox.checked;
+    redraw();
+  });
+  retiredWrap.append(retiredBox, text('span', ' Show retired'));
+  if (systems.some((system) => system.retiredAt)) finder.append(retiredWrap);
+
+  const menus = document.createElement('div');
+  menus.className = 'filter-row';
+
+  body.append(finder, menus, results);
+
+  function redraw() {
+    const tally = tallySystems(systems, { types, showRetired: mine.showRetired });
+    const shown = filterSystems(systems, mine);
+    note.textContent = summariseSystems(systems, mine, shown.length);
+    clear.hidden = !systemsFiltering(mine);
+    for (const sync of syncMenus) sync();
+
+    if (!shown.length) {
+      results.replaceChildren(cpEmpty('Nothing matches that',
+        'There are systems here, just none answering this.'));
+      return;
+    }
+    results.replaceChildren(systemsTable(groupSystemsByType(shown, types), {
+      admin, catalogue, tally,
+    }));
+  }
+
+  // Built once, after redraw exists, because a menu's onChange calls it.
+  const addMenu = (field, label, options) => {
+    if (options.length < 2) return;
+    const menu = filterMenu({
+      label,
+      options,
+      selected: () => mine[field],
+      onChange: (values) => { mine[field] = values; redraw(); },
+    });
+    syncMenus.push(menu.sync);
+    menus.append(menu.el);
+  };
+
+  const first = tallySystems(systems, { types, showRetired: mine.showRetired });
+  addMenu('category', 'Type', first.types.map((t) => ({
+    value: t.value, name: t.name, count: t.count,
+  })));
+  addMenu('teamId', 'Area', first.teams.map((t) => ({
+    value: t.value, name: t.name, count: t.count,
+  })));
+
+  redraw();
   holder.replaceChildren(body);
+}
+
+// One table, filed into bands by type, rather than one table per type.
+// The column headings are the questions; repeating them above every
+// group would be the same five words eight times down a short page.
+function systemsTable(groups, { admin, catalogue }) {
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  table.className = 'banded';
+  const thead = document.createElement('thead');
+  const hr = document.createElement('tr');
+  const headings = ['System', 'Area', 'Vendor', 'Documents', 'Links', 'Named on', ''];
+  for (const heading of headings) hr.append(text('th', heading));
+  thead.append(hr);
+  table.append(thead);
+
+  const tbody = document.createElement('tbody');
+
+  for (const group of groups) {
+    // Always, even when there is only one. A single band saying
+    // "Nobody has said what kind, 12" is the honest version of twelve
+    // rows each wearing the same warning chip.
+    const band = document.createElement('tr');
+    band.className = 'band';
+    const cell = text('th', group.name);
+    cell.colSpan = headings.length;
+    cell.append(text('span', String(group.systems.length), 'chip'));
+    band.append(cell);
+    tbody.append(band);
+
+    for (const system of group.systems) {
+      tbody.append(systemRow(system, { admin, catalogue }));
+    }
+  }
+
+  table.append(tbody);
+  card.append(table);
+  return card;
+}
+
+function systemRow(system, { admin, catalogue }) {
+  const tr = document.createElement('tr');
+  if (system.retiredAt) tr.className = 'is-retired';
+
+  const nameCell = document.createElement('td');
+  const title = document.createElement('div');
+  title.className = 'who-line';
+  title.append(text('strong', system.name));
+  if (system.retiredAt) title.append(text('span', 'retired', 'chip warn'));
+  // No type chip here. The band one row up has already said it, and on
+  // the day this shipped nothing had been classified, so a chip would
+  // have been the same warning twelve times down a short page. The same
+  // noise that came off the Security table last week.
+  nameCell.append(title);
+  // What it is for, and where it is. Both are facts about the system
+  // rather than labels on it.
+  if (system.purpose) nameCell.append(text('div', system.purpose, 'muted'));
+  if (system.url) {
+    const link = document.createElement('a');
+    link.href = system.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = system.url.replace(/^https?:\/\//, '');
+    link.className = 'mono';
+    const wrap = document.createElement('div');
+    wrap.append(link);
+    nameCell.append(wrap);
+  }
+  tr.append(nameCell);
+
+  // Whose area it is. Nobody having said is a job, and it says so in
+  // those words rather than leaving the cell blank.
+  tr.append(text('td', system.teamName ?? 'not said', system.teamName ? '' : 'muted'));
+
+  tr.append(text('td', system.vendor ?? 'none recorded', system.vendor ? '' : 'muted'));
+
+  // The documents that name this system, split, because a how-to that
+  // is true everywhere and one written about a single client are read
+  // by different people for different reasons.
+  //
+  // Glyn, 07/12/2026: "Knowledge Columns should have a count of
+  // knowledge articles or client articles that are there and when you
+  // select it it takes you to the KB section filtering by that system."
+  const docsCell = document.createElement('td');
+  const ours = system.universalDocumentCount ?? 0;
+  const theirs = system.clientDocumentCount ?? 0;
+  if (!ours && !theirs) {
+    docsCell.append(text('span', 'none name it', 'muted'));
+  } else {
+    if (ours) {
+      const open = text('button', `${ours} knowledge`, 'row-open');
+      open.type = 'button';
+      open.title = 'Open Knowledge, filtered to this system';
+      open.addEventListener('click', () => showKnowledgeForSystem(system));
+      docsCell.append(open);
+    }
+    if (theirs) {
+      // Not to Knowledge: a document written about one client lives on
+      // that client's page, and there is no screen listing those across
+      // every client. The list is the honest way in.
+      const open = text('button', `${theirs} client`, 'row-open');
+      open.type = 'button';
+      open.title = 'List the client documents that name this system';
+      open.addEventListener('click', () => openSystemDocuments(system));
+      docsCell.append(open);
+    }
+  }
+  tr.append(docsCell);
+
+  // Where the how-to lives, which is a different question again: what
+  // somebody wrote on the system record itself.
+  const knowCell = document.createElement('td');
+  const know = text('button',
+    system.knowledgeCount ? String(system.knowledgeCount) : 'nothing written',
+    system.knowledgeCount ? 'row-open' : 'row-open unwritten');
+  know.type = 'button';
+  know.addEventListener('click', () => openSystemLinks(system));
+  knowCell.append(know);
+  tr.append(knowCell);
+
+  // The count is the thing that decides whether it can be deleted, so it
+  // opens the list rather than just stating a number.
+  const usedCell = document.createElement('td');
+  if (system.linkCount > 0) {
+    const open = text('button', String(system.linkCount), 'row-open');
+    open.type = 'button';
+    open.addEventListener('click', () => showSystemUsage(system));
+    usedCell.append(open);
+  } else {
+    usedCell.append(text('span', 'nothing', 'muted'));
+  }
+  tr.append(usedCell);
+
+  const actions = document.createElement('td');
+  if (admin) {
+    const edit = text('button', 'Edit', 'small');
+    edit.type = 'button';
+    edit.addEventListener('click', () => editSystem(system, catalogue));
+
+    const toggle = text('button', system.retiredAt ? 'Bring it back' : 'Retire', 'small');
+    toggle.type = 'button';
+    toggle.addEventListener('click', async () => {
+      try {
+        await api(`/api/accountability/systems/${system.id}`, {
+          method: 'PATCH', body: { version: system.version, retired: !system.retiredAt },
+        });
+        state.raci.systems = null;
+        renderSystems();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    });
+    actions.append(edit, toggle);
+
+    // Delete is only offered when nothing points at it. Where something
+    // does, the way out is to move those first, which is what the count
+    // opens. A system that was the evidence for a standard is part of
+    // why that standard says what it says.
+    if (system.linkCount === 0) {
+      const remove = text('button', 'Delete', 'small');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm(`Delete "${system.name}"? Nothing points at it.`)) return;
+        try {
+          await api(`/api/accountability/systems/${system.id}`, { method: 'DELETE' });
+          state.raci.systems = null;
+          toast('System deleted', 'ok');
+          renderSystems();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      actions.append(remove);
+    }
+  }
+  tr.append(actions);
+  return tr;
+}
+
+// A count on one screen that lands you on the rows behind it on another.
+// The filter is set before the view is shown, because loadKnowledge
+// draws the finder from that state and setting it afterwards would mean
+// a frame of the unfiltered list.
+function showKnowledgeForSystem(system) {
+  const mine = finderState('knowledge');
+  mine.q = '';
+  for (const field of FINDER_FIELDS) mine[field] = [];
+  mine.systemId = [String(system.id)];
+  showView('knowledge');
+}
+
+// The client documents that name a system. Named rather than counted,
+// and each one a link into the client it belongs to, because the count
+// on the Systems screen is only worth clicking if it goes somewhere.
+async function openSystemDocuments(system) {
+  const body = document.createElement('div');
+  body.append(text('p', 'Reading...', 'muted'));
+  openModal(`Documents naming ${system.name}`, body, { wide: true });
+
+  let documents;
+  try {
+    documents = (await api(`/api/accountability/systems/${system.id}/documents`)).documents;
+  } catch (err) {
+    body.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const client = documents.filter((doc) => doc.scope === 'client');
+  const universal = documents.filter((doc) => doc.scope !== 'client');
+
+  body.replaceChildren();
+  body.append(text('p',
+    'Written elsewhere and filed against this system. Which is not the same as the links written on the system itself.',
+    'muted'));
+
+  if (!documents.length) {
+    body.append(cpEmpty('Nothing names it',
+      'No document says it is about this system, which is not the same as nobody knowing how it works.'));
+    return;
+  }
+
+  // Real anchors through openable, so middle click still opens a tab.
+  // A div with a click handler is the one thing the house rule about
+  // middle clicking rules out.
+  const section = (heading, rows, href, open) => {
+    if (!rows.length) return;
+    body.append(text('h3', heading, 'sub'));
+    const list = document.createElement('div');
+    list.className = 'doc-list';
+    for (const doc of rows) {
+      const el = document.createElement('a');
+      el.className = 'doc clickable';
+      const line = document.createElement('div');
+      line.className = 'doc-head';
+      line.append(text('span', doc.title, 'doc-title'));
+      if (doc.status === 'draft') line.append(text('span', 'draft', 'chip warn'));
+      if (doc.domainName) line.append(text('span', doc.domainName, 'chip'));
+      el.append(line);
+      // Only for the ones that belong to a client. A universal document
+      // is owned by our own company's row so that access has something
+      // to check, and that row is not a fact about the document: it
+      // does not appear on any other screen and must not appear here.
+      if (doc.scope === 'client' && doc.clientName) {
+        el.append(text('div', doc.clientName, 'muted'));
+      }
+      openable(el, href(doc), () => { closeModal(); open(doc); });
+      list.append(el);
+    }
+    body.append(list);
+  };
+
+  section(
+    'Written about one client', client,
+    (doc) => routeHref('clients', doc.clientId, 'documents', doc.id),
+    (doc) => openClient(doc.clientId, 'documents', doc.id),
+  );
+  section(
+    'True everywhere', universal,
+    (doc) => routeHref('knowledge', doc.id),
+    (doc) => {
+      showView('knowledge', { load: false });
+      openDocument(doc.id, { paneId: 'knowledge-pane', back: () => loadKnowledge() });
+    },
+  );
 }
 
 // --- where the how-to lives --------------------------------------------------
@@ -10111,7 +10380,8 @@ function openSubjectButton(subjectType, subjectId) {
   return button;
 }
 
-async function editSystem(system) {
+async function editSystem(system, catalogue = null) {
+  const known = catalogue ?? await systemCatalogue();
   const body = document.createElement('div');
   body.className = 'form';
   const fields = {};
@@ -10131,6 +10401,39 @@ async function editSystem(system) {
     fields[key] = input;
   }
 
+  // What kind of thing it is, and whose area it is. Both start at
+  // "nobody has said", which is a real answer and the one every system
+  // that existed before these fields did still gives.
+  const pick = (label, options, value, hint) => {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const select = document.createElement('select');
+    const blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = 'Nobody has said';
+    select.append(blank);
+    for (const option of options) {
+      const el = document.createElement('option');
+      el.value = String(option.value);
+      el.textContent = option.name;
+      if (String(option.value) === String(value ?? '')) el.selected = true;
+      select.append(el);
+    }
+    wrap.append(select);
+    if (hint) wrap.append(text('span', hint, 'muted'));
+    body.append(wrap);
+    return select;
+  };
+
+  const category = pick('Type',
+    (known.types ?? []).map((t) => ({ value: t.key, name: t.name })),
+    system?.category,
+    'What the tool is. Used to file this list into groups.');
+  const team = pick('Area',
+    (known.teams ?? []).map((t) => ({ value: t.id, name: t.name })),
+    system?.teamId,
+    'Whose area it is. A team rather than a technology domain, because a quoting platform belongs to a part of the business and not to a layer of the stack.');
+
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
   const save = text('button', system ? 'Save' : 'Add it');
@@ -10143,6 +10446,13 @@ async function editSystem(system) {
       vendor: fields.vendor.value.trim() || null,
       purpose: fields.purpose.value.trim() || null,
       url: fields.url.value.trim() || null,
+      // Sent on every save, empty included, because the store reads
+      // "the key is here" as the instruction to write it. Leaving it
+      // out is how clearing a field turns into a field that would not
+      // clear, which is exactly the bug the comment above updateSystem
+      // is about.
+      category: category.value || null,
+      teamId: team.value || null,
     };
     try {
       if (system) {
@@ -10912,7 +11222,7 @@ function finderState(key) {
     state.finders[key] = {
       // A list each, because every one of these is now a menu you
       // can tick more than one box in. Empty is no filter.
-      q: '', domainId: [], kind: [], tag: [], flag: [], siteId: [],
+      q: '', domainId: [], kind: [], tag: [], flag: [], siteId: [], systemId: [],
       // Which column the table is sorted by. Per list rather than
       // global: sorting a client's documentation by site is a useful
       // thing to do and a meaningless one in Knowledge.
@@ -10935,7 +11245,7 @@ function finderShowsChrome(n) {
   return n >= FINDER_CHROME_FROM;
 }
 
-const FINDER_FIELDS = ['domainId', 'kind', 'tag', 'flag', 'siteId'];
+const FINDER_FIELDS = ['domainId', 'kind', 'tag', 'flag', 'siteId', 'systemId'];
 
 function finderFiltering(mine) {
   if (mine.q.trim()) return true;
@@ -11386,6 +11696,23 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
 
     results.replaceChildren();
 
+    // A short list gets no search box and no menus, because under nine
+    // documents the whole thing is on the screen either way. A filter
+    // set from somewhere else still applies to it though, and a list
+    // quietly hiding rows with nothing on the screen saying so is the
+    // one thing worse than no filter at all. So it says so.
+    if (!chrome && filtering) {
+      const line = document.createElement('div');
+      line.className = 'toolbar';
+      line.append(text('span', `Filtered to ${rows.length} of ${documents.length}.`, 'muted'));
+      line.append(cpButton('Show all', () => {
+        mine.q = '';
+        for (const field of FINDER_FIELDS) mine[field] = [];
+        redraw();
+      }, 'small'));
+      results.append(line);
+    }
+
     if (!rows.length) {
       results.append(cpEmpty(
         'Nothing matches that',
@@ -11533,6 +11860,12 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     })));
     addMenu('kind', 'Kind', tally.kinds.map((kind) => ({
       value: kind.key, name: kindName(kind.key), count: kind.count,
+    })));
+    // Which tool the document is about. This is the menu the Systems
+    // screen in Admin points at: a count there is only worth clicking
+    // if it lands you on the documents behind it.
+    addMenu('systemId', 'System', tally.systems.map((system) => ({
+      value: system.systemId, name: system.name, count: system.count,
     })));
     // Every tag, not the first twelve. A list that was too long to
     // put on the page is the list a menu was for, and the menu
