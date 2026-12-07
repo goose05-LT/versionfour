@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 
-import { asAgreements } from '../src/connectors/halo/haloConnector.js';
+import { asAgreements, contractIsLive } from '../src/connectors/halo/haloConnector.js';
 
 // Glyn, 07/12/2026: "other msps might use connectwise etc so dont rely on
 // the psa for this. the mappings help."
@@ -60,6 +60,16 @@ describe('a PSA agreement, in the shape the plan map reads', () => {
     assert.equal(asAgreements([contract({ active: true })])[0].active, true);
   });
 
+  test('an agreement that has ended comes through, and comes through ended', () => {
+    // Dropped would be wrong. "They used to be on Premium" is a different
+    // fact from "they were never on anything", and the screen says which.
+    const [row] = asAgreements([contract({ active: false, status: 'Expired', endDate: '2026-09-16T00:00:00' })]);
+    assert.equal(row.active, false);
+    assert.equal(row.status, 'Expired');
+    assert.equal(row.endDate, '2026-09-16T00:00:00');
+    assert.equal(row.subtypeKey, '5', 'still readable, just not current');
+  });
+
   test('nothing in comes back as nothing out', () => {
     assert.deepEqual(asAgreements([]), []);
     assert.deepEqual(asAgreements(), []);
@@ -95,5 +105,47 @@ describe('the mapping key', () => {
   test('no type and no subtype is still one definite key', () => {
     const [row] = asAgreements([contract({ agreementTypeId: null, agreementSubtype: null })]);
     assert.equal(pairKey(row.typeKey, row.subtypeKey), '::');
+  });
+});
+
+describe('whether a Halo contract is actually running', () => {
+  // The bug this exists to stop, found by the preview on 07/12/2026 before
+  // anything was written: Halo's `active` means the record has not been
+  // archived, not that the agreement is in force. Five of Lindentech's own
+  // clients had an ended agreement flagged active, every one of them
+  // because they had moved to a new plan, so reading `active` alone would
+  // have put each of them back on the plan they had just left.
+
+  test('a running agreement is live', () => {
+    assert.equal(contractIsLive({ active: true, expired: false, contract_status: 'Active' }), true);
+  });
+
+  test('HEL004, ended 16/09/2026, is not live however active it says it is', () => {
+    assert.equal(contractIsLive({
+      active: true, expired: true, contract_status: 'Expired',
+    }), false);
+  });
+
+  test('the status word alone is enough, in case expired is not set', () => {
+    assert.equal(contractIsLive({ active: true, expired: false, contract_status: 'Expired' }), false);
+    assert.equal(contractIsLive({ active: true, expired: false, contract_status: ' expired ' }), false);
+  });
+
+  test('an archived record is not live either', () => {
+    assert.equal(contractIsLive({ active: false, expired: false, contract_status: 'Active' }), false);
+  });
+
+  test('a draft or blank status is left alone, because that is not our call', () => {
+    // Halo leaves contract_status blank on agreements nobody has finished
+    // setting up. Those are live as far as this is concerned: guessing
+    // otherwise would silently drop a client who does have an agreement.
+    assert.equal(contractIsLive({ active: true, expired: false, contract_status: ' ' }), true);
+    assert.equal(contractIsLive({ active: true, expired: false, contract_status: 'Draft' }), true);
+    assert.equal(contractIsLive({ active: true, expired: false }), true);
+  });
+
+  test('nothing at all is not live', () => {
+    assert.equal(contractIsLive(), false);
+    assert.equal(contractIsLive({}), false);
   });
 });

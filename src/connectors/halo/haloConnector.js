@@ -382,7 +382,9 @@ export function createHaloConnector(config) {
         // Kept because it is genuinely useful and is what the old code
         // mistook for the contract type.
         labourType: row.contracttype_name ?? null,
-        active: row.active === true,
+        active: contractIsLive(row),
+        expired: row.expired === true,
+        endDate: row.end_date ?? null,
         status: row.contract_status ?? null,
       };
     });
@@ -477,6 +479,21 @@ export function createHaloConnector(config) {
 
 // --- pure shaping, exported separately so it can be unit tested -------------
 
+// Whether a Halo contract is running now, which is not what Halo's `active`
+// says. Measured against the live tenant on 07/12/2026: HEL004, which ended
+// on 16/09/2026, comes back as active true, expired true, status Expired.
+// `active` means the record has not been archived.
+//
+// Five of Lindentech's own clients were in exactly that state, every one of
+// them because they had moved to a new agreement, so reading `active` alone
+// would have put each of them back on the plan they had just left. Liveness
+// is `expired`, confirmed by the status word.
+export function contractIsLive(row = {}) {
+  return row.active === true
+    && row.expired !== true
+    && String(row.contract_status ?? '').trim().toLowerCase() !== 'expired';
+}
+
 // Halo contracts in the shape every PSA connector answers in.
 //
 // The contract this fulfils, which the next PSA connector implements too:
@@ -511,7 +528,11 @@ export function asAgreements(contracts = []) {
       typeName: typeKey === null ? null : (row.agreementType ?? null),
       subtypeKey,
       subtypeName: subtypeKey === null ? null : (row.agreementSubtypeName ?? null),
+      // Running now, not merely on file. An agreement that has ended is
+      // carried through rather than dropped, because "they used to be on
+      // Premium" is a different fact from "they were never on anything".
       active: row.active === true,
+      endDate: row.endDate ?? null,
       status: row.status ?? null,
     };
   });
