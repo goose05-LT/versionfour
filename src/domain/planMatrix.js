@@ -206,13 +206,23 @@ export function buildMatrix({ plans = [], groups = [], features = [], values = [
       const value = byCell.get(cellKey(plan.id, feature.id));
       if (!value) {
         undecided += 1;
-        return { planId: plan.id, included: null, detail: null, cadence: null, decided: false };
+        return {
+          planId: plan.id,
+          included: null,
+          detail: null,
+          cadence: null,
+          graceDays: null,
+          decided: false,
+        };
       }
       return {
         planId: plan.id,
         included: value.included,
         detail: value.detail ?? null,
         cadence: value.cadence ?? null,
+        // Null means the cadence's own default grace applies. Zero is a
+        // real answer and means none, so this cannot use `??` to a number.
+        graceDays: value.graceDays ?? null,
         decided: true,
       };
     });

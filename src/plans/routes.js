@@ -501,12 +501,23 @@ router.delete('/feature-links/:id', requireAdmin, async (req, res, next) => {
 // which is deliberately not the same as a cross.
 router.put('/:planId/features/:featureId', requireAdmin, async (req, res, next) => {
   try {
-    const { included, cadence } = req.body ?? {};
+    const { included, cadence, graceDays } = req.body ?? {};
     if (included && !INCLUSION.has(included)) {
       return bad(res, 'included must be yes, no, optional, addon, payg, quoted or project');
     }
     if (cadence && !isCadence(cadence)) {
       return bad(res, `${cadence} is not a period this knows about.`);
+    }
+    // Blank means the cadence's own default. Zero is a real answer, so it
+    // is checked as a number rather than for truthiness.
+    if (graceDays !== null && graceDays !== undefined && graceDays !== '') {
+      const days = Number(graceDays);
+      if (!Number.isInteger(days) || days < 0 || days > 365) {
+        return bad(res, 'the grace is a whole number of days, from 0 to 365');
+      }
+    }
+    if (graceDays && !cadence) {
+      return bad(res, 'a grace only means something where there is a period to be late against');
     }
     const value = await planStore.setValue(
       req.user.tenantId, req.params.planId, req.params.featureId, req.body ?? {},

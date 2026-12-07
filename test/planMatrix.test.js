@@ -762,3 +762,77 @@ describe('whatClientGets carries the group', () => {
     assert.equal(rows[0].decided, false);
   });
 });
+
+// How often, and how late it can run before the service record says
+// overdue. Both live on the cell, both travel with it, and zero grace is
+// a real answer that must not read as "nobody said".
+describe('the period and its grace ride on the cell', () => {
+  const PERIODIC = [
+    { planId: 'p1', featureId: 'f2', included: 'yes', cadence: 'quarterly' },
+    { planId: 'p2', featureId: 'f2', included: 'yes', cadence: 'monthly', graceDays: 0 },
+    { planId: 'p2', featureId: 'f3', included: 'yes' },
+  ];
+
+  it('carries how often on a cell that has one', () => {
+    const matrix = buildMatrix({
+      plans: PLANS, groups: GROUPS, features: FEATURES, values: PERIODIC,
+    });
+    const row = matrix.groups
+      .flatMap((g) => g.rows)
+      .find((r) => r.featureId === 'f2');
+    assert.equal(row.cells[0].cadence, 'quarterly');
+    assert.equal(row.cells[1].cadence, 'monthly');
+  });
+
+  it('keeps a grace of zero apart from nobody having said', () => {
+    const matrix = buildMatrix({
+      plans: PLANS, groups: GROUPS, features: FEATURES, values: PERIODIC,
+    });
+    const row = matrix.groups
+      .flatMap((g) => g.rows)
+      .find((r) => r.featureId === 'f2');
+    // p1 said quarterly and nothing about grace: that is the default.
+    assert.equal(row.cells[0].graceDays, null);
+    // p2 said none, which is a decision and not an absence.
+    assert.equal(row.cells[1].graceDays, 0);
+  });
+
+  it('says nothing on a cell nobody has decided', () => {
+    const matrix = buildMatrix({
+      plans: PLANS, groups: GROUPS, features: FEATURES, values: PERIODIC,
+    });
+    const row = matrix.groups
+      .flatMap((g) => g.rows)
+      .find((r) => r.featureId === 'f1');
+    assert.equal(row.cells[0].cadence, null);
+    assert.equal(row.cells[0].graceDays, null);
+    assert.equal(row.cells[0].decided, false);
+  });
+
+  it('hands both to the client through their plan', () => {
+    const gets = whatClientGets({
+      clientPlans: [{ planId: 'p2' }],
+      plans: PLANS,
+      features: FEATURES,
+      values: PERIODIC,
+    });
+    const mfa = gets.find((f) => f.featureId === 'f2');
+    assert.equal(mfa.cadence, 'monthly');
+    assert.equal(mfa.graceDays, 0);
+  });
+
+  it('an override answers whether, so the period survives it', () => {
+    const gets = whatClientGets({
+      clientPlans: [{ planId: 'p2' }],
+      plans: PLANS,
+      features: FEATURES,
+      values: PERIODIC,
+      overrides: [{ featureId: 'f2', included: 'no', reason: 'they do it themselves' }],
+    });
+    const mfa = gets.find((f) => f.featureId === 'f2');
+    assert.equal(mfa.included, 'no');
+    assert.equal(mfa.origin, 'override');
+    assert.equal(mfa.cadence, 'monthly');
+    assert.equal(mfa.graceDays, 0);
+  });
+});

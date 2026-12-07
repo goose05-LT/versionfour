@@ -5549,6 +5549,30 @@ async function editCell(planId, row, cell) {
   }
   periodWrap.append(period);
 
+  // How late it can run before the service record calls it overdue. Blank
+  // means the sensible default for that period, which is what nearly every
+  // row wants. It is here rather than hard coded because a quarterly review
+  // slipping a fortnight is normal and a monthly backup check slipping a
+  // fortnight is not.
+  const graceWrap = document.createElement('label');
+  graceWrap.append(text('span', 'Grace in days, before it counts as overdue'));
+  const grace = document.createElement('input');
+  grace.type = 'number';
+  grace.min = '0';
+  grace.max = '365';
+  grace.value = Number.isInteger(cell.graceDays) ? String(cell.graceDays) : '';
+  grace.placeholder = 'the usual for that period';
+  graceWrap.append(grace);
+  // A grace with no period to be late against is meaningless, and the
+  // route refuses it. Say so here rather than letting somebody type a
+  // number and find out on save.
+  const sayGrace = () => {
+    grace.disabled = !period.value;
+    if (!period.value) grace.value = '';
+  };
+  period.addEventListener('change', sayGrace);
+  sayGrace();
+
   const detailWrap = document.createElement('label');
   detailWrap.append(text('span', 'Detail, where a tick is not specific enough'));
   const detail = document.createElement('input');
@@ -5556,7 +5580,7 @@ async function editCell(planId, row, cell) {
   detail.placeholder = 'Business Premium, up to 10 devices';
   detailWrap.append(detail);
 
-  body.append(wrap, periodWrap, detailWrap);
+  body.append(wrap, periodWrap, graceWrap, detailWrap);
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -5570,6 +5594,9 @@ async function editCell(planId, row, cell) {
         body: {
           included: select.value || null,
           cadence: period.value || null,
+          // Blank means the default for the period. Zero means none, and
+          // has to survive as a number rather than fall through to blank.
+          graceDays: grace.value === '' ? null : Number(grace.value),
           detail: detail.value.trim() || null,
         },
       });
