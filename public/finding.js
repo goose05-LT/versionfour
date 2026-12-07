@@ -143,26 +143,51 @@ export function hasFlag(document_, flag) {
   return true;
 }
 
+// Every filter holds either one value or a list of them, on the same
+// key. Glyn, 07/12/2026: "Perhaps better to have a drop down filter
+// where you can select multiple filter options?"
+//
+// Within one filter the values are an or. Network and Backup means
+// documents in either, because a document in both is a thing no
+// document can be, and so is a menu that always returns nothing.
+// Between filters it stays an and: Network and overdue means the
+// overdue network documents.
+function chosen(value) {
+  if (Array.isArray(value)) {
+    return value.filter((v) => v !== null && v !== undefined && v !== '');
+  }
+  if (value === null || value === undefined || value === '') return [];
+  return [value];
+}
+
 export function findDocuments(documents = [], filter = {}) {
   const term = String(filter.q ?? '').trim().toLowerCase();
+  const domainIds = chosen(filter.domainId);
+  const kinds = chosen(filter.kind);
+  const tags = chosen(filter.tag);
+  const flags = chosen(filter.flag);
+  const siteIds = chosen(filter.siteId);
   const rows = [];
 
   for (const document_ of documents) {
-    if (filter.domainId) {
+    if (domainIds.length) {
       // "none" is a filter and not an absence: somebody looking for
       // what nobody has filed yet is doing housekeeping.
       const mine = document_.domainId ?? 'none';
-      if (mine !== filter.domainId) continue;
+      if (!domainIds.includes(mine)) continue;
     }
-    if (filter.kind && document_.kind !== filter.kind) continue;
-    if (filter.tag && !(document_.tags ?? []).includes(filter.tag)) continue;
-    if (filter.flag && !hasFlag(document_, filter.flag)) continue;
-    if (filter.siteId) {
+    if (kinds.length && !kinds.includes(document_.kind)) continue;
+    if (tags.length) {
+      const mine = document_.tags ?? [];
+      if (!tags.some((tag) => mine.includes(tag))) continue;
+    }
+    if (flags.length && !flags.some((flag) => hasFlag(document_, flag))) continue;
+    if (siteIds.length) {
       // 'whole' is a filter and not an absence. A document with no
       // site is about the whole client, which is a thing somebody
       // deliberately looks for on a client with six sites.
       const mine = document_.siteId ?? 'whole';
-      if (mine !== filter.siteId) continue;
+      if (!siteIds.includes(mine)) continue;
     }
 
     if (!term) {

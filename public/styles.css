@@ -1693,17 +1693,6 @@ button.tag.clickable { cursor: pointer; }
 
 .tag.on .n { opacity: 1; }
 
-/* Between the kinds and the tags, which are two different questions
-   on one row. */
-
-.tag-split {
-  width: 1px;
-  align-self: stretch;
-  min-height: 16px;
-  background: var(--border-strong);
-  margin: 0 4px;
-}
-
 button.tag.warn { color: var(--warn); border-color: var(--warn-bg); background: var(--warn-bg); }
 
 button.tag.bad { color: var(--bad); border-color: var(--bad-bg); background: var(--bad-bg); }
@@ -4005,9 +3994,7 @@ button.quiet:hover { color: var(--bad); }
   .doc-tools,
   .prereq-add,
   .finder-bar,
-  .finder-domains,
-  .finder-flags,
-  .finder-more,
+  .filter-row,
   #toasts,
   #modal-backdrop,
   #signin { display: none !important; }
@@ -4285,9 +4272,147 @@ button.quiet:hover { color: var(--bad); }
 
 .doc-exceptions { margin: 10px 0; }
 
-/* display: flex beats the browser's own [hidden] rule, so a chip row
-   told to hide stays on the screen without this. */
+/* display: flex beats the browser's own [hidden] rule, so a row told
+   to hide stays on the screen without this. */
 .tag-row[hidden] { display: none; }
+
+/* The filters, as menus rather than as four rows of chips.
+ *
+ * Glyn, 07/12/2026: "I dont like the fill filters as it is quite
+ * noisy and lots of choices. Perhaps better to have a drop down
+ * filter where you can select multiple filter options?"
+ *
+ * Closed, a filter costs one button. Open, it is a list of tick
+ * boxes with the counts lined up down the right. */
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0 0 10px;
+}
+
+.filter-menu { position: relative; }
+
+.filter-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunk);
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 280px;
+}
+
+/* The name of the filter and what has been answered, on one line.
+   A tag long enough to push the arrow off the button is cut rather
+   than allowed to set the width of the row. */
+.filter-says { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Drawn here rather than as a character in the markup, so the
+   button's text is only ever the filter and its answer. */
+.filter-trigger::after {
+  content: '';
+  flex: none;
+  width: 0;
+  height: 0;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid currentColor;
+  opacity: 0.6;
+}
+
+.filter-trigger:hover { border-color: var(--border-strong); color: var(--ink); }
+
+.filter-trigger.on {
+  background: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.filter-menu.open .filter-trigger { border-color: var(--accent); }
+.filter-menu.open .filter-trigger::after { transform: rotate(180deg); }
+
+.filter-panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 220px;
+  /* Never wider than the screen it has to fit on, whatever the
+     longest tag in it is. */
+  max-width: min(320px, calc(100vw - 24px));
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.filter-panel[hidden] { display: none; }
+
+/* Tall enough to show about eight answers, so a menu of fourteen
+   domains reads as a list you scroll and not as a page takeover. */
+.filter-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.filter-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.filter-option[hidden] { display: none; }
+.filter-option:hover { background: var(--surface-sunk); color: var(--ink); }
+.filter-option input { width: auto; margin: 0; flex: none; cursor: pointer; }
+.filter-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+
+/* Down the right, lined up, so the sizes of the piles can be read
+   without reading the names beside them. */
+.filter-option .n {
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-find { margin-bottom: 6px; font-size: 13px; }
+
+.filter-none {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 5px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--accent-text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-none:hover { color: var(--accent-strong); }
+.filter-none[hidden] { display: none; }
 
 /* A row that states a fact rather than opening something. The
    standards nobody adopted for this client are real information and

@@ -10717,7 +10717,6 @@ function documentChips(document_) {
 const FINDER_CHROME_FROM = 9;
 const FINDER_OPEN_TO = 25;
 const FINDER_MORE_FROM = 26;
-const FINDER_TAGS_SHOWN = 12;
 
 state.finders = {};
 
@@ -10756,7 +10755,9 @@ function setFinderView(view) {
 function finderState(key) {
   if (!state.finders[key]) {
     state.finders[key] = {
-      q: '', domainId: '', kind: '', tag: '', flag: '', siteId: '',
+      // A list each, because every one of these is now a menu you
+      // can tick more than one box in. Empty is no filter.
+      q: '', domainId: [], kind: [], tag: [], flag: [], siteId: [],
       // Which column the table is sorted by. Per list rather than
       // global: sorting a client's documentation by site is a useful
       // thing to do and a meaningless one in Knowledge.
@@ -10779,9 +10780,189 @@ function finderShowsChrome(n) {
   return n >= FINDER_CHROME_FROM;
 }
 
+const FINDER_FIELDS = ['domainId', 'kind', 'tag', 'flag', 'siteId'];
+
 function finderFiltering(mine) {
-  return Boolean(mine.q.trim() || mine.domainId || mine.kind || mine.tag
-    || mine.flag || mine.siteId);
+  if (mine.q.trim()) return true;
+  return FINDER_FIELDS.some((field) => (mine[field] ?? []).length > 0);
+}
+
+// One filter, as a button that opens a list of tick boxes.
+//
+// Glyn, 07/12/2026: "I dont like the fill filters as it is quite
+// noisy and lots of choices. Perhaps better to have a drop down
+// filter where you can select multiple filter options?"
+//
+// The chips said every answer at once: four rows of them above a
+// client with two hundred documents, and most of them never clicked.
+// A closed menu says the name of the question and what you have
+// answered, which is the only part worth permanent room on the page.
+//
+// Ticking a box filters immediately and leaves the menu open, because
+// the reason to have a menu at all is picking more than one thing.
+
+let filterMenusWired = false;
+
+function closeFilterMenu(menu) {
+  menu.classList.remove('open');
+  const trigger = menu.querySelector('.filter-trigger');
+  const panel = menu.querySelector('.filter-panel');
+  if (trigger) trigger.setAttribute('aria-expanded', 'false');
+  if (panel) panel.hidden = true;
+}
+
+// One listener for the whole application rather than one per menu.
+// Menus are built and thrown away on every screen, and a listener
+// added per menu is a listener left behind per menu.
+function wireFilterMenus() {
+  if (filterMenusWired) return;
+  filterMenusWired = true;
+  document.addEventListener('click', (event) => {
+    for (const menu of document.querySelectorAll('.filter-menu.open')) {
+      if (!menu.contains(event.target)) closeFilterMenu(menu);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    for (const menu of document.querySelectorAll('.filter-menu.open')) {
+      closeFilterMenu(menu);
+      menu.querySelector('.filter-trigger')?.focus();
+    }
+  });
+}
+
+// Long enough that reading the list is the slow part, so the list
+// gets a box to narrow itself. Tags are the one that reaches it.
+const FILTER_SEARCH_FROM = 12;
+
+function filterMenu({ label, options, selected, onChange }) {
+  wireFilterMenus();
+
+  const el = document.createElement('div');
+  el.className = 'filter-menu';
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'filter-trigger clickable';
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.setAttribute('aria-haspopup', 'true');
+  const says = text('span', label, 'filter-says');
+  trigger.append(says);
+  el.append(trigger);
+
+  const panel = document.createElement('div');
+  panel.className = 'filter-panel';
+  panel.hidden = true;
+  el.append(panel);
+
+  let narrow = '';
+  const boxes = [];
+
+  if (options.length >= FILTER_SEARCH_FROM) {
+    const find = document.createElement('input');
+    find.type = 'search';
+    find.className = 'filter-find';
+    find.placeholder = `Narrow these ${options.length}`;
+    find.addEventListener('input', () => {
+      narrow = find.value.trim().toLowerCase();
+      paint();
+    });
+    // The menu closes on a click outside itself, and a click in its
+    // own search box is not outside itself.
+    find.addEventListener('click', (event) => event.stopPropagation());
+    panel.append(find);
+  }
+
+  const list = document.createElement('div');
+  list.className = 'filter-list';
+  panel.append(list);
+
+  for (const option of options) {
+    const row = document.createElement('label');
+    row.className = 'filter-option';
+
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = option.value;
+    box.addEventListener('change', () => {
+      const now = (selected() ?? []).filter((v) => v !== option.value);
+      if (box.checked) now.push(option.value);
+      onChange(now);
+    });
+
+    row.append(box);
+    row.append(text('span', option.name, 'filter-name'));
+    if (option.count !== null && option.count !== undefined) {
+      row.append(text('span', String(option.count), 'n'));
+    }
+    boxes.push({ option, row, box });
+    list.append(row);
+  }
+
+  const none = document.createElement('button');
+  none.type = 'button';
+  none.className = 'filter-none clickable';
+  none.textContent = 'Clear this one';
+  none.addEventListener('click', () => onChange([]));
+  panel.append(none);
+
+  // Everything the menu shows about itself, redrawn from the state
+  // rather than tracked alongside it, so a Clear somewhere else on
+  // the bar cannot leave a tick behind.
+  function paint() {
+    const on = selected() ?? [];
+    for (const { option, row, box } of boxes) {
+      box.checked = on.includes(option.value);
+      row.hidden = Boolean(narrow) && !String(option.name).toLowerCase().includes(narrow);
+    }
+    none.hidden = on.length === 0;
+    el.classList.toggle('chosen', on.length > 0);
+    trigger.classList.toggle('on', on.length > 0);
+    if (on.length === 0) says.textContent = label;
+    else if (on.length === 1) {
+      const only = boxes.find((b) => b.option.value === on[0]);
+      says.textContent = `${label}: ${only ? only.option.name : on[0]}`;
+    } else says.textContent = `${label}: ${on.length} chosen`;
+  }
+
+  // A panel hangs off the left of its own button, and the buttons
+  // wrap, so the last one on a narrow screen opens off the side of
+  // the page. Left as it was, that widens the document and gives the
+  // whole screen a horizontal scrollbar: measured doing exactly that
+  // at 375px wide. Measured after it is shown rather than guessed
+  // from the button's position, because the panel's width depends on
+  // the longest answer in it.
+  function keepOnScreen() {
+    panel.style.left = '0';
+    panel.style.right = 'auto';
+    const room = document.documentElement.clientWidth;
+    const box = panel.getBoundingClientRect();
+    if (box.right <= room - 8) return;
+    panel.style.left = 'auto';
+    panel.style.right = '0';
+    // Still over the edge means the panel is wider than the screen,
+    // not merely in the wrong place. Pin it to the viewport.
+    const moved = panel.getBoundingClientRect();
+    if (moved.left >= 8) return;
+    panel.style.right = `${Math.round(moved.right - room + 8)}px`;
+  }
+
+  trigger.addEventListener('click', () => {
+    const opening = !el.classList.contains('open');
+    for (const other of document.querySelectorAll('.filter-menu.open')) {
+      if (other !== el) closeFilterMenu(other);
+    }
+    el.classList.toggle('open', opening);
+    panel.hidden = !opening;
+    trigger.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    if (opening) {
+      keepOnScreen();
+      panel.querySelector('.filter-find')?.focus();
+    }
+  });
+
+  paint();
+  return { el, sync: paint };
 }
 
 // A chip that turns a count into a way in.
@@ -11018,7 +11199,9 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
 
   const count = text('span', '', 'finder-count');
   const chrome = finderShowsChrome(documents.length);
-  const more = documents.length >= FINDER_MORE_FROM;
+  // Repainted on every redraw, so a Clear on the bar is reflected
+  // inside every menu without the menus watching the state.
+  const syncMenus = [];
   let rows = [];
 
   const redraw = () => {
@@ -11028,21 +11211,16 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     // documents the whole list is on the screen either way, and a
     // table of six rows with seven sortable headings is furniture.
     const view = finderShowsChrome(documents.length) && linkTo ? finderView() : 'groups';
-    // The grid is a domain picker. While it is up, the row of domain
-    // chips above it is the same fourteen names and the same fourteen
-    // counts, said smaller. Two pickers for one choice is the noise
-    // this screen was meant to lose.
+    // The grid is the domain picker you get before you have asked
+    // anything. The Domain menu beside it is closed and one button
+    // wide, so the two no longer say the same thing at the same size.
     const gridShowing = view === 'groups' && !filtering && documents.length >= FINDER_MORE_FROM;
 
     count.textContent = filtering
       ? `${rows.length} of ${documents.length}`
       : `${documents.length} document${documents.length === 1 ? '' : 's'}`;
 
-    for (const el of wrap.querySelectorAll('[data-field]')) {
-      const on = (mine[el.dataset.field] ?? '') === el.dataset.value;
-      el.classList.toggle('on', on);
-      el.setAttribute('aria-pressed', on ? 'true' : 'false');
-    }
+    for (const sync of syncMenus) sync();
     for (const el of wrap.querySelectorAll('[data-view]')) {
       const on = el.dataset.view === view;
       el.classList.toggle('on', on);
@@ -11050,8 +11228,6 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     }
     const clear = wrap.querySelector('.finder-clear');
     if (clear) clear.hidden = !filtering;
-    const domainRow = wrap.querySelector('.finder-domains');
-    if (domainRow) domainRow.hidden = gridShowing;
 
     results.replaceChildren();
 
@@ -11081,7 +11257,7 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     // asked twice, so the groups take over.
     if (gridShowing) {
       results.append(domainGrid(tally, (domainId) => {
-        mine.domainId = domainId;
+        mine.domainId = [domainId];
         setFinderView('table');
         redraw();
       }));
@@ -11126,13 +11302,6 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     }
   };
 
-  const pick = (field, value) => {
-    // Clicking the one that is already on takes it off. Every chip is
-    // its own toggle, so there is no separate way to undo one.
-    mine[field] = mine[field] === value ? '' : value;
-    redraw();
-  };
-
   if (chrome) {
     const bar = document.createElement('div');
     bar.className = 'finder-bar';
@@ -11147,8 +11316,8 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     bar.append(count);
 
     const clear = cpButton('Clear', () => {
-      mine.q = ''; mine.domainId = ''; mine.kind = ''; mine.tag = '';
-      mine.flag = ''; mine.siteId = '';
+      mine.q = '';
+      for (const field of FINDER_FIELDS) mine[field] = [];
       search.value = '';
       redraw();
     }, 'small finder-clear');
@@ -11176,83 +11345,48 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     if (extra) bar.append(extra);
     wrap.append(bar);
 
-    // The structure, said as counts. Fourteen domains with a number
-    // each is the shape of the documentation in one line.
-    if (tally.domains.length > 1) {
-      const row = document.createElement('div');
-      row.className = 'tag-row finder-domains';
-      for (const domain of tally.domains) {
-        const chip = finderChip(domain.name, domain.count, mine.domainId === domain.domainId,
-          () => pick('domainId', domain.domainId));
-        chip.dataset.field = 'domainId';
-        chip.dataset.value = domain.domainId;
-        row.append(chip);
-      }
-      wrap.append(row);
-    }
+    // One row of menus where there were four rows of chips. Each is
+    // the name of a question, and opens the answers with a count
+    // beside each one.
+    const menus = document.createElement('div');
+    menus.className = 'filter-row';
 
-    // What needs somebody, and only when something does.
-    const flags = FLAGS.filter((flag) => tally.flags[flag.key] > 0);
-    if (flags.length) {
-      const row = document.createElement('div');
-      row.className = 'tag-row finder-flags';
-      for (const flag of flags) {
-        const chip = finderChip(flag.name, tally.flags[flag.key], mine.flag === flag.key,
-          () => pick('flag', flag.key), flag.key === 'empty' ? 'tag warn' : (flag.key === 'overdue' ? 'tag bad' : 'tag'));
-        chip.dataset.field = 'flag';
-        chip.dataset.value = flag.key;
-        row.append(chip);
-      }
-      wrap.append(row);
-    }
+    // Two different reasons to leave a menu out. Domain, site and
+    // kind cut the list into parts, so one part is the whole list
+    // and the menu would do nothing. A flag or a tag is a subset,
+    // so one of them is still a real question to ask.
+    const addMenu = (field, label, options, from_ = 2) => {
+      if (options.length < from_) return;
+      const menu = filterMenu({
+        label,
+        options,
+        selected: () => mine[field],
+        onChange: (values) => { mine[field] = values; redraw(); },
+      });
+      syncMenus.push(menu.sync);
+      menus.append(menu.el);
+    };
 
-    // Only where more than one answer exists. A client with one site
-    // gets no site filter, because "The whole client, 14" beside
-    // "Head office, 14" is two chips that do the same thing.
-    if (tally.sites.length > 1) {
-      const row = document.createElement('div');
-      row.className = 'tag-row finder-sites';
-      for (const site of tally.sites) {
-        const chip = finderChip(site.name, site.count, mine.siteId === site.siteId,
-          () => pick('siteId', site.siteId));
-        chip.dataset.field = 'siteId';
-        chip.dataset.value = site.siteId;
-        row.append(chip);
-      }
-      wrap.append(row);
-    }
+    addMenu('domainId', 'Domain', tally.domains.map((d) => ({
+      value: d.domainId, name: d.name, count: d.count,
+    })));
+    addMenu('flag', 'Needs attention', FLAGS
+      .filter((flag) => tally.flags[flag.key] > 0)
+      .map((flag) => ({ value: flag.key, name: flag.name, count: tally.flags[flag.key] })), 1);
+    addMenu('siteId', 'Site', tally.sites.map((site) => ({
+      value: site.siteId, name: site.name, count: site.count,
+    })));
+    addMenu('kind', 'Kind', tally.kinds.map((kind) => ({
+      value: kind.key, name: kindName(kind.key), count: kind.count,
+    })));
+    // Every tag, not the first twelve. A list that was too long to
+    // put on the page is the list a menu was for, and the menu
+    // grows its own search box once there are enough of them.
+    addMenu('tag', 'Tag', tally.tags.map((tag) => ({
+      value: tag.tag, name: tag.tag, count: tag.count,
+    })), 1);
 
-    // The kinds and the tags are a third and fourth way to cut the
-    // same list, which is worth the room only once there is a lot of
-    // it. Under that, the search and the domains have already won.
-    if (more) {
-      const row = document.createElement('div');
-      row.className = 'tag-row finder-more';
-      if (tally.kinds.length > 1) {
-        for (const kind of tally.kinds) {
-          const chip = finderChip(kindName(kind.key), kind.count, mine.kind === kind.key,
-            () => pick('kind', kind.key));
-          chip.dataset.field = 'kind';
-          chip.dataset.value = kind.key;
-          row.append(chip);
-        }
-      }
-      const shown = tally.tags.slice(0, FINDER_TAGS_SHOWN);
-      if (shown.length) {
-        if (row.children.length) row.append(text('span', '', 'tag-split'));
-        for (const tag of shown) {
-          const chip = finderChip(tag.tag, tag.count, mine.tag === tag.tag,
-            () => pick('tag', tag.tag));
-          chip.dataset.field = 'tag';
-          chip.dataset.value = tag.tag;
-          row.append(chip);
-        }
-        if (tally.tags.length > shown.length) {
-          row.append(text('span', `and ${tally.tags.length - shown.length} more tags`, 'muted'));
-        }
-      }
-      if (row.children.length) wrap.append(row);
-    }
+    if (menus.children.length) wrap.append(menus);
   }
 
   wrap.append(results);
