@@ -3,7 +3,9 @@
 import express from 'express';
 
 import * as planStore from '../stores/planStore.js';
+import * as commitmentStore from '../stores/commitmentStore.js';
 import * as planService from './planService.js';
+import * as commitmentService from './commitmentService.js';
 import { addSection, removeSection, setSection } from '../domain/planContent.js';
 import { CADENCES, isCadence } from '../domain/cadences.js';
 import { requireAuth, requireAdmin } from '../auth/guards.js';
@@ -28,6 +30,12 @@ function bad(res, message) {
 
 const INCLUSION = new Set(['yes', 'no', 'optional', 'addon', 'payg', 'quoted', 'project']);
 const SCOPES = new Set(['current', 'archived', 'all']);
+const GRADES = new Set(['measured', 'evidenced', 'asserted']);
+
+// A field a person left blank is not a field they filled in with nothing.
+function blankOf(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
 
 router.get('/', async (req, res, next) => {
   try {
@@ -649,6 +657,98 @@ router.delete('/clients/:clientId/inclusions/:featureId', async (req, res, next)
       action: Actions.CLIENT_INCLUSION_CHANGED, outcome: 'ok',
       objectType: 'client', objectId: req.params.clientId,
       detail: { featureId: req.params.featureId, change: 'back to the plan' },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- the datasheet: are we actually doing it --------------------------------
+//
+// The matrix says what we sold them. This says whether it happened. The
+// two are never merged into one tick, because they are different facts.
+
+router.get('/clients/:clientId/commitments', async (req, res, next) => {
+  try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
+    const sheet = await commitmentService.forClient(req.user.tenantId, req.params.clientId);
+    await req.audit({
+      action: Actions.COMMITMENTS_READ, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: {
+        rows: sheet.rows.length, overdue: sheet.states.overdue,
+        nothingRecorded: sheet.grades.nothingRecorded,
+      },
+    });
+    return res.json(sheet);
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Record that a commitment was met. The period comes from the server, not
+// the form: a review held three days late still belongs to the period it
+// was owed in, and letting a browser choose would hide every slip.
+router.post('/clients/:clientId/commitments/:featureId', async (req, res, next) => {
+  try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
+
+    const { cadence, grade } = req.body ?? {};
+    if (!isCadence(cadence)) return bad(res, 'a period is needed to know what was met');
+    if (!GRADES.has(grade)) return bad(res, 'grade must be measured, evidenced or asserted');
+
+    const period = commitmentService.currentPeriod(cadence);
+    if (!period) return bad(res, 'that period cannot be worked out');
+
+    // The grade stored is what it actually was. Evidenced means an
+    // artefact exists, and if none was given it is an assertion whatever
+    // the form said. The database enforces this too; saying it here means
+    // the person gets a sentence rather than a constraint violation.
+    const hasArtefact = Boolean(
+      blankOf(req.body.ticketRef) || req.body.documentId || blankOf(req.body.linkUrl),
+    );
+    if (grade === 'evidenced' && !hasArtefact) {
+      return bad(res, 'Evidenced needs a ticket, a document or a link. Without one it is asserted.');
+    }
+    if (grade === 'measured' && !blankOf(req.body.value)) {
+      return bad(res, 'Measured needs the value that was read.');
+    }
+
+    const event = await commitmentStore.record(req.user.tenantId, {
+      clientId: req.params.clientId,
+      featureId: req.params.featureId,
+      periodStart: period.start,
+      periodEnd: period.end,
+      grade,
+      value: req.body.value,
+      unit: req.body.unit,
+      ticketRef: req.body.ticketRef,
+      documentId: req.body.documentId ?? null,
+      linkUrl: req.body.linkUrl,
+      note: req.body.note,
+      source: 'hand',
+    }, { confirmedBy: req.user.id });
+
+    await req.audit({
+      action: Actions.COMMITMENT_RECORDED, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { featureId: req.params.featureId, grade, period: period.start },
+    });
+    return res.status(201).json({ event });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/clients/:clientId/commitments/:eventId', async (req, res, next) => {
+  try {
+    if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
+    await commitmentStore.remove(req.user.tenantId, req.params.eventId);
+    await req.audit({
+      action: Actions.COMMITMENT_UNRECORDED, outcome: 'ok',
+      objectType: 'client', objectId: req.params.clientId,
+      detail: { eventId: req.params.eventId },
     });
     return res.json({ ok: true });
   } catch (err) {

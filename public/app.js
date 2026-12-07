@@ -10624,6 +10624,9 @@ const CLIENT_GROUPS = [
     name: 'Account management',
     sections: [
       { key: 'plan', name: 'Plan' },
+      // The plan says what we sold them. This says whether it happened.
+      // Two different facts, so two different screens.
+      { key: 'commitments', name: 'Service record' },
       { key: 'roadmap', name: 'Roadmap' },
       { key: 'initiatives', name: 'Initiatives', soon: {
         what: 'The approved work, in the order it is going to happen, with what it costs and when.',
@@ -11017,6 +11020,7 @@ async function showClientSection(key) {
     case 'overview': return renderClientOverview(pane, data);
     case 'users': return renderClientContacts(pane, data);
     case 'plan': return openClientPlan(data.client.id, pane);
+    case 'commitments': return renderClientCommitments(pane, data);
     case 'standards': return openClientAlignment(data.client.id, pane);
     case 'documents': return state.client.document
       ? openDocument(state.client.document, {
@@ -11042,6 +11046,283 @@ function refreshClientSection() {
 $('cp-back').addEventListener('click', () => {
   showView(state.client.data?.client?.isSelf ? 'overview' : 'clients');
 });
+
+// --- the service record: are we actually doing it ---------------------------
+//
+// The plan screen answers "what did we sell them". This one answers
+// "and did we do it", which is a different fact and so is a different
+// screen. They are deliberately never merged into one tick.
+//
+// Three rules the drawing has to keep, from docs/SERVICE_ASSURANCE.md:
+//
+//   Nothing recorded is not a failure. It is a thing we cannot prove, and
+//   it is where every row starts on day one.
+//
+//   How we know is as important as whether. Measured, evidenced and
+//   asserted are counted apart and never added together, so there is no
+//   score and no percentage anywhere on this screen.
+//
+//   The screen says what it cannot see. An inclusion with no period on it
+//   cannot be in date or out of it, so it is named as out of reach rather
+//   than quietly left off.
+
+const COMMITMENT_STATE_KIND = {
+  done: 'ok',
+  due: '',
+  overdue: 'bad',
+  unknown: 'warn',
+};
+
+const COMMITMENT_STATE_WORD = {
+  done: 'in date',
+  due: 'due this period',
+  overdue: 'overdue',
+  unknown: 'nothing recorded',
+};
+
+const GRADE_MEANING = {
+  measured: 'A connector read this from the system that knows.',
+  evidenced: 'A person did it and left a ticket, document or link.',
+  asserted: 'Somebody said it happened. There is nothing attached.',
+};
+
+async function renderClientCommitments(pane, data) {
+  const clientId = data.client.id;
+  let sheet;
+  try {
+    sheet = await api(`/api/plans/clients/${clientId}/commitments`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const head = cpCard('What their plan commits us to');
+  head.append(text('p',
+    'The plan says what this client is owed. This says whether it has happened, and how we know. A row with nothing recorded is one we cannot prove, which is not the same as one we failed.',
+    'muted'));
+
+  if (!sheet.onPlan) {
+    head.append(cpEmpty('Not on a plan',
+      'Nobody has recorded a plan for this client, so there is nothing here that we have committed to on a schedule.'));
+    pane.append(head);
+    return;
+  }
+
+  if (!sheet.rows.length) {
+    head.append(cpEmpty('Nothing on a schedule yet',
+      `This client's plan has ${sheet.withoutCadence} inclusions, and none of them carries a period. An inclusion only appears here once somebody has said how often it happens, on the plan matrix.`));
+    pane.append(head);
+    return;
+  }
+
+  // Four counts, kept apart. Never a total and never a percentage: a
+  // single number over measured, evidenced and asserted is exactly the
+  // claim this product exists not to make.
+  const grades = document.createElement('div');
+  grades.className = 'stat-row';
+  grades.append(
+    stat(sheet.grades.measured, 'measured', sheet.grades.measured ? 'ok' : ''),
+    stat(sheet.grades.evidenced, 'evidenced', sheet.grades.evidenced ? 'ok' : ''),
+    stat(sheet.grades.asserted, 'asserted', sheet.grades.asserted ? 'warn' : ''),
+    stat(sheet.grades.nothingRecorded, 'nothing recorded',
+      sheet.grades.nothingRecorded ? 'bad' : ''),
+  );
+  head.append(grades);
+  head.append(text('p',
+    'These four are never added together. A tick somebody typed and a number a connector read are not the same evidence, so they are not the same count.',
+    'muted small'));
+
+  if (sheet.withoutCadence) {
+    head.append(text('p',
+      `${sheet.withoutCadence} other inclusions on this plan carry no period, so this screen cannot say anything about them. Set how often on the plan matrix and they appear here.`,
+      'muted small'));
+  }
+  pane.append(head);
+
+  const card = cpCard(null);
+  const table = document.createElement('table');
+  table.className = 'banded';
+  const head2 = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const h of ['Commitment', 'How often', 'Where it stands', 'Last recorded', 'How we know', '']) {
+    hr.append(text('th', h));
+  }
+  head2.append(hr);
+  table.append(head2);
+
+  const body = document.createElement('tbody');
+  for (const row of sheet.rows) body.append(commitmentRow(row, clientId));
+  table.append(body);
+  card.append(table);
+  pane.append(card);
+}
+
+function commitmentRow(row, clientId) {
+  const tr = document.createElement('tr');
+
+  const name = document.createElement('th');
+  const open = text('button', row.name);
+  open.type = 'button';
+  open.className = 'row-open';
+  open.addEventListener('click', () => openInclusion(row.featureId));
+  name.append(open);
+  if (row.fromPlanName) name.append(text('div', row.fromPlanName, 'muted'));
+  tr.append(name);
+
+  tr.append(text('td', row.cadenceName));
+
+  const where = document.createElement('td');
+  where.append(text('span', COMMITMENT_STATE_WORD[row.state] ?? row.state,
+    `chip ${COMMITMENT_STATE_KIND[row.state] ?? ''}`.trim()));
+  // Overdue is only meaningful if the screen says since when, and how much
+  // grace it allowed before saying so.
+  if (row.state === 'overdue' && row.missed) {
+    where.append(text('div', `${row.missed.start} to ${row.missed.end} had none`, 'muted'));
+  } else if (row.state === 'due' && row.period) {
+    where.append(text('div', `this period ends ${row.period.end}`, 'muted'));
+  } else if (row.state === 'unknown') {
+    where.append(text('div', 'never, as far as this knows', 'muted'));
+  }
+  tr.append(where);
+
+  const last = document.createElement('td');
+  if (row.last) {
+    last.append(text('span', `${row.last.periodStart} to ${row.last.periodEnd}`, 'mono'));
+    if (row.last.confirmedByName) {
+      last.append(text('div', row.last.confirmedByName, 'muted'));
+    }
+    // Not synced is not up to date: a connector reading says when it read.
+    if (row.last.fetchedAt) {
+      last.append(text('div', `read ${when(row.last.fetchedAt)}`, 'muted'));
+    }
+  } else {
+    last.append(text('span', 'nothing', 'muted'));
+  }
+  tr.append(last);
+
+  const how = document.createElement('td');
+  if (row.last?.grade) {
+    const chip = text('span', row.last.grade, `chip ${row.last.grade === 'asserted' ? 'warn' : 'ok'}`);
+    chip.title = GRADE_MEANING[row.last.grade] ?? '';
+    how.append(chip);
+    const artefact = row.last.ticketRef
+      ? text('div', row.last.ticketRef, 'mono')
+      : (row.last.linkUrl ? outLink(row.last.linkUrl, 'the evidence') : null);
+    if (artefact) how.append(artefact);
+    if (row.last.note) how.append(text('div', row.last.note, 'muted'));
+  } else {
+    how.append(text('span', 'nothing recorded', 'muted'));
+  }
+  tr.append(how);
+
+  const act = document.createElement('td');
+  act.append(cpButton('Record', () => recordCommitment(clientId, row)));
+  // A record made by mistake has to be removable, or the honest thing to
+  // do with a wrong tick is leave it there. The row goes soft deleted, so
+  // the audit log still knows it happened.
+  if (row.last) {
+    act.append(cpButton('Undo last', async () => {
+      if (!window.confirm(
+        `Take back the record for ${row.last.periodStart} to ${row.last.periodEnd}? The period goes back to having nothing recorded against it.`,
+      )) return;
+      try {
+        await api(`/api/plans/clients/${clientId}/commitments/${row.last.id}`, { method: 'DELETE' });
+        toast('Taken back', 'ok');
+        refreshClientSection();
+      } catch (err) {
+        toast(err.message, 'bad');
+      }
+    }, 'small quiet'));
+  }
+  tr.append(act);
+
+  return tr;
+}
+
+// Confirming costs one click where there is nothing to attach, and the
+// record says plainly that is what happened. Making somebody justify a
+// tick is how the tick stops happening; letting a bare tick look like
+// evidence is how the whole screen stops meaning anything.
+function recordCommitment(clientId, row) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  body.append(text('p',
+    `Recording ${row.cadenceName.toLowerCase()} for the period ending ${row.period?.end ?? 'now'}. The period is worked out here rather than chosen, so something done late still counts against the period it was owed in.`,
+    'muted'));
+
+  const gradeWrap = document.createElement('label');
+  gradeWrap.append(text('span', 'How do we know'));
+  const grade = document.createElement('select');
+  for (const [value, label] of [
+    ['evidenced', 'Evidenced: there is a ticket, document or link'],
+    ['asserted', 'Asserted: I did this, there is nothing to attach'],
+    ['measured', 'Measured: a system reported a value'],
+  ]) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    grade.append(option);
+  }
+  gradeWrap.append(grade);
+  body.append(gradeWrap);
+
+  const fields = {};
+  for (const [key, label, placeholder] of [
+    ['ticketRef', 'Ticket', '14233'],
+    ['linkUrl', 'Link', 'https://'],
+    ['value', 'Value, for a measured one', '98'],
+    ['unit', 'What it counts', 'per cent of devices'],
+    ['note', 'Note', ''],
+  ]) {
+    const wrap = document.createElement('label');
+    wrap.append(text('span', label));
+    const input = document.createElement('input');
+    input.placeholder = placeholder;
+    wrap.append(input);
+    fields[key] = input;
+    body.append(wrap);
+  }
+
+  const warn = text('p', '', 'muted small');
+  body.append(warn);
+  const sayGrade = () => {
+    warn.textContent = GRADE_MEANING[grade.value] ?? '';
+  };
+  grade.addEventListener('change', sayGrade);
+  sayGrade();
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Record it');
+  save.type = 'button';
+  save.className = 'primary';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/plans/clients/${clientId}/commitments/${row.featureId}`, {
+        method: 'POST',
+        body: {
+          cadence: row.cadence,
+          grade: grade.value,
+          ticketRef: fields.ticketRef.value.trim() || null,
+          linkUrl: fields.linkUrl.value.trim() || null,
+          value: fields.value.value.trim() || null,
+          unit: fields.unit.value.trim() || null,
+          note: fields.note.value.trim() || null,
+        },
+      });
+      closeModal();
+      toast('Recorded', 'ok');
+      refreshClientSection();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+
+  openModal(row.name, body);
+}
 
 // --- overview ---------------------------------------------------------------
 

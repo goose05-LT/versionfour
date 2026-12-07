@@ -143,6 +143,11 @@ export const Actions = {
   PLAN_AGREEMENT_APPLIED: 'plan.agreement.applied',
   CLIENT_PLAN_CHANGED: 'client.plan.changed',
   CLIENT_INCLUSION_CHANGED: 'client.inclusion.changed',
+  // The record of what we actually did for a client, as against what we
+  // sold them. Reads are logged like every other read of client data.
+  COMMITMENTS_READ: 'commitment.list.read',
+  COMMITMENT_RECORDED: 'commitment.recorded',
+  COMMITMENT_UNRECORDED: 'commitment.unrecorded',
   TEAM_CHANGED: 'team.changed',
   // A role is a job somebody holds, which is not a team.
   ROLE_CHANGED: 'role.changed',

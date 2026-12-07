@@ -321,10 +321,15 @@ export function whatClientGets({
           included: best.included,
           decided: true,
           detail: best.detail ?? null,
+          cadence: best.cadence ?? null,
+          graceDays: best.graceDays ?? null,
           fromPlan: best.planId,
           fromPlanName: planNames.get(String(best.planId)) ?? null,
         }
-        : { included: null, decided: false, detail: null, fromPlan: null, fromPlanName: null },
+        : {
+          included: null, decided: false, detail: null,
+          cadence: null, graceDays: null, fromPlan: null, fromPlanName: null,
+        },
     };
 
     if (override) {
@@ -333,6 +338,11 @@ export function whatClientGets({
         included: override.included,
         decided: true,
         detail: override.note ?? null,
+        // How often still comes from the plan. A client override answers
+        // whether, not how often, so an overridden row that is still
+        // included keeps the period it was sold with.
+        cadence: base.plan.cadence,
+        graceDays: base.plan.graceDays,
         fromPlan: null,
         fromPlanName: null,
         origin: 'override',
@@ -352,6 +362,11 @@ export function whatClientGets({
       included: base.plan.included,
       decided: base.plan.decided,
       detail: base.plan.detail,
+      // The period comes from the plan even where a client overrides the
+      // tick, because how often is a fact about the plan and an override
+      // today only answers whether.
+      cadence: base.plan.cadence,
+      graceDays: base.plan.graceDays,
       fromPlan: base.plan.fromPlan,
       fromPlanName: base.plan.fromPlanName,
       origin: base.plan.decided ? 'plan' : 'none',
