@@ -21,6 +21,7 @@ import {
   FLAGS,
   SORTS,
 } from './finding.js';
+import { worklist as planWorklist, summarise as summarisePlanWork } from './planWork.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -5296,10 +5297,14 @@ async function loadPlans() {
     tabsFor('plans-tabs', (tab) => {
       state.plans.tab = tab;
       $('plans-matrix').hidden = tab !== 'matrix';
+      $('plans-todo').hidden = tab !== 'todo';
       $('plans-client').hidden = tab !== 'client';
       $('plans-import').hidden = tab !== 'import';
       $('plans-agreements').hidden = tab !== 'agreements';
       if (tab === 'client') fillClientPicker('plans-client-picker', openClientPlan);
+      // Built from the matrix already in hand, so changing the plan
+      // group on the grid and coming back here shows the same scope.
+      if (tab === 'todo') drawPlanWork();
     });
     $('plan-new').addEventListener('click', newPlan);
     $('feature-new').addEventListener('click', newFeature);
@@ -5355,6 +5360,9 @@ async function loadPlans() {
   }
   state.plans.matrix = matrix;
   matrixLegend();
+  // Kept in step with the grid, so changing the plan group changes both
+  // rather than leaving a worklist about plans you are no longer on.
+  if (state.plans.tab === 'todo') drawPlanWork();
 
   // The group picker is driven by the groups that exist, not a hardcoded two.
   const groupSelect = $('plans-group');
@@ -7486,6 +7494,93 @@ function markCell(included, decided) {
     ? `${MARK_WORD[included]}: ${MARK_MEANING[included]}`
     : (MARK_WORD[included] ?? included);
   return span;
+}
+
+// What is left to do, read off the grid already in hand. The rules are
+// in planWork.js, pure and tested; this only draws them.
+//
+// Every row opens the thing it is about, because a worklist you cannot
+// act from is a second place to read the same numbers.
+function drawPlanWork() {
+  const holder = $('plans-todo-holder');
+  const matrix = state.plans.matrix;
+  holder.replaceChildren();
+
+  if (!matrix) {
+    $('plans-todo-note').textContent = 'Open the matrix first.';
+    return;
+  }
+
+  $('plans-todo-note').textContent = summarisePlanWork(matrix);
+  const jobs = planWorklist(matrix);
+
+  if (!jobs.length) {
+    holder.append(cpEmpty(
+      'Nothing is outstanding here',
+      'Every inclusion on these plans is decided and says what it covers and what it does not. Change the plan group above the matrix to look at the others.',
+    ));
+    return;
+  }
+
+  for (const job of jobs) {
+    const card = cpCard(null);
+    const head = document.createElement('div');
+    head.className = 'page-head';
+    head.append(text('h3', job.name));
+    head.append(text('span', String(job.items.length), 'chip warn'));
+    card.append(head);
+    card.append(text('p', job.why, 'muted'));
+
+    const list = document.createElement('div');
+    list.className = 'pick-list';
+
+    for (const item of job.items) {
+      const line = document.createElement('div');
+      line.className = 'link-row';
+
+      if (job.key === 'unfiled') {
+        // No row to open: the matrix counts these but never names them,
+        // so saying so is better than a button that goes nowhere.
+        line.append(text('span',
+          item.count === 1
+            ? 'One inclusion is in no plan group, so it shows on every matrix. Open it from the grid and set its plan group.'
+            : `${item.count} inclusions are in no plan group, so they show on every matrix.`));
+        list.append(line);
+        continue;
+      }
+
+      const name = document.createElement('div');
+      name.append(text('span', item.name));
+      if (item.groupName) name.append(text('div', item.groupName, 'muted'));
+      line.append(name);
+
+      if (job.key === 'undecided') {
+        line.append(text('span',
+          item.all ? 'on every plan here' : `on ${item.plans.join(', ')}`, 'muted'));
+      }
+      if (job.key === 'duplicate') {
+        line.append(text('span', `${item.count} rows with this name`, 'muted'));
+      }
+
+      // A duplicate is two rows, so it gets a way into each of them
+      // rather than one button that silently picks the first.
+      const ids = job.key === 'duplicate' ? item.featureIds : [item.featureId];
+      const open = document.createElement('div');
+      open.className = 'head-actions';
+      ids.forEach((id, i) => {
+        const button = text('button', ids.length > 1 ? `Open ${i + 1}` : 'Open');
+        button.type = 'button';
+        button.className = 'small';
+        button.addEventListener('click', () => openInclusion(id));
+        open.append(button);
+      });
+      line.append(open);
+      list.append(line);
+    }
+
+    card.append(list);
+    holder.append(card);
+  }
 }
 
 function matrixLegend() {

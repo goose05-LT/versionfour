@@ -91,6 +91,13 @@ export async function matrix(tenantId, { scope = 'current', groupId = null, sort
     noOutOfScope,
     scope,
     groupId,
+    // The chosen plan group's own name, so a screen reading off this
+    // can say which plans a count is about. "3 cells nobody has
+    // decided" means something very different once you know it is only
+    // counting the current plans and not the four legacy ones.
+    planGroupName: groupId && groupId !== 'none'
+      ? (planGroups.find((g) => String(g.id) === String(groupId))?.name ?? null)
+      : null,
     planGroups: planGroups.map((g) => ({
       id: g.id, key: g.key, name: g.name, description: g.description,
       planCount: g.planCount,

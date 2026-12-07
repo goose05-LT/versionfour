@@ -389,9 +389,18 @@
 
       <div class="tabs" id="plans-tabs">
         <button class="tab" type="button" data-tab="matrix" aria-current="true">The matrix</button>
+        <button class="tab" type="button" data-tab="todo">What needs doing</button>
         <button class="tab" type="button" data-tab="client">A client</button>
         <button class="tab" type="button" data-tab="import">Import a matrix</button>
         <button class="tab" type="button" data-tab="agreements">Halo agreements</button>
+      </div>
+
+      <!-- The same grid, read as a list of work. The counters across the
+           top of the matrix say how much is outstanding; this says which
+           rows, and opens each one. -->
+      <div id="plans-todo" hidden>
+        <p id="plans-todo-note" class="muted"></p>
+        <div id="plans-todo-holder"></div>
       </div>
 
       <div id="plans-matrix">
