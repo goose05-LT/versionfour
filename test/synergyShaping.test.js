@@ -5,7 +5,7 @@ import {
   asDomains, asCertificates, asCategories, certificateSubject, certificateIsLive,
   toIsoDate, readFlag,
 } from '../src/connectors/synergy/synergyConnector.js';
-import { readStatus } from '../src/connectors/synergy/synergyClient.js';
+import { readStatus, LOGIN_FAILED_HELP } from '../src/connectors/synergy/synergyClient.js';
 
 // Shapes taken from Synergy's WSDL, read 08/12/2026. Pure, so none of this
 // needs a key, the IP whitelist, or Synergy to be up.
@@ -216,6 +216,30 @@ describe('whether Synergy said yes', () => {
     const out = readStatus({ status: 'ERR', errorMessage: 'Invalid API key' });
     assert.equal(out.ok, false);
     assert.equal(out.message, 'Invalid API key');
+  });
+
+  test('a real refusal, exactly as Synergy sent it', () => {
+    // Probed from a whitelisted address on 08/12/2026 with a deliberately
+    // invalid key. Synergy answered HTTP 200 with an ordinary typed
+    // response, not an HTTP error, which is why nothing above this may
+    // decide success from the status code of the request.
+    const out = readStatus({
+      statusCode: 2001,
+      reason: 'Unable to login successfully',
+      status: 'ERR_LOGIN_FAILED',
+      errorMessage: 'Unable to login successfully',
+    });
+    assert.equal(out.ok, false);
+    assert.equal(out.message, 'Unable to login successfully');
+  });
+
+  test('the advice for a refusal names the whitelist as well as the key', () => {
+    // Synergy report a wrong key, a wrong reseller ID and an address that
+    // is not whitelisted all the same way, so advice that mentions only
+    // the key sends somebody to check the one thing that was right.
+    assert.match(LOGIN_FAILED_HELP, /whitelist/i);
+    assert.match(LOGIN_FAILED_HELP, /reseller ID/i);
+    assert.match(LOGIN_FAILED_HELP, /API key/i);
   });
 
   test('a response with no status at all is not invented into a failure', () => {

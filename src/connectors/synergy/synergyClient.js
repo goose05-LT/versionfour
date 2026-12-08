@@ -16,9 +16,13 @@
 //    at debug, and no error may echo what was sent. One key reads every
 //    domain and every certificate in Lindentech's whole reseller account.
 //
-// 2. Synergy whitelist by IP. A call from an address they do not know is
-//    refused at their end, and the refusal does not look like a credentials
-//    problem, so the error below says so by name rather than sending
+// 2. Synergy whitelist by IP, and a call from an address they do not know
+//    is NOT refused at the HTTP layer. Probed from a whitelisted address on
+//    08/12/2026 with a deliberately invalid key: the endpoint answered
+//    HTTP 200 with a perfectly ordinary typed response carrying
+//    statusCode 2001, status ERR_LOGIN_FAILED, reason "Unable to login
+//    successfully". So a missing whitelist entry and a wrong key look the
+//    same from here, and the error below says both rather than sending
 //    somebody to re-check a key that was never wrong.
 //
 // 3. SOAP has two ways to fail and they mean different things. A SOAP
@@ -80,6 +84,14 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms).unref?.(
 // Synergy answer "OK" in a status field on nearly every response, with the
 // real complaint in errorMessage. A few older operations use statusCode and
 // reason instead, so both are read.
+// Synergy say ERR_LOGIN_FAILED for a wrong key, a wrong reseller ID and an
+// address that is not on their whitelist, so the advice has to cover all
+// three. Verified on 08/12/2026: statusCode 2001 with that status word.
+export const LOGIN_FAILED_HELP = 'Synergy could not log the call in. That is the '
+  + 'reseller ID, the API key, or this server’s IP address not being on the '
+  + 'whitelist under Account Functions, API Information. Synergy report all three '
+  + 'the same way, so check the whitelist even if the key is known to be right.';
+
 export function readStatus(value) {
   const status = String(value?.status ?? '').trim().toUpperCase();
   const code = value?.statusCode === undefined ? null : Number(value.statusCode);
@@ -149,8 +161,9 @@ export function createSynergyClient(config) {
       });
     }
 
-    // Their whitelist refuses at the edge, so this is what a missing IP
-    // looks like rather than anything about the key.
+    // Kept even though the probe came back 200, because an edge in front
+    // of their application may still refuse before the application sees
+    // the call, and that refusal means something different.
     if (response.status === 401 || response.status === 403) {
       throw new SynergyError('Synergy Wholesale refused the connection', {
         status: 403,
@@ -230,10 +243,17 @@ export function createSynergyClient(config) {
     const value = await call(operation, params);
     const status = readStatus(value);
     if (!status.ok) {
-      throw new SynergyError(`Synergy Wholesale could not complete ${operation}`, {
-        status: 502,
-        detail: status.message,
-      });
+      const loginFailed = String(value?.status ?? '').toUpperCase().includes('LOGIN_FAILED')
+        || Number(value?.statusCode) === 2001;
+      throw new SynergyError(
+        loginFailed
+          ? 'Synergy Wholesale would not accept the connection'
+          : `Synergy Wholesale could not complete ${operation}`,
+        {
+          status: loginFailed ? 401 : 502,
+          detail: loginFailed ? LOGIN_FAILED_HELP : status.message,
+        },
+      );
     }
     return value;
   }
