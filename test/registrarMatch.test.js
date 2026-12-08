@@ -100,6 +100,29 @@ describe('a Synergy domain against what we have documented', () => {
     assert.equal(out.counts.domainsUndocumented, 0, 'documented twice is not undocumented');
   });
 
+  test('one Synergy listed without any detail is not counted as a gap', () => {
+    // Read from the real account on 08/12/2026: 114 of 347 domains came
+    // back as a name and nothing else, no registry id, no status, no
+    // expiry. A third of the account. Calling those undocumented would
+    // bury the ones that genuinely are, and we do not know enough about
+    // them to say either way.
+    const out = matchRegistrar({
+      assets: [],
+      domains: [domain({ name: 'stub.com.au', detailsMissing: true }), domain({ name: 'real.com.au' })],
+    });
+    assert.equal(out.counts.domainsUndocumented, 1, 'the one we know something about');
+    assert.equal(out.counts.domainsListedWithoutDetail, 1);
+    assert.equal(out.counts.heldAtSynergy, 2, 'but both are still on the screen');
+  });
+
+  test('one without detail still finds its client, because the name is real', () => {
+    const out = matchRegistrar({
+      assets: [asset()],
+      domains: [domain({ detailsMissing: true })],
+    });
+    assert.equal(out.domains[0].clientId, 'c1');
+  });
+
   test('a name we cannot parse is named rather than dropped', () => {
     const out = matchRegistrar({ assets: [], domains: [domain({ name: 'rubbish' })] });
     assert.equal(out.domains.length, 1, 'still on the screen');
@@ -212,6 +235,7 @@ describe('what the screen counts', () => {
       domainsMatched: 2,
       domainsUndocumented: 1,
       domainsTied: 0,
+      domainsListedWithoutDetail: 0,
       certificates: 2,
       certificatesMatched: 1,
       certificatesNeedingMapping: 1,

@@ -68,8 +68,25 @@ export function asCategories(value) {
 // actually said. Absent is not empty: a domain whose expiry we could not
 // read is a different fact from one with no expiry, and the screen says
 // which.
+// Synergy list a name and send nothing else with it, often. On
+// Lindentech's account on 08/12/2026 that was 114 of 347 domains: no
+// registry id, no status, no expiry, no nameservers, nothing. A third of
+// the account.
+//
+// We do not know why, and this file is not the place to guess. What it
+// must not do is let those render beside a real row as though the blanks
+// were facts about the domain. Absent is not empty: "Synergy told us
+// nothing about this" and "this domain has no expiry" are different, and
+// only one of them is true here.
+function detailsMissing(row) {
+  return text(row?.domainRoid) === null
+    && text(row?.domain_status) === null
+    && text(row?.domain_expiry) === null;
+}
+
 export function asDomains(rows = []) {
   return list(rows).map((row) => ({
+    detailsMissing: detailsMissing(row),
     externalId: text(row?.domainRoid) ?? text(row?.domainName),
     name: (text(row?.domainName) ?? '').toLowerCase().replace(/\.+$/, '') || null,
     status: text(row?.domain_status),
@@ -138,15 +155,36 @@ export function asCertificates(rows = []) {
 // Same trap as Halo's "active" on an ended agreement: a certificate that
 // has been replaced still reads as issued. A screen that counts those is a
 // screen that says a client has three certificates on one host.
-export function certificateIsLive(row = {}, today = new Date()) {
-  if (row.replacedByExternalId) return false;
+//
+// The status words below are the ones Lindentech's own account actually
+// returns, read on 08/12/2026: ACTIVE, PENDING and REFUNDED, out of 105
+// certificates of which 90 had already been replaced. The first guess at
+// this list was written from the WSDL and had neither PENDING nor
+// REFUNDED in it, so five certificates that are not in force were being
+// counted as though they were.
+//
+// Both are no, and for opposite reasons, which is why `certificateStage`
+// below keeps them apart rather than flattening them into "not live".
+// A refunded certificate was bought and unbought and will never exist. A
+// pending one is ordered and not issued yet, so it is a thing somebody is
+// waiting on, and that belongs on a screen.
+const DEAD = ['cancelled', 'canceled', 'revoked', 'expired', 'rejected', 'refunded'];
+const NOT_YET = ['pending', 'processing', 'awaiting_configuration'];
+
+export function certificateStage(row = {}, today = new Date()) {
+  if (row.replacedByExternalId) return 'replaced';
   const word = String(row.status ?? '').trim().toLowerCase();
-  if (['cancelled', 'canceled', 'revoked', 'expired', 'rejected'].includes(word)) return false;
+  if (DEAD.includes(word)) return 'gone';
+  if (NOT_YET.includes(word)) return 'pending';
   if (row.expiresOn) {
     const day = today.toISOString().slice(0, 10);
-    if (row.expiresOn < day) return false;
+    if (row.expiresOn < day) return 'expired';
   }
-  return true;
+  return 'live';
+}
+
+export function certificateIsLive(row = {}, today = new Date()) {
+  return certificateStage(row, today) === 'live';
 }
 
 // --- the connector ----------------------------------------------------------

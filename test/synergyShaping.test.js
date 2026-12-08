@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 
 import {
-  asDomains, asCertificates, asCategories, certificateSubject, certificateIsLive,
+  asDomains, asCertificates, asCategories, certificateSubject, certificateIsLive, certificateStage,
   toIsoDate, readFlag,
 } from '../src/connectors/synergy/synergyConnector.js';
 import { readStatus, LOGIN_FAILED_HELP } from '../src/connectors/synergy/synergyClient.js';
@@ -196,6 +196,40 @@ describe('whether a certificate is actually in force', () => {
       const [row] = asCertificates([certRow({ status })]);
       assert.equal(certificateIsLive(row, today), false, status);
     }
+  });
+
+  test('a refunded one is not, which the first guess at this list missed', () => {
+    // Read from Lindentech's own account on 08/12/2026. The status words
+    // Synergy actually return are ACTIVE, PENDING and REFUNDED, and the
+    // list written from the WSDL had neither of the last two in it, so
+    // five certificates that are not in force were counted as though
+    // they were. Bought and unbought: it will never exist.
+    const [row] = asCertificates([certRow({ status: 'REFUNDED', expireDate: '' })]);
+    assert.equal(certificateIsLive(row, today), false);
+    assert.equal(certificateStage(row, today), 'gone');
+  });
+
+  test('a pending one is not either, and is not the same kind of not', () => {
+    // Ordered and not issued yet. Somebody is waiting on it, which is a
+    // thing a screen should say, so it is kept apart from "gone" rather
+    // than flattened into "not live".
+    const [row] = asCertificates([certRow({ status: 'PENDING', expireDate: '' })]);
+    assert.equal(certificateIsLive(row, today), false);
+    assert.equal(certificateStage(row, today), 'pending');
+  });
+
+  test('the four stages are told apart', () => {
+    const stage = (over) => certificateStage(asCertificates([certRow(over)])[0], today);
+    assert.equal(stage({}), 'live');
+    assert.equal(stage({ newCertID: '999' }), 'replaced');
+    assert.equal(stage({ expireDate: '2026-12-07' }), 'expired');
+    assert.equal(stage({ status: 'REVOKED' }), 'gone');
+  });
+
+  test('replaced beats everything, because that is why it looks issued', () => {
+    assert.equal(certificateStage(
+      asCertificates([certRow({ newCertID: '999', status: 'ACTIVE' })])[0], today,
+    ), 'replaced');
   });
 
   test('an unreadable expiry does not make a certificate dead', () => {

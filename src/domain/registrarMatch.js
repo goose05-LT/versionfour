@@ -133,7 +133,11 @@ export function matchRegistrar({ assets = [], domains = [], certificates = [] } 
       tie: owner.tie,
       // The gap worth having: Synergy are renewing this and paying for
       // it, and nobody here has written down whose it is.
-      undocumented: key !== null && owner.assets.length === 0,
+      //
+      // A row Synergy listed without any detail is left out of it. We do
+      // not know enough about those to call them a gap, and 114 of them
+      // on one account would swamp the ones that are.
+      undocumented: key !== null && owner.assets.length === 0 && !domain.detailsMissing,
     };
   });
 
@@ -203,6 +207,9 @@ export function matchRegistrar({ assets = [], domains = [], certificates = [] } 
       domainsMatched: domainRows.filter((r) => r.clientId).length,
       domainsUndocumented: domainRows.filter((r) => r.undocumented).length,
       domainsTied: domainRows.filter((r) => r.tie).length,
+      // Counted and named, never folded into the others. These are the
+      // rows Synergy listed and told us nothing else about.
+      domainsListedWithoutDetail: domainRows.filter((r) => r.detailsMissing).length,
       certificates: certificateRows.length,
       certificatesMatched: certificateRows.filter((r) => r.clientId).length,
       certificatesNeedingMapping: certificateRows.filter((r) => r.needsMapping).length,

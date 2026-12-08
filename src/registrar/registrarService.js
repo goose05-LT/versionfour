@@ -20,7 +20,7 @@
 // different thing from Synergy having nothing.
 
 import { getSynergyConnector } from '../connectors/index.js';
-import { certificateIsLive } from '../connectors/synergy/synergyConnector.js';
+import { certificateStage } from '../connectors/synergy/synergyConnector.js';
 import { matchRegistrar } from '../domain/registrarMatch.js';
 import * as assetStore from '../stores/assetStore.js';
 import { Actions } from '../audit/auditService.js';
@@ -56,9 +56,15 @@ export async function preview(req, tenantId, { access = null } = {}) {
 
   // A reissued certificate still reads as issued, so counting them all
   // would put three certificates on one host. The connector owns what
-  // live means; this only asks.
-  const live = certificates.filter((cert) => certificateIsLive(cert));
-  const replaced = certificates.length - live.length;
+  // each stage means; this only asks, and reports the tally rather than
+  // one number, because "90 of these were replaced" is the explanation
+  // for why 105 certificates became 10.
+  const stages = { live: [], pending: [], replaced: [], expired: [], gone: [] };
+  for (const cert of certificates) {
+    const stage = certificateStage(cert);
+    (stages[stage] ?? stages.gone).push(cert);
+  }
+  const live = stages.live;
 
   const match = matchRegistrar({
     assets: assets.map((a) => ({
@@ -97,7 +103,23 @@ export async function preview(req, tenantId, { access = null } = {}) {
     reached,
     error,
     fetchedAt,
-    replacedCertificates: replaced,
+    // Not one number. "105 certificates, 90 of them already replaced"
+    // is the explanation for why the screen shows ten, and without it
+    // the screen looks like it lost ninety.
+    certificateStages: {
+      live: stages.live.length,
+      pending: stages.pending.length,
+      replaced: stages.replaced.length,
+      expired: stages.expired.length,
+      gone: stages.gone.length,
+      all: certificates.length,
+    },
+    // Ordered and not issued. Somebody is waiting on these, so they
+    // are carried rather than counted and dropped.
+    pendingCertificates: stages.pending.map((c) => ({
+      externalId: c.externalId, commonName: c.commonName, status: c.status,
+      orderedOn: c.orderedOn,
+    })),
     domainTypeKeys: [...DOMAIN_TYPE_KEYS],
     ...match,
   };
