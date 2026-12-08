@@ -7,6 +7,7 @@ import * as connectorStore from '../stores/connectorStore.js';
 import { createHaloConnector } from './halo/haloConnector.js';
 import { createHuntressConnector } from './huntress/huntressConnector.js';
 import { createEasyDmarcConnector } from './easydmarc/easydmarcConnector.js';
+import { createSynergyConnector } from './synergy/synergyConnector.js';
 
 export class ConnectorNotConfigured extends Error {
   constructor(provider) {
@@ -117,6 +118,37 @@ export const CATALOGUE = [
   // docs. Not configurable until the phase that builds them lands, and
   // saying so beats a form that silently does nothing.
   {
+    kind: 'registrar',
+    provider: 'synergy',
+    label: 'Synergy Wholesale',
+    category: 'Registrar',
+    blurb: 'The domains Lindentech hold and the SSL certificates bought against them.',
+    // Read only, enforced by an allow list of operation names in
+    // synergyClient.js. The same endpoint and the same key can register a
+    // domain, renew one at cost, transfer one away and buy a certificate,
+    // so "read only by intent" was never going to be enough here.
+    scopes: ['Domains', 'SSL certificates', 'Domain categories'],
+    available: true,
+    fields: [
+      {
+        key: 'resellerId',
+        label: 'Reseller ID',
+        req: true,
+        help: 'Account Functions, API Information, in the Synergy Wholesale system.',
+      },
+      {
+        key: 'apiKey',
+        label: 'API key',
+        req: true,
+        secret: true,
+        help: 'Stored encrypted. Leave blank to keep the current one. Synergy also '
+          + 'whitelist by IP, so this server’s outbound addresses have to be '
+          + 'added there before anything works.',
+      },
+    ],
+  },
+
+  {
     kind: 'rmm',
     provider: 'ninja',
     label: 'NinjaRMM',
@@ -159,6 +191,7 @@ const FACTORIES = {
   halo: createHaloConnector,
   huntress: createHuntressConnector,
   easydmarc: createEasyDmarcConnector,
+  synergy: createSynergyConnector,
 };
 
 // The feature service calls this. It returns a connector or throws, and it
@@ -227,6 +260,10 @@ export async function getPsaConnector(tenantId) {
 
 export function getHuntressConnector(tenantId) {
   return getConnector(tenantId, { kind: 'security', provider: 'huntress' });
+}
+
+export function getSynergyConnector(tenantId) {
+  return getConnector(tenantId, { kind: 'registrar', provider: 'synergy' });
 }
 
 export function getEasyDmarcConnector(tenantId) {

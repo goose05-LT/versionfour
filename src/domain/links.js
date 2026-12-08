@@ -19,6 +19,11 @@ export const SUBJECTS = [
   'process_template_step',
   'onboarding_template_step',
   'client',
+  // Assets last, and latest: this was the gap Glyn parked on 03/12/2026
+  // with "lets circle back on the linking until we have built a few more
+  // things". A certificate that nobody can point at its renewal process
+  // is a row with an expiry date on it and no way to act.
+  'asset',
 ];
 
 // What each kind points at, and what it is called on screen. The order is

@@ -51,6 +51,11 @@ export const SEED_TYPES = Object.freeze([
 
   // Services: bought rather than racked.
   { key: 'domain', name: 'Domain', kind: 'service', sort: 410 },
+  // Beside Domain rather than under Security Product, because what a
+  // certificate is for is a name, and the name is a domain. Added
+  // 08/12/2026 with the Synergy Wholesale connector, and seeded for
+  // existing tenants by migration 058.
+  { key: 'ssl_certificate', name: 'SSL Certificate', kind: 'service', sort: 415 },
   { key: 'website', name: 'Website', kind: 'service', sort: 420 },
   { key: 'internet_isp', name: 'Internet and ISP', kind: 'service', sort: 430 },
   { key: 'vpn', name: 'VPN', kind: 'service', sort: 440 },
