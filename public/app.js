@@ -20701,6 +20701,24 @@ function adoptBlock(data, after) {
       'A certificate bought against any of them finds its client on its own.');
   }
 
+  // Two parts, and the split is the whole point.
+  //
+  // Glyn, 08/12/2026: “design is not great when you put pickers, and
+  // selectors at the bottom. Needs to be add the top and almost scroll
+  // with the page so yoiu can see.”
+  //
+  // Moving the bar to the top was not enough and could not have been.
+  // The design system sets overflow-x: auto on .card.flush, so the card
+  // is a scroll container, and position: sticky inside a scroll container
+  // pins to that container rather than to the page. The bar sat at the
+  // top of the card and left the screen with it, which looks exactly
+  // like sticky not working and is sticky working on the wrong thing.
+  //
+  // So the bar is a sibling of the card, sticky in the page, and the card
+  // holds nothing but the list.
+  const wrap = document.createElement('div');
+  wrap.className = 'registrar-adopt';
+
   const card = document.createElement('div');
   card.className = 'card flush';
 
@@ -20821,7 +20839,7 @@ function adoptBlock(data, after) {
     }
   });
   bar.append(save);
-  card.append(bar);
+  wrap.append(bar);
 
   // And the list itself scrolls inside the card rather than making the
   // page 28,000 pixels long. The count in the bar says how many rows
@@ -20831,7 +20849,8 @@ function adoptBlock(data, after) {
   scroller.className = 'registrar-list';
   scroller.append(table);
   card.append(scroller);
-  return card;
+  wrap.append(card);
+  return wrap;
 }
 
 function drawRegistrarDomains(host, data) {

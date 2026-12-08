@@ -3982,25 +3982,40 @@ button.quiet:hover { color: var(--bad); }
 .registrar .notice { margin: 12px 0; }
 .registrar .toolbar { padding: 12px; gap: 8px; }
 
-/* The act, above the list and staying there. 341 rows is a page nobody
-   scrolls to the bottom of, and the picker and the button were at the
-   bottom of it. */
+/* The act, above the list and staying there.
+
+   Glyn, 08/12/2026: “Needs to be add the top and almost scroll with the
+   page so yoiu can see.”
+
+   The bar is a sibling of the card, not inside it, and that is not a
+   tidiness choice. The design system sets overflow-x: auto on
+   .card.flush, which makes the card a scroll container, and sticky
+   inside a scroll container pins to that container instead of the page.
+   Inside the card the bar scrolled away looking exactly like sticky not
+   working.
+
+   top is var(--gap) rather than 0, the same offset .client-nav uses, so
+   the two things that follow you down the page sit on the same line. */
+
+.registrar-adopt { display: grid; gap: var(--gap); }
 
 .registrar .toolbar.registrar-act {
   position: sticky;
-  top: 0;
-  z-index: 2;
+  top: var(--gap);
+  z-index: 3;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
   flex-wrap: wrap;
 }
 
 .registrar .toolbar.registrar-act input[type="search"] { min-width: 220px; }
 
 /* And the list scrolls inside the card rather than making the page
-   28,000 pixels long. */
-
-.registrar-list { max-height: 60vh; overflow: auto; }
+   28,000 pixels long. Short enough that the bar above it is always on
+   screen with it. */
+.registrar-list { max-height: 55vh; overflow: auto; }
 
 @media print {
   /* The light palette, whatever theme the screen is on. All three
