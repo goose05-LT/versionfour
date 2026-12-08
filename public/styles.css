@@ -3982,6 +3982,26 @@ button.quiet:hover { color: var(--bad); }
 .registrar .notice { margin: 12px 0; }
 .registrar .toolbar { padding: 12px; gap: 8px; }
 
+/* The act, above the list and staying there. 341 rows is a page nobody
+   scrolls to the bottom of, and the picker and the button were at the
+   bottom of it. */
+
+.registrar .toolbar.registrar-act {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.registrar .toolbar.registrar-act input[type="search"] { min-width: 220px; }
+
+/* And the list scrolls inside the card rather than making the page
+   28,000 pixels long. */
+
+.registrar-list { max-height: 60vh; overflow: auto; }
+
 @media print {
   /* The light palette, whatever theme the screen is on. All three
      selectors, because the chosen-dark one outranks a plain :root. */

@@ -20776,15 +20776,19 @@ function adoptBlock(data, after) {
     count.textContent = ticked ? `${shown} shown, ${ticked} ticked` : `${shown} shown`;
   });
 
-  const findBar = document.createElement('div');
-  findBar.className = 'toolbar';
-  findBar.append(find, count);
-  card.append(findBar);
-  card.append(table);
-
+  // Everything the act needs, above the list, in one bar.
+  //
+  // Glyn, 08/12/2026: “I dont actually see the ability to map domains to
+  // clients?” He could not, and he was right not to. The picker and the
+  // button were under the table, which on the real account is 341 rows and
+  // 28,000 pixels tall. A control nobody can find is a control that is not
+  // there, and putting the filter at the top had made it worse: it fixed
+  // the list and left the act at the bottom of it.
   const bar = document.createElement('div');
-  bar.className = 'toolbar';
-  bar.append(picker);
+  bar.className = 'toolbar registrar-act';
+  bar.append(find, count, picker);
+
+
   const save = text('button', 'Write these down', 'small');
   save.type = 'button';
   save.addEventListener('click', async () => {
@@ -20818,6 +20822,15 @@ function adoptBlock(data, after) {
   });
   bar.append(save);
   card.append(bar);
+
+  // And the list itself scrolls inside the card rather than making the
+  // page 28,000 pixels long. The count in the bar says how many rows
+  // are in there, so a list that scrolls never pretends to be shorter
+  // than it is.
+  const scroller = document.createElement('div');
+  scroller.className = 'registrar-list';
+  scroller.append(table);
+  card.append(scroller);
   return card;
 }
 
