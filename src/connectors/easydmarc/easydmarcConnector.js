@@ -75,10 +75,10 @@ export function createEasyDmarcConnector(config) {
 
     // 2. The organisations. This one is not optional: every read the
     // sync makes starts here, so this is what "connected" has to mean.
-    let organisations = null;
+    let organisations = [];
     try {
       const payload = await client.get('/v1/organizations', { page: 1, pageSize: 1, limit: 1 });
-      organisations = rowsOf(payload).length;
+      organisations = rowsOf(payload);
     } catch (err) {
       const failed = asError(err);
       // Both failed. Now it really is the credential, and the token
@@ -92,6 +92,44 @@ export function createEasyDmarcConnector(config) {
       };
     }
 
+    // 3. The read the sync actually lives on.
+    //
+    // This step is the lesson from 08/12/2026. The test button said
+    // "connected" for days while every nightly sync read nothing,
+    // because it tested /v1/partners/me and the sync does not use it. A
+    // test that does not exercise the path the work takes is a test that
+    // tells you the wrong thing confidently, which is worse than having
+    // no button at all.
+    //
+    // One organisation, one page, one row. It writes nothing: the POST
+    // is a read, which is why this connector is guarded by an allow list
+    // rather than by the verb.
+    let overviewError = null;
+    if (organisations.length > 0) {
+      try {
+        await client.post('/v1/domains/overview', {
+          organizationId: String(organisations[0].id),
+          startDate: isoDay(new Date(Date.now() - 7 * 86_400_000)),
+          endDate: isoDay(new Date()),
+          page: 1,
+          pageSize: 1,
+        });
+      } catch (err) {
+        overviewError = asError(err);
+      }
+    }
+
+    if (overviewError) {
+      // The one that matters. Signing in and listing organisations while
+      // this fails is exactly the state that looked healthy for days.
+      return {
+        ok: false,
+        error: `The credential signs in, but reading a client's domains fails: ${overviewError.error}`,
+        detail: 'This is the read every nightly sync makes, so nothing is being collected. '
+          + (overviewError.detail ?? 'Check the API access and scope in EasyDMARC.'),
+      };
+    }
+
     const name = partner?.name ?? null;
     const type = partner?.partnerType ? String(partner.partnerType).toLowerCase() : null;
 
@@ -100,7 +138,7 @@ export function createEasyDmarcConnector(config) {
       // that hides it or a red cross that overstates it.
       return {
         ok: true,
-        detail: 'connected, and the organisations read. The partner record would not: '
+        detail: 'connected, and both reads the sync needs work. The partner record would not: '
           + `${partnerError.error}. Nothing VersionFour reads needs it, so this is a `
           + 'note rather than a fault.',
       };
