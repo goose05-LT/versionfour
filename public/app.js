@@ -9188,7 +9188,7 @@ const ADMIN_SECTIONS = [
 ];
 
 state.admin = { section: 'people', adopted: false };
-state.registrar = { clients: [], tab: 'domains', data: null };
+state.registrar = { clients: [], tab: 'domains', data: null, token: null };
 
 function adminHolder(section) {
   return section.view ? $(`view-${section.view}`) : $(`admin-${section.key}`);
@@ -20912,6 +20912,18 @@ function drawRegistrarDomains(host, data) {
 // --- the tab itself ---------------------------------------------------------
 
 async function showRegistrarTab(which) {
+  // Which render is the live one.
+  //
+  // Both tabs await the client list and the registrar read, so two
+  // clicks in quick succession leave two renders in flight and the
+  // SLOWER one paints last. Seen on 08/12/2026: the tab said Domains,
+  // the address said domains, and the pane held the certificates page,
+  // because the certificates render had been started first and finished
+  // second. A screen that disagrees with its own tab is worse than a
+  // slow one, so a render that is no longer the current one does not
+  // paint at all.
+  const token = {};
+  state.registrar.token = token;
   state.registrar.tab = which;
   state.import.view = 'registrar';
   state.import.key = 'synergy';
@@ -20935,7 +20947,7 @@ async function showRegistrarTab(which) {
     try {
       state.registrar.data = await api('/api/registrar/synergy/preview');
     } catch (err) {
-      head.replaceChildren(text('p', err.message, 'muted'));
+      if (state.registrar.token === token) head.replaceChildren(text('p', err.message, 'muted'));
       return;
     }
   }
@@ -20943,6 +20955,8 @@ async function showRegistrarTab(which) {
   // Switching tabs after this is free. The read is ten seconds against
   // the real account, and paying it twice to look at the same answer
   // from two angles would teach people not to look.
+  if (state.registrar.token !== token) return;
+
   const host = document.createElement('div');
   host.className = 'registrar';
   if (which === 'certificates') drawRegistrarCertificates(host, state.registrar.data);
