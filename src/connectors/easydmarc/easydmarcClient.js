@@ -115,6 +115,13 @@ async function validationReason(response) {
     }
   }
   const joined = parts.filter(Boolean).join('; ').trim();
+
+  // A short body goes out whole. "Unprocessable Entity" is the generic
+  // phrase every framework puts in `message`, and reading only that key
+  // threw away the part that said which field was wrong. When the whole
+  // body fits in a sentence there is nothing to be gained by picking it
+  // apart, and something to lose.
+  if (text.length <= MAX_REASON) return text;
   return (joined || text).slice(0, MAX_REASON);
 }
 
