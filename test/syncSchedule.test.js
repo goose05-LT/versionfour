@@ -3,6 +3,8 @@ import { describe, it } from 'node:test';
 
 import {
   DEFAULT_SCHEDULE,
+  WEEKLY_SCHEDULE,
+  describeDays,
   describeNext,
   isStale,
   localParts,
@@ -141,5 +143,71 @@ describe('describeNext', () => {
   it('says tomorrow once today has run', () => {
     const lastRun = { runDate: '2026-11-20' };
     assert.match(describeNext(at('2026-11-20T01:00:00Z'), schedule, lastRun), /tomorrow/);
+  });
+});
+
+// --- weekly ------------------------------------------------------------------
+//
+// Glyn, 08/12/2026, on the registrar: "Should it not cache and be on a sync
+// schedule every week for example?"
+//
+// Two of these guard the direction this fails in. An import that has run
+// nightly since migration 006 must not start skipping days because a `days`
+// field arrived, and a weekly run asked for Monday has to mean Monday where
+// the person is rather than Monday in UTC.
+
+describe('which days a schedule runs on', () => {
+  it('defaults to every day, so nothing that already runs nightly changes', () => {
+    assert.deepEqual(normaliseSchedule({}).days, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(normaliseSchedule({ hour: 3 }).days, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(DEFAULT_SCHEDULE.days, [0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it('weekly means Mondays', () => {
+    assert.deepEqual(WEEKLY_SCHEDULE.days, [1]);
+    assert.equal(describeDays(WEEKLY_SCHEDULE), 'every Monday');
+    assert.equal(describeDays(DEFAULT_SCHEDULE), 'every day');
+  });
+
+  it('survives rubbish, and an empty list is not a schedule that never runs', () => {
+    // An empty list would be a schedule that can never fire, which is a
+    // confusing way of writing "off". The off switch says that already.
+    assert.deepEqual(normaliseSchedule({ days: [] }).days, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(normaliseSchedule({ days: 'monday' }).days, [0, 1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(normaliseSchedule({ days: [1, 1, 9, -2, '3'] }).days, [1, 3]);
+  });
+
+  it('runs on its day and not on the others', () => {
+    // 2026-12-07 is a Monday, 2026-12-08 a Tuesday.
+    const monday = shouldAttempt(at('2026-12-07T02:30:00+08:00'), WEEKLY_SCHEDULE);
+    assert.equal(monday.attempt, true);
+    assert.equal(monday.runDate, '2026-12-07');
+
+    const tuesday = shouldAttempt(at('2026-12-08T02:30:00+08:00'), WEEKLY_SCHEDULE);
+    assert.equal(tuesday.attempt, false);
+    assert.match(tuesday.reason, /Tuesday/);
+    assert.match(tuesday.reason, /every Monday/);
+  });
+
+  it('the day is the local day, not the day it is in UTC', () => {
+    // 09:00 Monday in Perth is 01:00 Monday UTC, but 03:00 Monday in Perth
+    // is 19:00 SUNDAY in UTC. Reading the weekday off the instant would
+    // skip the run every week and look like the scheduler being down.
+    const earlyMonday = at('2026-12-07T03:00:00+08:00');
+    assert.equal(new Date(earlyMonday).getUTCDay(), 0);
+    assert.equal(localParts(earlyMonday, 'Australia/Perth').weekday, 1);
+    assert.equal(shouldAttempt(earlyMonday, WEEKLY_SCHEDULE).attempt, true);
+  });
+
+  it('a missed Monday still runs late on Monday, and not on Tuesday', () => {
+    const lateMonday = shouldAttempt(at('2026-12-07T16:00:00+08:00'), WEEKLY_SCHEDULE);
+    assert.equal(lateMonday.attempt, true);
+    assert.match(lateMonday.reason, /running late/);
+  });
+
+  it('says when the next one is rather than "due now" on a day it never runs', () => {
+    const tuesday = describeNext(at('2026-12-08T09:00:00+08:00'), WEEKLY_SCHEDULE);
+    assert.match(tuesday, /every Monday/);
+    assert.doesNotMatch(tuesday, /Due now/);
   });
 });

@@ -2768,8 +2768,42 @@ function drawImportSchedule(detail) {
   const enabled = document.createElement('input');
   enabled.type = 'checkbox';
   enabled.checked = detail.schedule.enabled;
-  enabledWrap.append(enabled, text('span', ` Run ${detail.name.toLowerCase()} automatically, once a day`));
+  enabledWrap.append(enabled, text('span', ` Run ${detail.name.toLowerCase()} automatically`));
   card.append(enabledWrap);
+
+  // Which days, because not every read wants to be nightly.
+  //
+  // Glyn, 08/12/2026, on the registrar: "Should it not cache and be on a
+  // sync schedule every week for example?" A domain expiry moves on the
+  // scale of months, so asking every night is 364 reads a year to learn
+  // nothing. Nightly stays the default for everything that had it.
+  //
+  // This control has to exist before the weekly default is safe. A form
+  // that saved enabled and hour and nothing else would normalise the
+  // missing days back to every day, and a weekly read would quietly
+  // become a nightly one the first time somebody changed the hour.
+  const days = new Map();
+  const daysWrap = document.createElement('div');
+  daysWrap.className = 'days';
+  daysWrap.append(text('span', 'Days', 'field-label'));
+  const row = document.createElement('div');
+  row.className = 'day-row';
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const chosenDays = Array.isArray(detail.schedule.days)
+    ? detail.schedule.days
+    : [0, 1, 2, 3, 4, 5, 6];
+  for (let d = 0; d < 7; d += 1) {
+    const label = document.createElement('label');
+    label.className = 'inline';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = chosenDays.includes(d);
+    days.set(d, box);
+    label.append(box, text('span', ` ${DAY_NAMES[d]}`));
+    row.append(label);
+  }
+  daysWrap.append(row);
+  card.append(daysWrap);
 
   const hourLabel = document.createElement('label');
   hourLabel.append(text('span', 'Hour, local time'));
@@ -2791,11 +2825,26 @@ function drawImportSchedule(detail) {
   const save = text('button', 'Save schedule', 'small');
   save.type = 'button';
   save.addEventListener('click', async () => {
+    const chosen = [...days.entries()].filter(([, box]) => box.checked).map(([d]) => d);
+    if (chosen.length === 0) {
+      // A schedule with no days is a schedule that never runs, which is a
+      // confusing way of writing off. The off switch is right there.
+      toast('Pick at least one day, or switch the schedule off.', 'warn');
+      return;
+    }
     try {
       const saved = await api(`/api/sync/imports/${detail.key}/schedule`, {
         method: 'PUT',
         body: {
-          schedule: { enabled: enabled.checked, hour: Number.parseInt(hours.value, 10) },
+          schedule: {
+            enabled: enabled.checked,
+            hour: Number.parseInt(hours.value, 10),
+            days: chosen,
+            // Sent back as it came. The server normalises an absent
+            // timezone to the default, which is the same value today and
+            // would quietly move somebody's schedule the day it is not.
+            timezone: detail.schedule.timezone,
+          },
           version: state.import.versions[detail.key],
         },
       });
@@ -20979,18 +21028,40 @@ function registrarClientCell(row) {
 
 // When it read, on every page, every time. Not synced is not up to date,
 // and a ten second read is exactly the kind that gets left open.
+// When the registrar was last asked, said where the person is looking.
+//
+// This screen is served from a stored answer now, which makes it quick and
+// makes this line the thing that stops it being a lie. Not synced is not up
+// to date, and a cached page looks exactly like a live one unless it says
+// otherwise, so the age is drawn in the page rather than tucked in a
+// tooltip, and an age the schedule did not intend wears a chip.
 function registrarReadLine(data) {
   const p = document.createElement('p');
-  p.className = 'muted';
-  if (data.reached) {
-    p.append(text('span', `Read from ${data.providerLabel} at ${when(data.fetchedAt)}.`));
+  p.className = 'registrar-asat';
+  const age = data.age ?? null;
+
+  if (!data.reached && !age?.ageMs) {
+    // Absent is not empty: could not reach them is not the same as they
+    // hold nothing, and the two must never render the same.
+    p.append(text('strong', `Could not reach ${data.providerLabel}.`));
+    p.append(text('span', data.error?.message ?? ''));
+    if (data.error?.detail) p.append(text('span', data.error.detail, 'detail'));
     return p;
   }
-  // Absent is not empty: could not reach them is not the same as they
-  // hold nothing, and the two must never render the same.
-  p.append(text('strong', `Could not reach ${data.providerLabel}.`));
-  p.append(text('span', data.error?.message ?? ''));
-  if (data.error?.detail) p.append(text('span', data.error.detail, 'detail'));
+
+  p.append(text('span', `${data.providerLabel} as at ${when(data.fetchedAt)}`));
+  if (age?.age) p.append(text('span', age.age, 'detail'));
+  if (age?.severity) p.append(text('span', age.label, `chip ${age.severity}`));
+
+  // A read that failed is said out loud even when what is on screen is
+  // recent. The data may be an hour old and still be the last thing we
+  // got before the credential stopped working.
+  if (age?.lastAttemptFailed) {
+    p.append(text('span', age.detail, 'detail'));
+    if (age.error?.message) p.append(text('span', age.error.message, 'detail'));
+  } else if (age?.detail) {
+    p.append(text('span', age.detail, 'detail'));
+  }
   return p;
 }
 
@@ -20999,11 +21070,25 @@ function registrarHead(title, lede, data) {
   const bar = document.createElement('div');
   bar.className = 'page-head';
   bar.append(text('h2', title));
-  const refresh = text('button', 'Read again', 'small');
+
+  // The only thing on this screen that calls Synergy. Everything else
+  // reads the stored answer, which is why opening the page is now
+  // instant and why this button has to be here: a cache with no way to
+  // get past it is a screen you cannot trust after you have changed
+  // something at the registrar.
+  const refresh = text('button', 'Read it again now', 'small');
   refresh.type = 'button';
-  refresh.addEventListener('click', () => {
-    state.registrar.data = null;
-    showRegistrarTab(state.registrar.tab);
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    refresh.textContent = 'Asking Synergy...';
+    try {
+      state.registrar.data = await api('/api/registrar/synergy/read-again', { method: 'POST' });
+      showRegistrarTab(state.registrar.tab);
+    } catch (err) {
+      toast(err.message, 'bad');
+      refresh.disabled = false;
+      refresh.textContent = 'Read it again now';
+    }
   });
   bar.append(refresh);
   head.append(bar);
@@ -21752,7 +21837,7 @@ async function showRegistrarTab(which) {
   clearImportPane();
 
   const head = $('import-head');
-  head.replaceChildren(text('p', 'Reading from the registrar...', 'muted'));
+  head.replaceChildren(text('p', 'Reading...', 'muted'));
 
   if (state.registrar.clients.length === 0) {
     try {
@@ -21773,9 +21858,9 @@ async function showRegistrarTab(which) {
     }
   }
 
-  // Switching tabs after this is free. The read is ten seconds against
-  // the real account, and paying it twice to look at the same answer
-  // from two angles would teach people not to look.
+  // Switching tabs after this is free, and so is opening the page at all
+  // now: the server answers from the stored read rather than calling
+  // Synergy. "Read it again now" is the only thing that asks them.
   if (state.registrar.token !== token) return;
 
   const host = document.createElement('div');

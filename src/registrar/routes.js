@@ -20,6 +20,9 @@ router.use(requireAdmin);
 
 // Read only, and nothing is created from it. The import is a separate
 // decision and will be a separate route.
+// Served from the snapshot. The join against what we document is redone
+// every time, because that side changes the moment somebody writes a
+// domain down; only Synergy's own answer is held.
 router.get('/synergy/preview', async (req, res, next) => {
   try {
     const result = await registrarService.preview(req, req.user.tenantId, {
@@ -28,6 +31,25 @@ router.get('/synergy/preview', async (req, res, next) => {
     // 200 even when Synergy could not be reached, because the join is
     // still a true and useful answer about what we document. `reached`
     // says which, and the screen reads it.
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Ask Synergy again, now.
+//
+// A POST, and a route of its own rather than ?fresh=1 on the GET, because
+// this is the one thing on the screen that calls somebody else's API. A
+// read that costs ten seconds of a vendor's time should be something a
+// person chose, visible in the audit log as its own act, and never
+// something a refresh of the browser does forty times a day.
+router.post('/synergy/read-again', async (req, res, next) => {
+  try {
+    const result = await registrarService.preview(req, req.user.tenantId, {
+      access: accessOf(req),
+      refresh: true,
+    });
     return res.json(result);
   } catch (err) {
     return next(err);

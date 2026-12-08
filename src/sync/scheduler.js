@@ -41,8 +41,14 @@ let ticking = false;
 // writes to every client's records is a decision somebody takes, not one
 // they inherit from a deploy.
 function defaultFor(scheduleKey) {
+  // An import can say what rhythm suits it. The registrar one is weekly,
+  // because a domain expiry moves on the scale of months. The default is
+  // still off either way: a schedule is a decision somebody takes, not
+  // one they inherit from a deploy.
+  const row = IMPORTS.find((i) => i.scheduleKey === scheduleKey);
   return {
     ...DEFAULT_SCHEDULE,
+    ...(row?.defaultSchedule ?? {}),
     enabled: scheduleKey === SCHEDULE_KEY ? config.syncEnabled : false,
   };
 }

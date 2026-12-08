@@ -15,6 +15,8 @@ import * as assetService from '../assets/assetService.js';
 import * as agentSyncService from '../users/agentSyncService.js';
 import * as contactImportService from '../contacts/contactImportService.js';
 import * as securityService from '../security/securityService.js';
+import * as registrarService from '../registrar/registrarService.js';
+import { WEEKLY_SCHEDULE } from '../domain/syncSchedule.js';
 
 // The integrations an import can belong to. The name is what the screen
 // calls it; the connector is what has to be configured for it to run.
@@ -69,11 +71,23 @@ export const INTEGRATIONS = [
     connector: { kind: 'security', provider: 'easydmarc' },
     purpose: 'Whether the domains a client sends from are published at enforcement, so nobody else can send as them.',
   },
+  {
+    key: 'synergy',
+    name: 'Synergy Wholesale',
+    category: 'Registrar',
+    // No joins tab, and that is the shape of their account rather than
+    // something missing. Synergy have no customer, no sub-account and no
+    // client: one flat reseller account. A domain reaches a client by its
+    // name matching a domain somebody wrote down, which is what the
+    // registrar screen is for.
+    connector: { kind: 'registrar', provider: 'synergy' },
+    purpose: 'When each domain and certificate expires, whether it renews itself, and where the domain is delegated.',
+  },
 ];
 
 // The order the Import screen groups them in. Systems of record
 // first, then the things that overlay what they say.
-export const CATEGORIES = Object.freeze(['PSA', 'RMM', 'Security', 'Network']);
+export const CATEGORIES = Object.freeze(['PSA', 'RMM', 'Security', 'Network', 'Registrar']);
 
 export const IMPORTS = [
   {
@@ -168,6 +182,27 @@ export const IMPORTS = [
     reads: 'Every domain EasyDMARC watches, with its DMARC policy, whether the client sends from it and how much of their mail is passing, split across the domain groups each client is joined to. One read per EasyDMARC organisation covers every client under it.',
     ownsRunRow: false,
     run: async (tenantId, { auditor }) => securityService.syncDomainAuthentication(tenantId, { auditor }),
+  },
+  {
+    key: 'registrarFacts',
+    integration: 'synergy',
+    name: 'Domain and certificate facts',
+    kind: 'registrar_refresh',
+    scheduleKey: 'registrar_refresh_schedule',
+    reads: 'Every domain and certificate Synergy hold, put onto the records we have already written down: when each expires, whether it renews itself, its registry status and where it is delegated. It also refreshes the registrar screen, so opening that screen stops being a ten second wait on Synergy.',
+    // Weekly rather than nightly. A domain expiry moves on the scale of
+    // months and auto renew changes when somebody changes it, so asking
+    // every night would be 364 reads a year to learn nothing.
+    defaultSchedule: WEEKLY_SCHEDULE,
+    // Writes nothing new. It updates the imported fields on records that
+    // already exist, and names the ones Synergy no longer hold rather
+    // than deleting them.
+    creates: false,
+    ownsRunRow: false,
+    run: async (tenantId, { auditor }) => {
+      const result = await registrarService.refreshDomains(auditor, tenantId);
+      return result.counts;
+    },
   },
 ];
 

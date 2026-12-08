@@ -25,7 +25,10 @@ import { matchRegistrar, domainKey, indexDomainAssets, planAdoption } from '../d
 import {
   domainIssues, flagDomains, registrarFieldDefinitions, registrarImportedFields,
 } from '../domain/registrarFacts.js';
+import { describeSnapshot, intervalOf } from '../domain/snapshotAge.js';
+import { WEEKLY_SCHEDULE } from '../domain/syncSchedule.js';
 import * as assetStore from '../stores/assetStore.js';
+import * as connectorSnapshotStore from '../stores/connectorSnapshotStore.js';
 import * as assetFieldStore from '../stores/assetFieldStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
 import * as clientStore from '../stores/clientStore.js';
@@ -48,16 +51,27 @@ function notFound(message) {
   return err;
 }
 
-export async function preview(req, tenantId, { access = null } = {}) {
-  // Ours first, so that a Synergy failure still leaves something true to
-  // say: how many domains we document, and that we could not reach them.
-  const assets = await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access);
+// --- asking the registrar ----------------------------------------------------
+//
+// Glyn, 08/12/2026: "every time I check on integration hit is reading from
+// registrar and takes a long time. Should it not cache and be on a sync
+// schedule every week for example?"
+//
+// So the vendor read is its own function and its answer is kept. What is
+// kept is ONLY what Synergy said. The join against what we document is
+// redone on every preview and is never stored, because the documented side
+// changes the moment somebody writes a domain down: a cached join would be
+// wrong within the hour while looking exactly as authoritative as a fresh
+// one, which is the failure this whole product exists to avoid.
 
+export const SNAPSHOT = Object.freeze({ kind: 'registrar', provider: 'synergy' });
+
+// Ask Synergy, and keep what they said.
+export async function readRegistrar(tenantId) {
   let domains = [];
   let certificates = [];
   let reached = false;
   let error = null;
-  const fetchedAt = new Date().toISOString();
 
   try {
     const connector = await getSynergyConnector(tenantId);
@@ -71,6 +85,58 @@ export async function preview(req, tenantId, { access = null } = {}) {
   } catch (err) {
     error = { message: err.message, detail: err.detail ?? null };
   }
+
+  // Stored either way. A failed attempt does not overwrite the payload,
+  // but it does record that we tried and could not, so the screen can
+  // say so rather than drawing a week-old answer as this morning's.
+  const row = await connectorSnapshotStore.put(tenantId, SNAPSHOT.kind, SNAPSHOT.provider, {
+    ok: reached,
+    error,
+    payload: reached ? { domains, certificates } : null,
+  });
+
+  return {
+    reached,
+    error,
+    domains,
+    certificates,
+    fetchedAt: row?.fetchedAt ? new Date(row.fetchedAt).toISOString() : new Date().toISOString(),
+    snapshot: row,
+  };
+}
+
+// What Synergy said, from the snapshot unless there is none or the caller
+// asked for a fresh one.
+async function registrarAnswer(tenantId, { refresh = false } = {}) {
+  if (!refresh) {
+    const row = await connectorSnapshotStore.get(tenantId, SNAPSHOT.kind, SNAPSHOT.provider);
+    // A snapshot that exists but holds no good answer is not an answer.
+    // Falling through to a live read is right the first time and wrong
+    // forever after, so it only happens when there is nothing stored.
+    if (row && row.fetchedAt) {
+      return {
+        reached: Boolean(row.ok) || Array.isArray(row.payload?.domains),
+        error: row.error ?? null,
+        domains: row.payload?.domains ?? [],
+        certificates: row.payload?.certificates ?? [],
+        fetchedAt: new Date(row.fetchedAt).toISOString(),
+        snapshot: row,
+        fromSnapshot: true,
+      };
+    }
+  }
+  return { ...(await readRegistrar(tenantId)), fromSnapshot: false };
+}
+
+export async function preview(req, tenantId, { access = null, refresh = false } = {}) {
+  // Ours first, so that a Synergy failure still leaves something true to
+  // say: how many domains we document, and that we could not reach them.
+  const assets = await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access);
+
+  const answer = await registrarAnswer(tenantId, { refresh });
+  const {
+    domains, certificates, reached, error, fetchedAt,
+  } = answer;
 
   // A reissued certificate still reads as issued, so counting them all
   // would put three certificates on one host. The connector owns what
@@ -135,6 +201,10 @@ export async function preview(req, tenantId, { access = null } = {}) {
     // response carries every domain Lindentech hold for anybody.
     detail: {
       reached,
+      // Which of the two this was. Auditing a snapshot read as though we
+      // had called Synergy would make the log say we asked them 40 times
+      // a day when we asked once.
+      source: answer.fromSnapshot ? 'snapshot' : 'synergy',
       domains: domains.length,
       certificates: certificates.length,
       matched: match.counts.domainsMatched,
@@ -149,6 +219,12 @@ export async function preview(req, tenantId, { access = null } = {}) {
     reached,
     error,
     fetchedAt,
+    // Not synced is not up to date. The screen draws this, so a cached
+    // answer can never pass itself off as a live one.
+    fromSnapshot: answer.fromSnapshot,
+    age: describeSnapshot(answer.snapshot ?? { fetchedAt, ok: reached, error }, {
+      everyMs: intervalOf(WEEKLY_SCHEDULE),
+    }),
     // Not one number. "105 certificates, 90 of them already replaced"
     // is the explanation for why the screen shows ten, and without it
     // the screen looks like it lost ninety.
@@ -476,8 +552,17 @@ export async function refreshDomains(req, tenantId, { access = null } = {}) {
     .listByTypeKeys(tenantId, [CERTIFICATE_TYPE_KEY], access))
     .filter((a) => a.status !== 'archived');
 
-  const connector = await getSynergyConnector(tenantId);
-  const held = await connector.listDomains();
+  // A live read, and it refreshes the snapshot on the way through. A
+  // refresh already pays the ten seconds, so letting the screen go on
+  // showing a week-old answer afterwards would be the cache lying about
+  // work we had just done.
+  const answer = await readRegistrar(tenantId);
+  if (!answer.reached) {
+    const err = new Error(answer.error?.message ?? 'Synergy Wholesale could not be reached.');
+    err.status = 502;
+    throw err;
+  }
+  const held = answer.domains;
   const heldByKey = new Map();
   for (const row of held) {
     const key = domainKey(row.name);
@@ -488,7 +573,7 @@ export async function refreshDomains(req, tenantId, { access = null } = {}) {
   // the asset stands for. A renewal is a new certificate id for the same
   // name, and the record following the name rather than the purchase is
   // what makes the new expiry land on the page somebody reads.
-  const certificates = certificateAssets.length > 0 ? await connector.listCertificates() : [];
+  const certificates = answer.certificates;
   const liveByName = new Map();
   for (const row of certificates) {
     if (certificateStage(row) !== 'live') continue;

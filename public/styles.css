@@ -4068,6 +4068,23 @@ button.quiet:hover { color: var(--bad); }
 .registrar .detail.warn { color: var(--warn); }
 .registrar .detail.bad { color: var(--bad); }
 .registrar td .chip { margin-left: 6px; }
+
+/* When the registrar was last asked. This screen is served from a stored
+   answer, so this line is what stops it being a lie: not synced is not up
+   to date, and a cached page reads exactly like a live one otherwise.
+   Given its own weight rather than the usual muted grey, because it is a
+   fact about the whole page and not a footnote to it. */
+.registrar-asat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 var(--gap);
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.registrar-asat .detail { display: inline; margin: 0; }
+.registrar-asat strong { color: var(--bad); }
 /* A chip that opens its own line has nothing to sit next to, so the
    margin that keeps it off a domain name only indents it. */
 .registrar td .issue .chip { margin-left: 0; }
@@ -4859,3 +4876,12 @@ table.banded td .row-open + .row-open { margin-left: 10px; }
   font-size: var(--t-table);
   color: var(--ink);
 }
+
+/* Which days a scheduled import runs on.
+   Seven inline labels on one line rather than a list down the card: the
+   question is "which days of the week" and a week is a shape people read
+   sideways. Wraps on a narrow screen rather than scrolling. */
+.days { margin-bottom: 14px; }
+.days .day-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
+.days .day-row label.inline { margin-bottom: 0; align-items: center; }
+.days .day-row input { width: auto; margin: 0; }
