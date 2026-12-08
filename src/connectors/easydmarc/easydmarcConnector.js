@@ -79,12 +79,19 @@ export function createEasyDmarcConnector(config) {
   // their own example gives. So the request is not malformed and the id
   // is not junk.
   //
-  // What that leaves is WHERE the organisation is named. Every other
-  // endpoint in their spec takes organizationId as a REQUIRED QUERY
-  // parameter, and their 422 is documented as "the organization with the
-  // provided organization_id doesn't exist". A route that reads the
-  // organisation from the query string, on a request that only has it in
-  // the body, would resolve nothing and say precisely that.
+  // Second round: the query string, both, and the query string with an
+  // empty body all returned the same 422, while GET /v1/domains for the
+  // same organisation answered straight away. So the credential is fine,
+  // the organisation is real and readable, and the fault is this one
+  // endpoint.
+  //
+  // Third round is about CASE. Everything /v1/domains/overview returns
+  // is snake case (domain_group, domain_verified, spf_pass_rate,
+  // dmarc_compliance) while every other endpoint of theirs answers in
+  // camel, and their own 422 text names "organization_id". That reads
+  // like an older service behind the same door, which would want its
+  // dates in snake case too, and would refuse a request that named the
+  // organisation but gave it no window.
   function overviewShapes(org) {
     const today = isoDay(new Date());
     const weekAgo = isoDay(new Date(Date.now() - 7 * 86_400_000));
@@ -97,26 +104,42 @@ export function createEasyDmarcConnector(config) {
         label: 'as the sync sends it',
         body: { organizationId: id, ...dates },
       },
-      // The hypothesis above: named where every other endpoint of theirs
-      // names it.
+      // The hypothesis above, with the window their response implies.
       {
-        label: 'the organisation in the query string',
-        body: dates,
-        params: { organizationId: id },
+        label: 'snake case throughout',
+        body: {
+          organization_id: id, start_date: weekAgo, end_date: today, page: 1, page_size: 1,
+        },
       },
-      // Belt and braces, in case the route reads the query string and
-      // then validates the body against it.
+      // The same without paging, in case page_size is the field it
+      // cannot process.
       {
-        label: 'the organisation in both',
-        body: { organizationId: id, ...dates },
-        params: { organizationId: id },
+        label: 'snake case, no paging',
+        body: { organization_id: id, start_date: weekAgo, end_date: today },
       },
-      // And with nothing else to object to, in case one of the paging or
-      // date fields is what it cannot process.
+      // The mirror of it, so the two cases are compared on equal terms.
       {
-        label: 'the query string alone',
-        body: {},
-        params: { organizationId: id },
+        label: 'camel case, no paging',
+        body: { organizationId: id, startDate: weekAgo, endDate: today },
+      },
+      // Dates are plain strings in the spec with no format given, so the
+      // day may simply not be what it parses.
+      {
+        label: 'snake case with full timestamps',
+        body: {
+          organization_id: id,
+          start_date: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+          end_date: new Date().toISOString(),
+        },
+      },
+      // And the other thing a date can be.
+      {
+        label: 'camel case with epoch seconds',
+        body: {
+          organizationId: id,
+          startDate: Math.floor((Date.now() - 7 * 86_400_000) / 1000),
+          endDate: Math.floor(Date.now() / 1000),
+        },
       },
       // Not the read we want, but it settles whether ANY domains route
       // answers for this organisation. If this works and the overview
