@@ -21,14 +21,28 @@
 
 import { getSynergyConnector } from '../connectors/index.js';
 import { certificateStage } from '../connectors/synergy/synergyConnector.js';
-import { matchRegistrar } from '../domain/registrarMatch.js';
+import { matchRegistrar, domainKey, indexDomainAssets, planAdoption } from '../domain/registrarMatch.js';
 import * as assetStore from '../stores/assetStore.js';
+import * as assetTypeStore from '../stores/assetTypeStore.js';
+import * as clientStore from '../stores/clientStore.js';
 import { Actions } from '../audit/auditService.js';
 
 // Which asset types count as a domain. The same two the EasyDMARC join
 // uses, deliberately: one idea of what a documented domain is, or a domain
 // appears on one screen and not the other and nobody knows which is right.
 const DOMAIN_TYPE_KEYS = Object.freeze(['domain', 'website']);
+
+function badRequest(message) {
+  const err = new Error(message);
+  err.status = 400;
+  return err;
+}
+
+function notFound(message) {
+  const err = new Error(message);
+  err.status = 404;
+  return err;
+}
 
 export async function preview(req, tenantId, { access = null } = {}) {
   // Ours first, so that a Synergy failure still leaves something true to
@@ -122,5 +136,98 @@ export async function preview(req, tenantId, { access = null } = {}) {
     })),
     domainTypeKeys: [...DOMAIN_TYPE_KEYS],
     ...match,
+  };
+}
+
+// --- writing a domain down ---------------------------------------------------
+//
+// Glyn, 08/12/2026: "a domain should be mapped to a client. Now, if a
+// domain is not in synergy we can still add manually. If that domain
+// exists against a client I imagine it would suggest any ssl with that
+// domain to automatically map to the client, make sense?"
+//
+// It does, and it is already how the join works, because the join runs
+// against domain assets and does not care where an asset came from. So
+// this writes nothing about certificates at all. It writes one domain
+// asset against one client, and the certificate follows on the next read
+// because its subject lands on that domain. There is no mapping table and
+// there should never be one: a second place that says whose a domain is
+// is a second place that can disagree with the first.
+//
+// Three guards, two of them taken from the EasyDMARC adopt path because
+// they were right there.
+//
+//   the name is never taken from the request. It is looked up in what
+//   Synergy actually returned, so nobody can post a string and have an
+//   asset made from it, and so the asset is named what Synergy calls it
+//
+//   a domain already documented is refused, not duplicated. Two assets
+//   for one name across two clients is the tie that makes the matcher
+//   refuse to say whose a certificate is, so creating one here would
+//   break the very thing this exists to feed
+//
+//   the client has to be one the person may see, and a client they may
+//   not see returns the same 404 as one that does not exist
+
+export async function adoptDomains(req, tenantId, { clientId, names = [], access = null } = {}) {
+  const wanted = [...new Set(names.map((n) => domainKey(n)).filter(Boolean))];
+  if (!clientId) throw badRequest('A client is needed.');
+  if (wanted.length === 0) throw badRequest('No domain names were given.');
+
+  const client = await clientStore.findById(tenantId, clientId);
+  if (!client) throw notFound('No such client.');
+
+  const type = await assetTypeStore.findTypeByKey(tenantId, 'domain');
+  if (!type) {
+    throw badRequest('There is no Domain asset type. Admin, Assets is where types are added.');
+  }
+
+  // Fetched rather than trusted. This is the same read the preview makes,
+  // and it is made again here on purpose: the browser may have been
+  // looking at a list from an hour ago, and a domain that has left the
+  // account since is not one to write down as held.
+  const connector = await getSynergyConnector(tenantId);
+  const held = await connector.listDomains();
+  const heldByKey = new Map();
+  for (const row of held) {
+    const key = domainKey(row.name);
+    if (key && !heldByKey.has(key)) heldByKey.set(key, row);
+  }
+
+  const existing = await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access);
+  const { byKey } = indexDomainAssets(existing.map((a) => ({
+    id: a.id, name: a.name, clientId: a.clientId, clientName: a.clientName,
+  })));
+
+  // The decision is made in one pure place, then carried out here.
+  const { toCreate, skipped } = planAdoption({ wanted, heldByKey, byKey });
+
+  const created = [];
+  for (const { key, name } of toCreate) {
+    const asset = await assetStore.createFromSource(tenantId, {
+      clientId,
+      name,
+      assetTypeId: type.id,
+      source: 'synergy',
+      sourceTypeName: 'Domain',
+    });
+    created.push({ key, assetId: asset.id, name: asset.name });
+
+    await req.audit({
+      tenantId,
+      action: Actions.ASSET_CREATED,
+      outcome: 'ok',
+      objectType: 'asset',
+      objectId: asset.id,
+      clientId,
+      detail: { source: 'synergy', name },
+    });
+  }
+  return {
+    clientId,
+    clientName: client.name,
+    created,
+    skipped,
+    counts: { created: created.length, skipped: skipped.length },
   };
 }

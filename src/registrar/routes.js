@@ -12,7 +12,7 @@ import express from 'express';
 
 import * as registrarService from './registrarService.js';
 import { requireAdmin } from '../auth/guards.js';
-import { accessOf } from '../auth/entitlement.js';
+import { accessOf, refuse } from '../auth/entitlement.js';
 
 const router = express.Router();
 
@@ -29,6 +29,32 @@ router.get('/synergy/preview', async (req, res, next) => {
     // still a true and useful answer about what we document. `reached`
     // says which, and the screen reads it.
     return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Write a domain down against a client, so the certificates for it find
+// their way there on the next read. One client, any number of its
+// domains, because a client with eight of them is the normal case.
+//
+// Never trust a computed value from the client: the body carries names
+// and a client id and nothing else. Which domains Synergy actually
+// holds, what each is called, and whether one is already documented are
+// all decided on the server.
+router.post('/synergy/domains', async (req, res, next) => {
+  try {
+    const { clientId, names } = req.body ?? {};
+    // A client this person may not see returns the same 404 as one that
+    // does not exist, and the refusal is audited.
+    if (await refuse(req, res, clientId, { objectType: 'client' })) return;
+
+    const result = await registrarService.adoptDomains(req, req.user.tenantId, {
+      clientId,
+      names: Array.isArray(names) ? names : [names],
+      access: accessOf(req),
+    });
+    return res.status(result.counts.created > 0 ? 201 : 200).json(result);
   } catch (err) {
     return next(err);
   }

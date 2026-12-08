@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
 
-import { matchRegistrar, parentKeys, ownerOf, indexDomainAssets, domainKey } from '../src/domain/registrarMatch.js';
+import { matchRegistrar, parentKeys, ownerOf, indexDomainAssets, domainKey, planAdoption } from '../src/domain/registrarMatch.js';
 
 const asset = (over = {}) => ({
   id: 'a1', name: 'example.com.au', clientId: 'c1', clientName: 'Example Pty Ltd', ...over,
@@ -259,5 +259,94 @@ describe('the key a name is matched on', () => {
     // other, and nobody would know which was right.
     assert.equal(domainKey('https://WWW.Example.com.au/path'), 'example.com.au');
     assert.equal(domainKey('Website'), null);
+  });
+});
+
+describe('deciding which domains to write down', () => {
+  const held = (rows) => new Map(rows.map((r) => [domainKey(r.name), r]));
+
+  test('writes down one the registrar holds and nobody documented', () => {
+    const { toCreate, skipped } = planAdoption({
+      wanted: ['bourkes.com.au'],
+      heldByKey: held([{ name: 'bourkes.com.au' }]),
+      byKey: new Map(),
+    });
+    assert.equal(toCreate.length, 1);
+    assert.equal(skipped.length, 0);
+  });
+
+  test('takes the name from the registrar and not from the request', () => {
+    // Otherwise somebody can post any string and have an asset made
+    // from it, and the asset is named something the registrar has never
+    // heard of.
+    const { toCreate } = planAdoption({
+      wanted: ['bourkes.com.au'],
+      heldByKey: held([{ name: 'Bourkes.COM.AU' }]),
+      byKey: new Map(),
+    });
+    assert.equal(toCreate[0].name, 'Bourkes.COM.AU');
+  });
+
+  test('refuses one the registrar does not hold', () => {
+    const { toCreate, skipped } = planAdoption({
+      wanted: ['madeup.com.au'],
+      heldByKey: held([{ name: 'bourkes.com.au' }]),
+      byKey: new Map(),
+    });
+    assert.equal(toCreate.length, 0);
+    assert.match(skipped[0].why, /does not hold/);
+  });
+
+  test('refuses one already documented, rather than duplicating it', () => {
+    // A second asset for one name is exactly the tie that makes the
+    // matcher refuse to say whose a certificate is. Creating one here
+    // would break the thing this exists to feed.
+    const { byKey } = indexDomainAssets([asset({ name: 'bourkes.com.au', clientName: 'Bourkes Real Estate' })]);
+    const { toCreate, skipped } = planAdoption({
+      wanted: ['bourkes.com.au'],
+      heldByKey: held([{ name: 'bourkes.com.au' }]),
+      byKey,
+    });
+    assert.equal(toCreate.length, 0);
+    assert.match(skipped[0].why, /Bourkes Real Estate/, 'and says who has it');
+  });
+
+  test('says so plainly when the existing ones already disagree', () => {
+    const { byKey } = indexDomainAssets([
+      asset({ name: 'bourkes.com.au' }),
+      asset({ id: 'a2', name: 'bourkes.com.au', clientId: 'c2', clientName: 'Someone Else' }),
+    ]);
+    const { skipped } = planAdoption({
+      wanted: ['bourkes.com.au'],
+      heldByKey: held([{ name: 'bourkes.com.au' }]),
+      byKey,
+    });
+    assert.match(skipped[0].why, /more than one client/);
+  });
+
+  test('one the registrar listed without detail can still be written down', () => {
+    // It is a real name on the account. Whether Synergy told us anything
+    // else about it is a separate fact, carried through so the screen
+    // can say it.
+    const { toCreate } = planAdoption({
+      wanted: ['bourkesprojects.com.au'],
+      heldByKey: held([{ name: 'bourkesprojects.com.au', detailsMissing: true }]),
+      byKey: new Map(),
+    });
+    assert.equal(toCreate.length, 1);
+    assert.equal(toCreate[0].detailsMissing, true);
+  });
+
+  test('asking for the same one twice writes it once', () => {
+    const { toCreate } = planAdoption({
+      wanted: ['bourkes.com.au', 'bourkes.com.au'],
+      heldByKey: held([{ name: 'bourkes.com.au' }]),
+      byKey: new Map(),
+    });
+    assert.equal(toCreate.length, 1);
+  });
+
+  test('nothing asked for is nothing done', () => {
+    assert.deepEqual(planAdoption(), { toCreate: [], skipped: [] });
   });
 });

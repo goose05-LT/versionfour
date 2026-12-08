@@ -218,3 +218,47 @@ export function matchRegistrar({ assets = [], domains = [], certificates = [] } 
     },
   };
 }
+
+// Which of these domains to write down, and why not for the rest.
+//
+// Pure, and separated from the service on purpose: this is the rule that
+// decides whether a new domain asset gets created, and creating the wrong
+// one is how a certificate ends up on the wrong client's page. It is
+// worth being able to test without a database, a key or Synergy being up.
+//
+// wanted    normalised keys the person asked for
+// heldByKey what the registrar actually holds, keyed      Map(key -> row)
+// byKey     what we already document, keyed               Map(key -> assets)
+export function planAdoption({ wanted = [], heldByKey = new Map(), byKey = new Map() } = {}) {
+  const toCreate = [];
+  const skipped = [];
+
+  for (const key of [...new Set(wanted.filter(Boolean))]) {
+    const row = heldByKey.get(key);
+    if (!row) {
+      skipped.push({ key, why: 'The registrar does not hold that domain.' });
+      continue;
+    }
+
+    const owner = ownerOf(byKey, key);
+    if (owner.assets.length > 0) {
+      // Refused rather than duplicated. Two assets for one name across
+      // two clients is exactly the tie that makes the matcher refuse to
+      // say whose a certificate is, so creating one here would break the
+      // thing this exists to feed.
+      skipped.push({
+        key,
+        why: owner.client
+          ? `Already documented against ${owner.client.clientName ?? 'another client'}.`
+          : 'Already documented, by more than one client.',
+        clientId: owner.client?.clientId ?? null,
+      });
+      continue;
+    }
+
+    // The name comes from the registrar, never from the request.
+    toCreate.push({ key, name: row.name, detailsMissing: Boolean(row.detailsMissing) });
+  }
+
+  return { toCreate, skipped };
+}
