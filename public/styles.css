@@ -3975,6 +3975,51 @@ button.quiet:hover { color: var(--bad); }
    means something slightly different in three other places and widening
    it would reach all of them. */
 
+/* The field form on an asset.
+ *
+ * Glyn, 08/12/2026, on the Bourkes domain: "the DNS is ugly and needs a
+ * better field for this."
+ *
+ * It was. The design system dresses inputs and selects by exception, and
+ * textarea is not an element either of those selectors reaches, so the
+ * name servers box was a raw browser control a third the height of the
+ * ones above it, sitting on the same line as its own label. The help
+ * text and the line naming the source were siblings of it inside the
+ * label, so all three ran together as one paragraph.
+ *
+ * Each part on its own line, and the box the same shape as every other
+ * box on the page. */
+.asset-fields label {
+  display: block;
+  margin: 0 0 var(--gap);
+}
+
+.asset-fields label > span { display: block; margin-bottom: 4px; }
+
+.asset-fields textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  /* One nameserver per line, and they are hostnames rather than prose. */
+  font-variant-numeric: tabular-nums;
+  resize: vertical;
+}
+
+.asset-fields .hint { margin: 4px 0 0; }
+
+/* A value the import put there, drawn as the import's rather than as
+   somebody's. Not greyed out: it is a real value and it is editable.
+   Just not written in the same ink as a thing a person decided. */
+.asset-fields .from-import { color: var(--ink-soft); }
+.asset-fields .from-import:focus { color: var(--ink); }
+
+.asset-fields .source .origin { font-weight: 600; }
+
 .registrar .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
 .registrar .detail.warn { color: var(--warn); }
 .registrar .detail.bad { color: var(--bad); }

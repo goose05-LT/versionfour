@@ -21,6 +21,7 @@ import {
   FLAGS,
   SORTS,
 } from './finding.js';
+import { typedValues } from './fieldOrigin.js';
 import { worklist as planWorklist, summarise as summarisePlanWork } from './planWork.js';
 import {
   filterSystems, filtering as systemsFiltering, groupByType as groupSystemsByType,
@@ -16550,8 +16551,14 @@ function drawAssetFields(pane, detail, cameFrom) {
   // have typed.
   const values = asset.fields ?? {};
   const resolved = detail.values ?? {};
+  // What was in each box when the form was drawn, and where it came
+  // from. Save reads this to tell a value somebody typed from one the
+  // import put there, which is the whole reason the box can be filled in
+  // at all.
+  const drawn = new Map();
 
   const card = cpCard(null);
+  card.classList.add('asset-fields');
   const h = document.createElement('h2');
   h.append(text('span', `What we have recorded `));
   // Half documented and fully documented must not look the same.
@@ -16604,8 +16611,37 @@ function drawAssetFields(pane, detail, cameFrom) {
           : (field.fieldType === 'date' ? 'date' : 'text');
       }
 
-      const current = values[field.key];
-      if (current !== undefined && current !== null) input.value = String(current);
+      const from = resolved[field.key] ?? null;
+      // What the box shows.
+      //
+      // Glyn, 08/12/2026, looking at bourkes.com.au: "I see it is not
+      // updating the registrar. I would imagine that field on the domain
+      // would be updated, same with the auto renew and expires on."
+      //
+      // It had been updated. The box was empty because it only ever held
+      // what somebody typed, and the registrar's value sat in grey text
+      // underneath it. That is the right rule drawn the wrong way round:
+      // a record that holds an expiry date must not look like a record
+      // that does not, and a form full of empty boxes is exactly what a
+      // blank record looks like.
+      //
+      // So the box shows the value whoever it came from, and Save knows
+      // the difference: an imported value the person did not touch is
+      // not sent, so it is never stored as something they typed. The
+      // invariant is kept in the save rather than in the emptiness.
+      const typed = values[field.key];
+      const hasTyped = typed !== undefined && typed !== null;
+      const importedShown = from?.imported && from.imported.value !== null
+        && from.imported.value !== undefined
+        ? String(from.imported.value)
+        : null;
+      const shownValue = hasTyped ? String(typed) : importedShown;
+      if (shownValue !== null) input.value = shownValue;
+      // A value nobody typed is drawn as the import's, not as the
+      // person's, so the two never look like the same kind of fact.
+      if (!hasTyped && shownValue !== null) input.classList.add('from-import');
+      drawn.set(field.key, { shown: input.value, hadTyped: hasTyped });
+
       inputs.set(field.key, { field, input });
       wrap.append(input);
       if (field.help) wrap.append(text('span', field.help, 'muted hint'));
@@ -16613,7 +16649,6 @@ function drawAssetFields(pane, detail, cameFrom) {
       // Where the value came from, said on screen. The system of record
       // is named so that when it is wrong, somebody knows which system to
       // go and fix.
-      const from = resolved[field.key] ?? null;
       if (from?.imported) {
         // The system of record, named. It was hardcoded to Halo until
         // 08/12/2026, which was true while Halo was the only import and
@@ -16621,18 +16656,24 @@ function drawAssetFields(pane, detail, cameFrom) {
         // every field said Halo and the wrong system would have been
         // the one somebody went to fix.
         const who = IMPORT_SOURCES[from.imported.source] ?? from.imported.source ?? 'the import';
-        const shown = from.imported.value === true ? 'Yes'
-          : (from.imported.value === false ? 'No'
-            : (from.imported.value ?? from.imported.raw));
         const line = document.createElement('span');
-        line.className = 'muted hint';
+        line.className = 'muted hint source';
         if (from.origin === 'imported') {
-          line.append(text('span', `${shown}`, 'mono'));
-          line.append(text('span', ` from ${who}, ${from.imported.sourceLabel}. Type here to override it.`));
+          // Not synced is not up to date. A value with no date on it
+          // says so rather than borrowing today's, because a field that
+          // looks freshly read and was not is the failure this product
+          // exists to avoid.
+          const read = when(from.imported.fetchedAt ?? asset.lastSyncedAt);
+          line.append(text('span', `From ${who}`, 'origin'));
+          line.append(text('span', `, ${from.imported.sourceLabel}${read ? `, read ${read}` : ', and nothing records when it was read'}. Type over it to record something different.`));
         } else {
-          line.append(text('span', `${who} says ${shown}`, 'mono'));
+          const theirs = from.imported.value === true ? 'Yes'
+            : (from.imported.value === false ? 'No'
+              : (from.imported.value ?? from.imported.raw));
+          line.append(text('span', `Yours. ${who} says `, 'origin'));
+          line.append(text('span', String(theirs), 'mono'));
           line.append(text('span', from.conflict
-            ? '. Yours is the one shown, and the two disagree.'
+            ? ', and the two disagree.'
             : '.'));
         }
         if (from.imported.problem) {
@@ -16648,8 +16689,12 @@ function drawAssetFields(pane, detail, cameFrom) {
   bar.className = 'toolbar';
   const save = cpButton('Save', async () => {
     save.disabled = true;
-    const payload = {};
-    for (const [key, { input }] of inputs) payload[key] = input.value;
+    // Hand written beats imported, and typedValues is where that stays
+    // true now that the box can show an imported value. Its own file,
+    // so the rule has a test that does not need a browser.
+    const now = {};
+    for (const [key, { input }] of inputs) now[key] = input.value;
+    const payload = typedValues(drawn, now);
     try {
       await api(`/api/assets/${asset.id}/fields`, {
         method: 'PUT', body: { values: payload, version: asset.version },
