@@ -16569,6 +16569,30 @@ function drawAssetFields(pane, detail, cameFrom) {
     card.append(text('p', `Still needed: ${done.missingRequired.join(', ')}.`, 'muted'));
   }
 
+  // Said once, at the top, rather than seven times down the form.
+  //
+  // Every imported field used to carry the source, the date and "type
+  // over it to record something different", which on a domain is the
+  // same sentence six times in a column. What changes per field is
+  // which field over there it came from, so that is all a field says.
+  // The source and when it was read are the same for all of them, and
+  // belong where they are read once.
+  const importedHere = Object.values(resolved).filter((v) => v.imported);
+  if (importedHere.length > 0) {
+    const sources = [...new Set(importedHere
+      .map((v) => IMPORT_SOURCES[v.imported.source] ?? v.imported.source ?? 'an import'))];
+    const read = when(importedHere[0].imported.fetchedAt ?? asset.lastSyncedAt);
+    const note = document.createElement('p');
+    note.className = 'muted hint';
+    note.append(text('span', `${importedHere.length} of these came from ${sources.join(' and ')}`, 'origin'));
+    // Not synced is not up to date, so the date is on the screen or its
+    // absence is.
+    note.append(text('span', read
+      ? `, read ${read}. Type over any of them to record something different, and what you type wins from then on.`
+      : `. Nothing records when they were read. Type over any of them to record something different, and what you type wins from then on.`));
+    card.append(note);
+  }
+
   const inputs = new Map();
   for (const group of groups) {
     if (group.section) card.append(text('h3', group.section));
@@ -16659,13 +16683,10 @@ function drawAssetFields(pane, detail, cameFrom) {
         const line = document.createElement('span');
         line.className = 'muted hint source';
         if (from.origin === 'imported') {
-          // Not synced is not up to date. A value with no date on it
-          // says so rather than borrowing today's, because a field that
-          // looks freshly read and was not is the failure this product
-          // exists to avoid.
-          const read = when(from.imported.fetchedAt ?? asset.lastSyncedAt);
-          line.append(text('span', `From ${who}`, 'origin'));
-          line.append(text('span', `, ${from.imported.sourceLabel}${read ? `, read ${read}` : ', and nothing records when it was read'}. Type over it to record something different.`));
+          // Just which field over there. Who, and when, are said once
+          // at the top of the card.
+          line.append(text('span', who, 'origin'));
+          line.append(text('span', `, ${from.imported.sourceLabel}`));
         } else {
           const theirs = from.imported.value === true ? 'Yes'
             : (from.imported.value === false ? 'No'
