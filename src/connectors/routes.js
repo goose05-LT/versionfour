@@ -3,8 +3,8 @@
 import express from 'express';
 
 import * as connectorStore from '../stores/connectorStore.js';
-import * as importService from '../clients/clientImportService.js';
 import { CATALOGUE, catalogueFor } from './index.js';
+import { testConnector } from './connectorTestService.js';
 import { provisionForSource } from '../provisioning/provisionService.js';
 import { requireAdmin } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
@@ -100,10 +100,12 @@ router.put('/:provider', async (req, res, next) => {
   }
 });
 
+// Any connector the catalogue says is available. Not a list of provider
+// names here: see connectorTestService.js for what that cost.
 router.post('/:provider/test', async (req, res, next) => {
   try {
-    if (req.params.provider !== 'halo') return res.status(404).json({ error: 'not found' });
-    const result = await importService.testConnection(req, req.user.tenantId);
+    const result = await testConnector(req, req.user.tenantId, req.params.provider);
+    if (!result) return res.status(404).json({ error: 'not found' });
     return res.status(result.ok ? 200 : 502).json(result);
   } catch (err) {
     return next(err);

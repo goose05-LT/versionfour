@@ -114,9 +114,6 @@ export const CATALOGUE = [
     ],
   },
 
-  // Listed so the roadmap is visible on the screen rather than only in the
-  // docs. Not configurable until the phase that builds them lands, and
-  // saying so beats a form that silently does nothing.
   {
     kind: 'registrar',
     provider: 'synergy',
@@ -148,6 +145,11 @@ export const CATALOGUE = [
     ],
   },
 
+  // Listed so the roadmap is visible on the screen rather than only in the
+  // docs. Not configurable until the phase that builds them lands, and
+  // saying so beats a form that silently does nothing. `available: false`
+  // is also what makes Test connection a 404 for these, honestly: there is
+  // no client written, so there is nothing to test.
   {
     kind: 'rmm',
     provider: 'ninja',

@@ -413,25 +413,6 @@ export async function listFilterOptions(tenantId) {
   return connector.listFilterOptions();
 }
 
-export async function testConnection(req, tenantId) {
-  let result;
-  try {
-    const connector = await getHaloConnector(tenantId);
-    result = await connector.testConnection();
-  } catch (err) {
-    result = { ok: false, error: err.message, detail: err.detail ?? null };
-  }
-  await connectorStore.recordTest(tenantId, 'psa', 'halo', {
-    ok: result.ok,
-    detail: result.ok ? result.detail : result.error,
-  }).catch(() => {});
-  await req.audit({
-    tenantId,
-    action: Actions.CONNECTOR_TESTED,
-    outcome: result.ok ? 'ok' : 'error',
-    objectType: 'connector',
-    objectId: 'halo',
-    detail: { ok: result.ok, detail: result.detail ?? result.error ?? null },
-  });
-  return result;
-}
+// Test connection used to live here, Halo shaped, and so every other
+// connector answered 404. It is in connectors/connectorTestService.js now,
+// where the catalogue decides rather than a provider name in an if.
