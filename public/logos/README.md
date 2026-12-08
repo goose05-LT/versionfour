@@ -67,3 +67,9 @@ so use the vendor's icon or monogram where they publish both.
 drawn for white paper vanishes on a dark background, and recolouring
 somebody else's trademark to fix that is altering it. Giving it a tile
 is not.
+
+## Added 08/12/2026
+
+| | From | Why |
+|---|---|---|
+| `synergy.png` | synergywholesale.com apple-touch-icon, 180px | no SVG published, and the icon is their mark rather than the wordmark, so it holds up at 20px |

@@ -21108,6 +21108,14 @@ function certificateAdoptBlock(data, after) {
   head.append(hr);
   table.append(head);
 
+  // Tick all, meaning all of what the filter is showing. Same rule as the
+  // domains list: it must never reach a row that is off screen.
+  const all = document.createElement('input');
+  all.type = 'checkbox';
+  all.checked = true;
+  all.title = 'Tick everything the filter is showing';
+  head.querySelector('th').append(all);
+
   const body = document.createElement('tbody');
   const boxes = [];
   for (const row of open) {
@@ -21152,6 +21160,18 @@ function certificateAdoptBlock(data, after) {
     }
     const ticked = boxes.filter((b) => b.checked).length;
     count.textContent = `${shown} shown, ${ticked} ticked`;
+
+    const visible = [...body.children].filter((tr) => !tr.hidden);
+    const on = visible.filter((tr) => tr.querySelector('input').checked).length;
+    all.checked = visible.length > 0 && on === visible.length;
+    all.indeterminate = on > 0 && on < visible.length;
+  });
+
+  all.addEventListener('change', () => {
+    for (const tr of body.children) {
+      if (!tr.hidden) tr.querySelector('input').checked = all.checked;
+    }
+    find.dispatchEvent(new Event('input'));
   });
   find.dispatchEvent(new Event('input'));
 
@@ -21310,7 +21330,23 @@ function adoptBlock(data, after) {
   const table = document.createElement('table');
   const head = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const label of ['', 'Domain', 'Expires', 'Status']) hr.append(text('th', label));
+
+  // Tick all, and it means all of what you are looking at.
+  //
+  // Glyn, 08/12/2026: "So if I filter by DYHS i should select a top tick
+  // all option to make changes and accept."
+  //
+  // Scoped to the filter rather than to the list, because the list is 341
+  // rows and a client has eight. A tick-all that reached the rows the
+  // filter is hiding would be the most expensive button on the page: one
+  // click, every domain the registrar holds, against one client.
+  const all = document.createElement('input');
+  all.type = 'checkbox';
+  all.title = 'Tick everything the filter is showing';
+  const allCell = text('th', '');
+  allCell.append(all);
+  hr.append(allCell);
+  for (const label of ['Domain', 'Expires', 'Status']) hr.append(text('th', label));
   head.append(hr);
   table.append(head);
 
@@ -21375,6 +21411,21 @@ function adoptBlock(data, after) {
     // down without being on screen. The count says what will happen.
     const ticked = boxes.filter((b) => b.checked).length;
     count.textContent = ticked ? `${shown} shown, ${ticked} ticked` : `${shown} shown`;
+
+    // The header box describes the rows on screen and nothing else. Part
+    // ticked is drawn as part ticked rather than rounded to one or the
+    // other, so clicking it is never a surprise.
+    const visible = [...body.children].filter((tr) => !tr.hidden);
+    const on = visible.filter((tr) => tr.querySelector('input').checked).length;
+    all.checked = visible.length > 0 && on === visible.length;
+    all.indeterminate = on > 0 && on < visible.length;
+  });
+
+  all.addEventListener('change', () => {
+    for (const tr of body.children) {
+      if (!tr.hidden) tr.querySelector('input').checked = all.checked;
+    }
+    find.dispatchEvent(new Event('input'));
   });
 
   // Everything the act needs, above the list, in one bar.
