@@ -58,6 +58,28 @@ const PUBLIC_DIR = fileURLToPath(new URL('../public/', import.meta.url));
 // failure scrolled past, and the check that was supposed to catch it
 // grepped the served file for a phrase that turned out to be split
 // across two lines. "Is this running" should not be a guess.
+// The subject lives in its own plain text file rather than in build.json.
+//
+// 08/12/2026: a commit subject with double quotes in it was substituted
+// straight into the JSON by git archive, which does no escaping and
+// cannot be made to. build.json stopped parsing, /healthz said commit
+// "unknown", and the check that exists to catch a failed deploy could no
+// longer tell one deploy from another. A file with no syntax in it
+// cannot be broken by what somebody writes in a commit message.
+//
+// Its own try, so a missing or unreadable subject costs the subject and
+// not the commit. Which commit is running is the part that matters.
+function readSubject() {
+  try {
+    const text = readFileSync(
+      fileURLToPath(new URL('../build-subject.txt', import.meta.url)), 'utf8',
+    ).trim();
+    return text === '' || text.startsWith('$Format') ? null : text;
+  } catch {
+    return null;
+  }
+}
+
 const buildStamp = (() => {
   let stamp;
   return () => {
@@ -69,7 +91,7 @@ const buildStamp = (() => {
       const unresolved = typeof raw.commit !== 'string' || raw.commit.startsWith('$Format');
       stamp = unresolved
         ? { commit: 'local', committedAt: null, subject: 'not deployed, running from a working tree' }
-        : { commit: raw.commit.slice(0, 7), committedAt: raw.committedAt, subject: raw.subject };
+        : { commit: raw.commit.slice(0, 7), committedAt: raw.committedAt, subject: readSubject() };
     } catch {
       // Absent is not empty: a missing stamp is not a claim about
       // which commit this is.

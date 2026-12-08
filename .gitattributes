@@ -2,7 +2,21 @@
 # which commit it is. Without it the only way to know whether a deploy
 # landed is to grep the served file for a string you hope is unique,
 # which on 26/11/2026 told me a deploy had worked when it had not.
+#
+# The commit and the date only. Both are hex and ISO-8601, so neither can
+# ever contain a character that breaks the JSON around it.
 build.json export-subst
+
+# The subject on its own, as plain text, because it is written by a
+# person and can contain anything.
+#
+# 08/12/2026: a commit subject with double quotes in it was substituted
+# straight into build.json, which stopped being valid JSON, so /healthz
+# reported commit "unknown" and the check that exists to catch a failed
+# deploy could no longer tell one deploy from another. export-subst does
+# no escaping and cannot be made to, so the answer is a file with no
+# syntax to break.
+build-subject.txt export-subst
 
 # The same for the single page app, so a browser holding an old copy can
 # notice and say so rather than quietly showing a screen without the
