@@ -10867,6 +10867,13 @@ const CLIENT_GROUPS = [
       // also means these sections follow the type list, so a company that
       // is not Lindentech gets its own.
       { key: 'domains', name: 'Domains', types: ['domain', 'website'] },
+      // Beside Domains rather than inside it, because a certificate is
+      // not a domain and the question asked of it is different: a domain
+      // is held until somebody lets it go, a certificate stops working
+      // on a date. Glyn, 08/12/2026: "where is SSLs in the client
+      // section?" It was in Assets behind a type chip, which is true and
+      // is not findable.
+      { key: 'certificates', name: 'Certificates', types: ['ssl_certificate'] },
       { key: 'internet', name: 'Internet', types: ['internet_isp'] },
       { key: 'vpn', name: 'VPN', types: ['vpn'] },
       { key: 'voice', name: 'Voice', types: ['voice_information', 'ip_phone', 'sim_card'] },
@@ -16258,10 +16265,19 @@ async function renderTypedAssets(pane, data, section) {
     const table = document.createElement('table');
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
-    const headings = ['Name', 'Type', 'Site', 'Status', 'Last synced', 'In Halo'];
+    // The type's own fields, on the same rule the Assets screen uses:
+    // only when every row is the one type, because a column blank for
+    // two thirds of them reads as missing documentation rather than as
+    // a question that does not apply.
+    //
+    // It is what makes Certificates worth being a section. A list of
+    // certificate names says nothing; the date it stops working is the
+    // whole reason somebody opened the page.
+    const extra = oneTypeColumns(rows, data);
+    const headings = ['Name', ...extra.map((c) => c.label), 'Type', 'Site', 'Status', 'Last synced', 'In Halo'];
     // Added only when a reading exists. An empty DMARC column on a
     // client nobody has synced would read as "no DMARC".
-    if (dmarc?.read) headings.splice(4, 0, 'DMARC', 'Mail passing');
+    if (dmarc?.read) headings.splice(4 + extra.length, 0, 'DMARC', 'Mail passing');
     for (const heading of headings) {
       hr.append(text('th', heading));
     }
@@ -16271,6 +16287,7 @@ async function renderTypedAssets(pane, data, section) {
     for (const asset of rows) {
       const tr = document.createElement('tr');
       tr.append(assetNameCell(asset));
+      for (const column of extra) tr.append(fieldCell(column, asset.columnValues?.[column.key]));
       tr.append(text('td', asset.typeName ?? 'unmapped'));
       tr.append(text('td', asset.siteName ?? 'no site', asset.siteName ? '' : 'muted'));
       const status = document.createElement('td');
