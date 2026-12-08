@@ -83,6 +83,41 @@ function allowed(method, path) {
   return ALLOWED.some((entry) => entry.method === method && entry.path === path);
 }
 
+// Why a request was refused, from a 400 or 422 body, trimmed to a
+// sentence. See the comment at the throw site for why this one response
+// is read and the others are not.
+const MAX_REASON = 300;
+
+async function validationReason(response) {
+  let text;
+  try {
+    text = await response.text();
+  } catch {
+    return null;
+  }
+  if (!text) return null;
+
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return text.slice(0, MAX_REASON);
+  }
+
+  // The shapes a validation error arrives in, most specific first.
+  const parts = [];
+  if (typeof body?.message === 'string') parts.push(body.message);
+  if (typeof body?.error === 'string') parts.push(body.error);
+  if (Array.isArray(body?.errors)) {
+    for (const row of body.errors.slice(0, 6)) {
+      if (typeof row === 'string') parts.push(row);
+      else if (row?.message) parts.push(`${row.field ?? row.path ?? ''} ${row.message}`.trim());
+    }
+  }
+  const joined = parts.filter(Boolean).join('; ').trim();
+  return (joined || text).slice(0, MAX_REASON);
+}
+
 export function createEasyDmarcClient(config) {
   const clientId = config?.clientId ? String(config.clientId).trim() : null;
   const clientSecret = config?.clientSecret ? String(config.clientSecret).trim() : null;
@@ -275,6 +310,24 @@ export function createEasyDmarcClient(config) {
       throw new EasyDmarcError(`EasyDMARC returned ${response.status} for ${path}`, {
         status: response.status === 404 ? 404 : 502,
         retryable: response.status >= 500,
+        // A validation refusal, and only a validation refusal, carries
+        // its reason out.
+        //
+        // The rule is never to log a vendor response wholesale, because
+        // theirs carry serial numbers, public IPs, wifi keys and user
+        // names. A 400 or 422 is the exception that proves it: it is the
+        // vendor describing what is wrong with OUR request, so it holds
+        // our field names and not their customers' data. Without it a
+        // changed request shape reads as "EasyDMARC returned 422" and
+        // somebody spends a day on the credential.
+        //
+        // Capped and only on these two codes, so a vendor that decides
+        // to answer 422 with a page of domains cannot turn this into the
+        // wholesale log the rule forbids. The token call never reaches
+        // here: it has the secret in its body and has its own branch.
+        detail: [400, 422].includes(response.status)
+          ? await validationReason(response)
+          : null,
       });
     }
 
