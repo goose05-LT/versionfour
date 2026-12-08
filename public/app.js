@@ -16534,6 +16534,15 @@ function linkAssetDialog(asset, relations) {
   openModal(`Link ${asset.name} to something`, form);
 }
 
+// The system of record, as a person would name it. A source nobody has
+// put here falls back to its own key rather than to a blank, because a
+// field whose origin cannot be named is a field nobody will trust.
+const IMPORT_SOURCES = {
+  halo: 'Halo',
+  synergy: 'Synergy Wholesale',
+  ninja: 'NinjaRMM',
+};
+
 function drawAssetFields(pane, detail, cameFrom) {
   const { asset, groups, completeness: done } = detail;
   // What a person typed. The box holds this and only this, so pressing
@@ -16606,19 +16615,28 @@ function drawAssetFields(pane, detail, cameFrom) {
       // go and fix.
       const from = resolved[field.key] ?? null;
       if (from?.imported) {
+        // The system of record, named. It was hardcoded to Halo until
+        // 08/12/2026, which was true while Halo was the only import and
+        // became a lie the moment the registrar wrote an expiry date:
+        // every field said Halo and the wrong system would have been
+        // the one somebody went to fix.
+        const who = IMPORT_SOURCES[from.imported.source] ?? from.imported.source ?? 'the import';
+        const shown = from.imported.value === true ? 'Yes'
+          : (from.imported.value === false ? 'No'
+            : (from.imported.value ?? from.imported.raw));
         const line = document.createElement('span');
         line.className = 'muted hint';
         if (from.origin === 'imported') {
-          line.append(text('span', `${from.imported.value ?? from.imported.raw}`, 'mono'));
-          line.append(text('span', ` from Halo, ${from.imported.sourceLabel}. Type here to override it.`));
+          line.append(text('span', `${shown}`, 'mono'));
+          line.append(text('span', ` from ${who}, ${from.imported.sourceLabel}. Type here to override it.`));
         } else {
-          line.append(text('span', `Halo says ${from.imported.value ?? from.imported.raw}`, 'mono'));
+          line.append(text('span', `${who} says ${shown}`, 'mono'));
           line.append(text('span', from.conflict
             ? '. Yours is the one shown, and the two disagree.'
             : '.'));
         }
         if (from.imported.problem) {
-          line.append(text('span', ` Halo sent "${from.imported.raw}", which is not ${field.fieldType === 'date' ? 'a date' : 'usable here'}.`));
+          line.append(text('span', ` ${who} sent "${from.imported.raw}", which is not ${field.fieldType === 'date' ? 'a date' : 'usable here'}.`));
         }
         wrap.append(line);
       }
@@ -20759,6 +20777,12 @@ function adoptBlock(data, after) {
       // as the domain having no expiry.
       name.append(text('span', 'the registrar listed this name and nothing else', 'detail'));
     }
+    // Said while the decision is being made, not only on the list above.
+    // A domain with auto renew off is one to write down sooner, and
+    // somebody ticking boxes should not have to scroll back up to know.
+    for (const issue of (row.issues ?? []).filter((i) => i.key !== 'no-detail')) {
+      name.append(text('span', issue.label, `chip ${issue.severity}`));
+    }
     tr.append(name);
     tr.append(expiryCell(row.expiresOn, row.expiresOnRaw));
 
@@ -20853,6 +20877,169 @@ function adoptBlock(data, after) {
   return wrap;
 }
 
+// --- what is wrong ----------------------------------------------------------
+//
+// Glyn, 08/12/2026: "I would also like some more information on the
+// domains, like is auto renew enabled or not, as if it is not if will
+// flag as an issue."
+//
+// The rule that keeps this list worth opening is on the server, in
+// registrarFacts.js: an expiry date is only a problem when renewal is
+// not guaranteed. Sixteen domains expire within sixty days on the real
+// account and fifteen of them renew themselves, so flagging every near
+// expiry would bury the one that does not under fourteen that are
+// working. Auto renew off is the finding; the date is the urgency.
+function issueCell(row) {
+  const td = document.createElement('td');
+  for (const issue of row.issues ?? []) {
+    const line = document.createElement('div');
+    line.className = 'issue';
+    line.append(text('span', issue.label, `chip ${issue.severity}`));
+    line.append(text('span', issue.detail, 'detail'));
+    td.append(line);
+  }
+  return td;
+}
+
+// Worst first, then soonest. Ordering only: the severity and the issues
+// themselves are decided on the server, so this cannot invent one.
+function byUrgency(a, b) {
+  const rank = (row) => (row.severity === 'bad' ? 0 : 1);
+  if (rank(a) !== rank(b)) return rank(a) - rank(b);
+  const da = daysUntil(a.expiresOn);
+  const db = daysUntil(b.expiresOn);
+  if (da !== db) {
+    if (da === null) return 1;
+    if (db === null) return -1;
+    return da - db;
+  }
+  return String(a.name ?? '').localeCompare(String(b.name ?? ''));
+}
+
+function issuesBlock(data) {
+  const flagged = (data.domains ?? []).filter((d) => (d.issues ?? []).length > 0);
+  if (flagged.length === 0) {
+    return cpEmpty('Nothing is flagged',
+      'Every domain the registrar gave us detail for renews itself and is in good standing.');
+  }
+
+  // The 114 name-only rows would otherwise be 114 identical warnings
+  // between a person and the eight that matter, so they start hidden and
+  // the chip says they are there. Hidden is not dropped: the count is on
+  // screen and one click shows them.
+  const f = data.flagCounts ?? {};
+  const state2 = { noisy: false, q: '' };
+
+  const wrap = document.createElement('div');
+  wrap.className = 'registrar-adopt';
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar registrar-act';
+  const find = document.createElement('input');
+  find.type = 'search';
+  find.placeholder = 'Find a domain';
+  const count = text('span', '', 'chip');
+  bar.append(find, count);
+
+  if (f.noDetail) {
+    const toggle = text('button', `Also show ${f.noDetail} the registrar told us nothing about`, 'small');
+    toggle.type = 'button';
+    toggle.addEventListener('click', () => {
+      state2.noisy = !state2.noisy;
+      toggle.textContent = state2.noisy
+        ? `Hide the ${f.noDetail} with no detail`
+        : `Also show ${f.noDetail} the registrar told us nothing about`;
+      find.dispatchEvent(new Event('input'));
+    });
+    bar.append(toggle);
+  }
+  wrap.append(bar);
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const label of ['Domain', 'Client', 'Expires', 'What is wrong']) hr.append(text('th', label));
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  for (const row of [...flagged].sort(byUrgency)) {
+    const tr = document.createElement('tr');
+    tr.dataset.name = String(row.name ?? '').toLowerCase();
+    tr.dataset.quiet = (row.issues ?? []).some((i) => i.key === 'no-detail') ? '1' : '';
+    tr.append(text('td', row.name ?? '(no name)'));
+    tr.append(registrarClientCell(row));
+    tr.append(expiryCell(row.expiresOn, row.expiresOnRaw));
+    tr.append(issueCell(row));
+    body.append(tr);
+  }
+  table.append(body);
+
+  find.addEventListener('input', () => {
+    const needle = find.value.trim().toLowerCase();
+    let shown = 0;
+    for (const tr of body.children) {
+      const quiet = tr.dataset.quiet === '1';
+      const hit = (!needle || tr.dataset.name.includes(needle)) && (state2.noisy || !quiet);
+      tr.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    count.textContent = `${shown} shown`;
+  });
+  find.dispatchEvent(new Event('input'));
+
+  const scroller = document.createElement('div');
+  scroller.className = 'registrar-list';
+  scroller.append(table);
+  card.append(scroller);
+  wrap.append(card);
+  return wrap;
+}
+
+// Reading the registrar again for the domains already written down, and
+// putting the facts back on the records.
+//
+// Separate from "Read again" in the heading, which refetches this screen
+// and changes nothing. Not synced is not up to date: an expiry written
+// in December and never read again is a page that looks current and is
+// not, so there has to be a way to ask without adopting anything.
+function refreshRecordsBar(data, after) {
+  const wrap = document.createElement('div');
+  wrap.className = 'toolbar';
+  const button = text('button', 'Update the records from the registrar', 'small');
+  button.type = 'button';
+  button.disabled = !data.reached;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const result = await api('/api/registrar/synergy/refresh', { method: 'POST' });
+      toast(result.counts.notHeld
+        ? `${result.counts.refreshed} records updated, ${result.counts.notHeld} not held at the registrar`
+        : `${result.counts.refreshed} records updated`,
+      result.counts.refreshed ? 'good' : 'warn');
+      // Named out loud. A domain we document that the registrar does not
+      // hold is somebody else's registration or one that has lapsed, and
+      // nothing is deleted over it.
+      for (const row of result.notHeld.slice(0, 10)) {
+        toast(`${row.name}: the registrar does not hold this`, 'warn');
+      }
+      after();
+    } catch (err) {
+      toast(err.message, 'bad');
+      button.disabled = false;
+    }
+  });
+  wrap.append(button);
+  wrap.append(text('span',
+    data.reached
+      ? `Writes ${(data.writesFields ?? []).join(', ')} onto every domain already written down against a client. Reads the registrar, changes nothing there.`
+      : 'The registrar could not be reached, so there is nothing to update from.',
+    'muted'));
+  return wrap;
+}
+
 function drawRegistrarDomains(host, data) {
   host.append(registrarHead(
     'Domains',
@@ -20875,6 +21062,30 @@ function drawRegistrarDomains(host, data) {
   }
   if (c.domainsTied) row.append(stat(c.domainsTied, 'claimed by two clients', 'bad'));
   host.append(row);
+
+  // The flagged ones first, above the mapping. Somebody opening this at
+  // 2am wants to know what is broken before they want to know what is
+  // unmapped.
+  const f = data.flagCounts ?? {};
+  if (data.reached) {
+    const flags = document.createElement('div');
+    flags.className = 'stat-row';
+    flags.append(
+      stat(f.autoRenewOff ?? 0, 'auto renew off', (f.autoRenewOff ?? 0) ? 'bad' : 'ok'),
+      stat(f.bad ?? 0, 'need attention now', (f.bad ?? 0) ? 'bad' : 'ok'),
+      stat(f.warn ?? 0, 'worth a look', (f.warn ?? 0) ? 'warn' : ''),
+    );
+    host.append(flags);
+
+    host.append(text('h2', 'Needs attention', 'sub'));
+    host.append(issuesBlock(data));
+
+    host.append(text('h2', 'What a client\'s record holds', 'sub'));
+    host.append(refreshRecordsBar(data, () => {
+      state.registrar.data = null;
+      showRegistrarTab('domains');
+    }));
+  }
 
   host.append(text('h2', 'Nobody has written these down', 'sub'));
   host.append(adoptBlock(data, () => {

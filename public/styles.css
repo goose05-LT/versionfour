@@ -3979,6 +3979,10 @@ button.quiet:hover { color: var(--bad); }
 .registrar .detail.warn { color: var(--warn); }
 .registrar .detail.bad { color: var(--bad); }
 .registrar td .chip { margin-left: 6px; }
+/* A chip that opens its own line has nothing to sit next to, so the
+   margin that keeps it off a domain name only indents it. */
+.registrar td .issue .chip { margin-left: 0; }
+.registrar td .issue + .issue { margin-top: 6px; }
 .registrar .notice { margin: 12px 0; }
 .registrar .toolbar { padding: 12px; gap: 8px; }
 

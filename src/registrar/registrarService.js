@@ -22,7 +22,11 @@
 import { getSynergyConnector } from '../connectors/index.js';
 import { certificateStage } from '../connectors/synergy/synergyConnector.js';
 import { matchRegistrar, domainKey, indexDomainAssets, planAdoption } from '../domain/registrarMatch.js';
+import {
+  domainIssues, flagDomains, registrarFieldDefinitions, registrarImportedFields,
+} from '../domain/registrarFacts.js';
 import * as assetStore from '../stores/assetStore.js';
+import * as assetFieldStore from '../stores/assetFieldStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import { Actions } from '../audit/auditService.js';
@@ -93,6 +97,20 @@ export async function preview(req, tenantId, { access = null } = {}) {
     certificates: live,
   });
 
+  // What is wrong with each domain, decided here rather than in the
+  // browser. Never trust a computed value from the client, and a rule
+  // about whether somebody's registration is about to lapse is not one
+  // to have two copies of.
+  const today = new Date();
+  for (const row of match.domains) {
+    row.issues = domainIssues(row, today);
+    row.severity = row.issues.some((i) => i.severity === 'bad') ? 'bad'
+      : (row.issues.length ? 'warn' : null);
+  }
+  // Counted here rather than in the browser, so the chip at the top and
+  // the rows underneath can never disagree about how many there are.
+  const { counts: flagCounts } = flagDomains(match.domains, today);
+
   await req.audit({
     tenantId,
     action: Actions.CONNECTOR_READ,
@@ -135,6 +153,13 @@ export async function preview(req, tenantId, { access = null } = {}) {
       orderedOn: c.orderedOn,
     })),
     domainTypeKeys: [...DOMAIN_TYPE_KEYS],
+    // What is wrong, and how much of it. Auto renew off is the finding
+    // worth having: on the live account 8 of 233 detailed domains have
+    // it off, and nobody was looking.
+    flagCounts,
+    // What the registrar's facts become on a client's domain asset, so
+    // the screen can say what writing one down actually records.
+    writesFields: registrarFieldDefinitions().map((f) => f.label),
     ...match,
   };
 }
@@ -202,6 +227,12 @@ export async function adoptDomains(req, tenantId, { clientId, names = [], access
   // The decision is made in one pure place, then carried out here.
   const { toCreate, skipped } = planAdoption({ wanted, heldByKey, byKey });
 
+  // The fields have to exist before there is anywhere to put the facts.
+  const addedFields = toCreate.length > 0
+    ? await ensureRegistrarFields(tenantId, type.id)
+    : [];
+
+  const fetchedAt = new Date().toISOString();
   const created = [];
   for (const { key, name } of toCreate) {
     const asset = await assetStore.createFromSource(tenantId, {
@@ -211,7 +242,14 @@ export async function adoptDomains(req, tenantId, { clientId, names = [], access
       source: 'synergy',
       sourceTypeName: 'Domain',
     });
-    created.push({ key, assetId: asset.id, name: asset.name });
+
+    // Until 08/12/2026 this wrote the name and stopped, so a domain on a
+    // client's page was a bare word while its expiry and renewal setting
+    // sat on an administrator's screen nobody else opens. The facts go
+    // on the record, into the imported column, where hand written still
+    // beats them and a conflict is shown rather than resolved.
+    const written = await writeRegistrarFacts(tenantId, asset.id, heldByKey.get(key), fetchedAt);
+    created.push({ key, assetId: asset.id, name: asset.name, fields: written });
 
     await req.audit({
       tenantId,
@@ -220,7 +258,8 @@ export async function adoptDomains(req, tenantId, { clientId, names = [], access
       objectType: 'asset',
       objectId: asset.id,
       clientId,
-      detail: { source: 'synergy', name },
+      // What was written and how many, never the registrar's payload.
+      detail: { source: 'synergy', name, fields: written },
     });
   }
   return {
@@ -228,6 +267,113 @@ export async function adoptDomains(req, tenantId, { clientId, names = [], access
     clientName: client.name,
     created,
     skipped,
+    addedFields,
     counts: { created: created.length, skipped: skipped.length },
+  };
+}
+
+// --- the registrar's facts on the record -------------------------------------
+
+// The Domain type needs somewhere to put an expiry date before one can be
+// written. Created once, with fixed keys, and never touched again: a key
+// is what a value is stored under, so a second run must find the field it
+// made the first time rather than make expires_on_2.
+//
+// A field somebody has already made under one of these keys is used as it
+// stands, label, type and all. Theirs is the one on screen; ours is a
+// default for a type that has none, not a thing that overwrites a
+// decision a person made.
+async function ensureRegistrarFields(tenantId, assetTypeId) {
+  const existing = await assetFieldStore.listForType(tenantId, assetTypeId);
+  const taken = new Set(existing.map((f) => f.key));
+  const added = [];
+  for (const definition of registrarFieldDefinitions()) {
+    if (taken.has(definition.key)) continue;
+    await assetFieldStore.create(tenantId, assetTypeId, {
+      ...definition,
+      position: existing.length + added.length + 1,
+    });
+    added.push(definition.label);
+  }
+  return added;
+}
+
+async function writeRegistrarFacts(tenantId, assetId, row, fetchedAt) {
+  // Absent is not empty. A domain the registrar listed without detail
+  // gets no facts written rather than a row of blanks, and the empty
+  // write still happens so last_synced_at is honest about when we asked.
+  const fields = registrarImportedFields(row ?? {}, { fetchedAt });
+  await assetStore.replaceImportedFieldsFromSource(tenantId, assetId, 'synergy', fields);
+  return Object.keys(fields).length;
+}
+
+// Reading the registrar again for domains already written down.
+//
+// Not synced is not up to date. An expiry date written in December and
+// never read again is a page that looks current and is not, which is the
+// failure this product exists to avoid, so the facts have a way to be
+// refreshed that does not involve adopting anything.
+//
+// Read only at the registrar, as every connector here is. Nothing is
+// created, nothing is archived, and a domain that has left the Synergy
+// account is reported rather than deleted: an asset vanishing because a
+// vendor stopped mentioning it is how documentation loses things.
+export async function refreshDomains(req, tenantId, { access = null } = {}) {
+  const assets = await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access);
+  const mine = assets.filter((a) => a.status !== 'archived');
+
+  const connector = await getSynergyConnector(tenantId);
+  const held = await connector.listDomains();
+  const heldByKey = new Map();
+  for (const row of held) {
+    const key = domainKey(row.name);
+    if (key && !heldByKey.has(key)) heldByKey.set(key, row);
+  }
+
+  const fetchedAt = new Date().toISOString();
+  const updated = [];
+  const notHeld = [];
+  const byType = new Map();
+
+  for (const asset of mine) {
+    const key = domainKey(asset.name);
+    const row = key ? heldByKey.get(key) : null;
+    if (!row) {
+      // Named, not silently skipped and not deleted. A domain we
+      // document that the registrar does not hold is either somebody
+      // else's registration or one that has lapsed, and both are worth
+      // a person knowing.
+      notHeld.push({ assetId: asset.id, name: asset.name, clientName: asset.clientName });
+      continue;
+    }
+    if (asset.assetTypeId && !byType.has(asset.assetTypeId)) {
+      byType.set(asset.assetTypeId, await ensureRegistrarFields(tenantId, asset.assetTypeId));
+    }
+    const written = await writeRegistrarFacts(tenantId, asset.id, row, fetchedAt);
+    updated.push({ assetId: asset.id, name: asset.name, fields: written });
+  }
+
+  await req.audit({
+    tenantId,
+    action: Actions.CONNECTOR_READ,
+    outcome: 'ok',
+    objectType: 'registrar',
+    objectId: 'synergy',
+    detail: {
+      refreshed: updated.length,
+      notHeld: notHeld.length,
+      domains: held.length,
+    },
+  });
+
+  return {
+    fetchedAt,
+    updated,
+    notHeld,
+    counts: {
+      documented: mine.length,
+      refreshed: updated.length,
+      notHeld: notHeld.length,
+    },
   };
 }

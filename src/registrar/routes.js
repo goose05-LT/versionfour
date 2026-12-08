@@ -60,4 +60,22 @@ router.post('/synergy/domains', async (req, res, next) => {
   }
 });
 
+// Read the registrar again for the domains already written down, and put
+// the facts back on the records.
+//
+// A POST because it writes here, not because it writes there. Nothing
+// goes to Synergy but a read: connectors are read-only by default, and a
+// write path into a registrar is a separate decision, separately
+// approved, and never a convenience added while building a read.
+router.post('/synergy/refresh', async (req, res, next) => {
+  try {
+    const result = await registrarService.refreshDomains(req, req.user.tenantId, {
+      access: accessOf(req),
+    });
+    return res.json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 export default router;

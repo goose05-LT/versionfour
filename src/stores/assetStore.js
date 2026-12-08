@@ -185,6 +185,42 @@ export async function saveFields(tenantId, id, values, { version = null } = {}) 
   throw new ConflictError('This asset was changed by somebody else. Reload and try again.');
 }
 
+// One vendor's imported fields, written without disturbing another's.
+//
+// A domain asset can carry facts from Halo and facts from the registrar
+// at the same time, under different keys, and a registrar read that
+// replaced the whole column would silently drop Halo's. So the entries
+// this source owns are removed and the new ones put back, and every
+// other entry is left exactly as it was.
+//
+// assets.fields is not named here and never will be: that column is
+// what somebody typed, and hand written beats imported.
+export async function replaceImportedFieldsFromSource(tenantId, id, source, fields = {}) {
+  const { rows } = await query(
+    `UPDATE assets
+        SET imported_fields = (
+              SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb)
+                FROM jsonb_each(COALESCE(imported_fields, '{}'::jsonb))
+               WHERE value->>'source' IS DISTINCT FROM $3
+            ) || $4::jsonb,
+            -- Not synced is not up to date. The screen reads this to say
+            -- when, and a write that did not set it would make a record
+            -- fetched in October look like one fetched this morning.
+            last_synced_at = now(),
+            -- Bumped, as the Halo import bumps it. Somebody with the
+            -- field form open is editing a record the registrar has
+            -- since changed, and being told to reload is the honest
+            -- outcome rather than a save over the top of it.
+            version = version + 1,
+            updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
+      RETURNING ${COLUMNS}`,
+    [tenantId, id, source, JSON.stringify(fields ?? {})],
+  );
+  if (rows.length === 0) throw new NotFoundError('That asset does not exist');
+  return camelKeys(rows[0]);
+}
+
 function valuesFor(a) {
   return [
     a.clientId, a.siteId, a.haloClientId, a.haloSiteId,
