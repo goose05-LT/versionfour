@@ -4156,6 +4156,23 @@ button.quiet:hover { color: var(--bad); }
   .matrix td.cell { width: auto; }
   .matrix .detail { font-size: 9px; }
 
+  /* The one thing that actually decides whether it fits. The design
+     system sets white-space: nowrap on every th, and on screen that is
+     right: a long plan name widens its column and the flush card
+     scrolls. Paper has nowhere to scroll to. Measured on 08/12/2026
+     with every group side by side and both scopes showing, seven plan
+     names that would not wrap made the grid 1136px on a 1047px page,
+     so the last plan and a half ran off the edge with nothing to say
+     they were gone. */
+  .matrix thead th { white-space: normal; overflow-wrap: break-word; }
+
+  /* And then the columns are told to share the page rather than left
+     to be sized by whichever name is longest. The inclusion is a
+     sentence and keeps a third; the plans divide what is left, evenly,
+     however many of them there are. */
+  .matrix { table-layout: fixed; }
+  .matrix thead th:first-child { width: 32%; }
+
   /* The heading row again at the top of every page. Without it page two
      is a field of ticks with nothing saying which plan each column is,
      which is worse than not printing page two at all. */
