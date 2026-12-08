@@ -8,7 +8,13 @@ import * as assetStore from '../stores/assetStore.js';
 import * as assetTypeStore from '../stores/assetTypeStore.js';
 import * as assetFieldStore from '../stores/assetFieldStore.js';
 import * as assetLinkStore from '../stores/assetLinkStore.js';
+import * as installationStore from '../stores/certificateInstallationStore.js';
+import * as accountabilityStore from '../stores/accountabilityStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
+import {
+  TARGETS, describeCertificatesHere, installationEdit,
+  summarise as summariseInstallations, validateInstallation,
+} from '../domain/certificateInstallations.js';
 import { assetUrl } from '../domain/haloLinks.js';
 import {
   FIELD_TYPES, validateField, validateValues, groupBySection, completeness, uniqueKey,
@@ -349,6 +355,19 @@ router.get('/:id', async (req, res, next) => {
 
     const links = await assetLinkStore.listForAsset(req.user.tenantId, asset.id);
 
+    // Both directions, because the question is asked both ways.
+    //
+    // On a certificate: if this lapses on Thursday, what stops working.
+    // On a server: what is going to break here when something expires.
+    // The second is the one nobody can answer today, and it is the one
+    // asked during an outage.
+    const [installedPlaces, certificatesHere] = await Promise.all([
+      asset.typeKey === 'ssl_certificate'
+        ? installationStore.listForCertificate(req.user.tenantId, asset.id)
+        : Promise.resolve([]),
+      installationStore.listForInstalledAsset(req.user.tenantId, asset.id),
+    ]);
+
     // Which value a person sees and where it came from, decided here
     // rather than in the browser. Hand written beats imported, and a
     // disagreement is shown rather than resolved by whoever wrote last.
@@ -376,6 +395,14 @@ router.get('/:id', async (req, res, next) => {
       // One row per fact, read from this asset's point of view.
       links: describeFor(asset.id, links),
       relations: RELATIONS,
+      // Only on a certificate. An empty block on a laptop would be a
+      // question that does not apply, drawn as documentation missing.
+      installations: asset.typeKey === 'ssl_certificate'
+        ? summariseInstallations(installedPlaces)
+        : null,
+      // On anything. A server, a firewall, a load balancer: the useful
+      // page is the one that says what breaks here.
+      certificatesHere: describeCertificatesHere(certificatesHere),
     });
   } catch (err) {
     return handle(err, res, next);
@@ -486,6 +513,177 @@ router.delete('/:id/links/:linkId', async (req, res, next) => {
     return handle(err, res, next);
   }
 });
+
+// --- where a certificate is installed ---------------------------------------
+//
+// Glyn, 08/12/2026: "I would also like to link SSL certificates to things
+// like servers and applications and add notes as to where they are
+// installed."
+//
+// Hung off the asset rather than given its own top-level path, because
+// every one of these is a fact about one certificate and the entitlement
+// check is the certificate's client. A route that took an installation id
+// on its own would have to look the client up to know whether to answer,
+// which is the same check written in a place it is easier to forget.
+
+// Everything a person needs to fill the form in: the client's own assets
+// to point at, and the systems list.
+router.get('/:id/installations/options', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
+
+    const [assets, systems] = await Promise.all([
+      assetStore.listForClient(req.user.tenantId, asset.clientId),
+      accountabilityStore.listSystems(req.user.tenantId, { includeRetired: false }),
+    ]);
+
+    return res.json({
+      targets: TARGETS,
+      // This client's own, and never another's. A certificate is
+      // installed on this client's kit, and offering a list of every
+      // asset in the tenant would be a client list with a search box.
+      assets: assets
+        .filter((a) => a.id !== asset.id && a.status !== 'archived')
+        .map((a) => ({ id: a.id, name: a.name, typeName: a.typeName ?? a.sourceTypeName ?? null })),
+      systems: systems.map((s) => ({ id: s.id, name: s.name })),
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/:id/installations', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
+
+    const checked = validateInstallation(req.body ?? {});
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
+
+    // The thing it is installed on has to be one this person may see,
+    // and a record of another client's server on this certificate would
+    // put one client's infrastructure on another client's page.
+    if (checked.installation.installedOnAssetId) {
+      const target = await assetStore
+        .findForDetail(req.user.tenantId, checked.installation.installedOnAssetId);
+      if (!target) return res.status(404).json({ error: 'not found' });
+      if (await refuse(req, res, target.clientId,
+        { objectType: 'asset', objectId: target.id })) return undefined;
+      if (target.clientId !== asset.clientId) {
+        return res.status(400).json({
+          error: 'That belongs to a different client. A certificate is installed on its own client\'s kit.',
+        });
+      }
+      if (target.id === asset.id) {
+        return res.status(400).json({ error: 'A certificate is not installed on itself.' });
+      }
+    }
+
+    const saved = await installationStore.create(req.user.tenantId, {
+      // Carried from the certificate, never from the request, because
+      // this is what entitlement is checked against next time.
+      clientId: asset.clientId,
+      certificateId: asset.id,
+      ...checked.installation,
+      createdBy: req.user.id,
+    });
+
+    await req.audit({
+      action: Actions.CERTIFICATE_INSTALLED, outcome: 'ok',
+      objectType: 'asset', objectId: asset.id, clientId: asset.clientId,
+      detail: { certificate: asset.name, where: checked.installation.location ?? 'a documented thing' },
+    });
+
+    return res.status(201).json(await installationsFor(req, asset));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Editing the note, moving it, or saying you went and looked.
+//
+// Confirming is its own act and its own audit line. A correction to the
+// wording is not somebody having gone and checked, and the store keeps
+// those apart; this keeps the trail apart too.
+router.put('/:id/installations/:installationId', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
+
+    const existing = await installationStore.find(req.user.tenantId, req.params.installationId);
+    // An installation of another certificate returns the same 404 as one
+    // that does not exist.
+    if (!existing || existing.certificateId !== asset.id) {
+      return res.status(404).json({ error: 'not found' });
+    }
+
+    const edit = installationEdit(req.body ?? {});
+    if (!edit.ok) return res.status(400).json({ error: edit.error });
+
+    const { confirm } = edit;
+    const patch = { confirm, confirmedBy: confirm ? req.user.id : null };
+    if (!confirm) Object.assign(patch, edit.installation);
+
+    await installationStore.update(
+      req.user.tenantId, existing.id, Number(req.body?.version ?? existing.version), patch,
+    );
+
+    await req.audit({
+      action: confirm
+        ? Actions.CERTIFICATE_INSTALLATION_CONFIRMED
+        : Actions.CERTIFICATE_INSTALLATION_CHANGED,
+      outcome: 'ok',
+      objectType: 'asset', objectId: asset.id, clientId: asset.clientId,
+      detail: { certificate: asset.name },
+    });
+
+    return res.json(await installationsFor(req, asset));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/:id/installations/:installationId', async (req, res, next) => {
+  try {
+    const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
+    if (!asset) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, asset.clientId,
+      { objectType: 'asset', objectId: asset.id })) return undefined;
+
+    const existing = await installationStore.find(req.user.tenantId, req.params.installationId);
+    if (!existing || existing.certificateId !== asset.id) {
+      return res.status(404).json({ error: 'not found' });
+    }
+
+    // Nothing is hard deleted. A certificate that used to be on a server
+    // is a fact somebody may need next week working out what changed.
+    await installationStore.remove(
+      req.user.tenantId, existing.id, Number(req.body?.version ?? existing.version),
+    );
+
+    await req.audit({
+      action: Actions.CERTIFICATE_INSTALLATION_REMOVED, outcome: 'ok',
+      objectType: 'asset', objectId: asset.id, clientId: asset.clientId,
+      detail: { certificate: asset.name },
+    });
+
+    return res.json(await installationsFor(req, asset));
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+async function installationsFor(req, asset) {
+  const rows = await installationStore.listForCertificate(req.user.tenantId, asset.id);
+  return summariseInstallations(rows);
+}
 
 // --- where a field's value comes from ---------------------------------------
 //

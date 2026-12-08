@@ -45,11 +45,21 @@ const SELECT_WITH_NAMES = `
          a.name AS installed_on_asset_name,
          a.archived_at AS installed_on_asset_archived_at,
          s.name AS installed_on_system_name,
-         u.name AS confirmed_by_name
+         u.name AS confirmed_by_name,
+         -- The certificate's own name and facts, for the other
+         -- direction. Asked during an outage from the server's page:
+         -- what is going to break here when something expires. Without
+         -- the expiry joined on, that screen would be a list of names
+         -- and the date would be a click away for each one.
+         c.name AS certificate_name,
+         c.status AS certificate_status,
+         c.imported_fields AS certificate_imported_fields,
+         c.fields AS certificate_fields
     FROM certificate_installations i
     LEFT JOIN assets  a ON a.id = i.installed_on_asset_id
     LEFT JOIN systems s ON s.id = i.installed_on_system_id
     LEFT JOIN users   u ON u.id = i.confirmed_by
+    LEFT JOIN assets  c ON c.id = i.certificate_id
 `;
 
 // Every place one certificate is installed.

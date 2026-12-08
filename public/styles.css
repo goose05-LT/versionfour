@@ -4020,6 +4020,42 @@ button.quiet:hover { color: var(--bad); }
 
 .asset-fields .source .origin { font-weight: 600; }
 
+/* Where a certificate is installed, and what breaks here.
+ *
+ * Glyn, 08/12/2026: "I would also like to link SSL certificates to
+ * things like servers and applications and add notes as to where they
+ * are installed."
+ *
+ * One block per place, because that is what the record is: a wildcard
+ * on a load balancer and two web servers is three facts with three
+ * notes, not one row with a list in it. */
+.installs .install-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.installs .install-row:first-of-type { border-top: 0; }
+
+.installs .install-where {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+/* The part somebody reads at 2am, so it is not a muted hint. */
+.installs .install-note {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  color: var(--ink);
+}
+
+.installs .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
+.installs .detail.warn { color: var(--warn); }
+.installs .detail.bad { color: var(--bad); }
+.installs .toolbar { padding: 0; gap: 8px; }
+
 /* The same second line on the client's own asset list, where a type's
    fields earn columns. Scoped rather than widened, for the reason above:
    .detail means something slightly different in three other places. */

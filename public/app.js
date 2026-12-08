@@ -16367,10 +16367,299 @@ function drawAsset(pane, detail, cameFrom) {
     drawAssetFields(pane, detail, cameFrom);
   }
 
+  // Where this certificate is installed, above the generic links,
+  // because on a certificate it is the thing somebody came for.
+  if (detail.installations) drawCertificateInstallations(pane, detail);
+
+  // And the other direction on everything else: what breaks here.
+  drawCertificatesHere(pane, detail);
+
   // Always drawn, even where there are no fields: how a thing relates to
   // the rest of the kit is documentation in its own right, and often the
   // only documentation there is.
   drawAssetLinks(pane, detail, cameFrom);
+}
+
+// --- where a certificate is installed ---------------------------------------
+//
+// Glyn, 08/12/2026: "I would also like to link SSL certificates to things
+// like servers and applications and add notes as to where they are
+// installed."
+//
+// The two questions this answers are both asked at 2am and neither is
+// answerable from a list of certificates with dates on them.
+//
+//   from the certificate   if this lapses on Thursday, what stops working
+//   from the server        what is going to break here when something expires
+
+function confidenceLine(c) {
+  const span = text('span', c.label, `chip ${c.severity ?? ''}`.trim());
+  return span;
+}
+
+function drawCertificateInstallations(pane, detail) {
+  const { asset, installations } = detail;
+  const { installations: rows, counts } = installations;
+
+  const card = cpCard(null);
+  card.className = 'card installs';
+  const h = document.createElement('h2');
+  h.append(text('span', 'Where it is installed '));
+  h.append(text('span', String(counts.places), counts.places ? 'chip' : 'chip warn'));
+  card.append(h);
+
+  if (!rows.length) {
+    // Not an empty table. A certificate nobody has said anything about
+    // is the normal state of a certificate that was just imported, and
+    // the screen says what the answer would be worth rather than
+    // pretending the question has been asked.
+    card.append(text('p',
+      'Nothing recorded, so nobody can say what stops working when this lapses. '
+      + 'A wildcard lives on a load balancer and two web servers and a firewall, and each '
+      + 'of those needs its own note: which binding, what breaks, who to ring.',
+      'muted'));
+  } else {
+    if (counts.undocumented) {
+      card.append(text('p',
+        `${counts.undocumented} of these is somewhere nobody has documented yet. That is a `
+        + 'real answer and also a prompt: that thing could be written down properly.', 'muted'));
+    }
+    for (const row of rows) {
+      const block = document.createElement('div');
+      block.className = 'install-row';
+
+      const where = document.createElement('div');
+      where.className = 'install-where';
+      if (row.where.kind === 'asset') {
+        const open = text('button', row.where.name, 'row-open');
+        open.type = 'button';
+        open.addEventListener('click', () => openAsset(row.where.id));
+        where.append(open);
+      } else {
+        where.append(text('span', row.where.name, row.where.documented ? '' : 'mono'));
+      }
+      if (row.where.kind === 'system') where.append(text('span', 'a system', 'chip'));
+      if (!row.where.documented) where.append(text('span', 'not documented', 'chip warn'));
+      if (row.where.archived) where.append(text('span', 'archived', 'chip'));
+      where.append(confidenceLine(row.confidence));
+      block.append(where);
+
+      if (row.note) block.append(text('p', row.note, 'install-note'));
+      else {
+        block.append(text('p',
+          'No note. Which binding, and what stops working, is the part somebody needs at 2am.',
+          'muted hint'));
+      }
+
+      const by = row.confirmedByName
+        ? `Last confirmed by ${row.confirmedByName}, ${when(row.confirmedAt)}.`
+        : 'Nobody has confirmed this.';
+      block.append(text('p', by, 'muted hint'));
+
+      const bar = document.createElement('div');
+      bar.className = 'toolbar';
+      // Confirming is its own act. Saying you went and looked is a
+      // different claim from correcting the wording, so it is a
+      // different button and a different line in the audit log.
+      bar.append(cpButton('I have checked this', async () => {
+        try {
+          await api(`/api/assets/${asset.id}/installations/${row.id}`, {
+            method: 'PUT', body: { confirm: true, version: row.version },
+          });
+          toast('Confirmed', 'ok');
+          openAsset(asset.id);
+        } catch (err) { toast(err.message, 'bad'); }
+      }));
+      bar.append(cpButton('Edit', () => installationDialog(asset, row)));
+      bar.append(cpButton('Remove', async () => {
+        if (!window.confirm(`Stop recording that ${asset.name} is installed on ${row.where.name}?`)) return;
+        try {
+          await api(`/api/assets/${asset.id}/installations/${row.id}`, {
+            method: 'DELETE', body: { version: row.version },
+          });
+          toast('Removed', 'ok');
+          openAsset(asset.id);
+        } catch (err) { toast(err.message, 'bad'); }
+      }));
+      block.append(bar);
+      card.append(block);
+    }
+  }
+
+  card.append(cpButton('Say where it is installed', () => installationDialog(asset, null), 'small'));
+  pane.append(card);
+}
+
+// The question asked during an outage, on the page of the thing that is
+// having the outage.
+function drawCertificatesHere(pane, detail) {
+  const here = detail.certificatesHere;
+  if (!here || here.certificates.length === 0) return;
+
+  const card = cpCard(null);
+  card.className = 'card installs';
+  const h = document.createElement('h2');
+  h.append(text('span', 'Certificates installed here '));
+  h.append(text('span', String(here.counts.here), 'chip'));
+  card.append(h);
+  card.append(text('p', 'What stops working here when one of these lapses.', 'muted'));
+
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const label of ['Certificate', 'Expires', 'Where exactly', 'Last confirmed']) {
+    hr.append(text('th', label));
+  }
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  for (const row of here.certificates) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('td');
+    const open = text('button', row.name, 'row-open');
+    open.type = 'button';
+    open.addEventListener('click', () => openAsset(row.certificateId));
+    name.append(open);
+    tr.append(name);
+
+    const expires = document.createElement('td');
+    if (row.expiresOn === null) {
+      // Absent is not empty. No expiry recorded is not a certificate
+      // that never expires.
+      expires.append(text('span', 'not recorded', 'muted'));
+    } else {
+      expires.append(text('span', row.expiresOn));
+      const days = row.daysLeft;
+      const kind = days < 0 ? 'bad' : (days <= 30 ? 'warn' : '');
+      expires.append(text('span', days < 0
+        ? `${Math.abs(days)} days ago`
+        : (days === 0 ? 'today' : `in ${days} days`), `detail ${kind}`.trim()));
+    }
+    tr.append(expires);
+
+    tr.append(text('td', row.note ?? 'no note', row.note ? '' : 'muted'));
+
+    const conf = document.createElement('td');
+    conf.append(confidenceLine(row.confidence));
+    tr.append(conf);
+    body.append(tr);
+  }
+  table.append(body);
+  card.append(table);
+  pane.append(card);
+}
+
+async function installationDialog(asset, existing) {
+  let options;
+  try {
+    options = await api(`/api/assets/${asset.id}/installations/options`);
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const form = document.createElement('div');
+  form.className = 'stack';
+
+  const kind = document.createElement('select');
+  for (const target of options.targets) {
+    const option = document.createElement('option');
+    option.value = target.key;
+    option.textContent = target.label;
+    kind.append(option);
+  }
+  const kindWrap = document.createElement('label');
+  kindWrap.append(text('span', 'Where is it installed'), kind);
+  form.append(kindWrap);
+  const hint = text('p', '', 'muted hint');
+  form.append(hint);
+
+  const assetPick = document.createElement('select');
+  for (const a of options.assets) {
+    const option = document.createElement('option');
+    option.value = a.id;
+    option.textContent = a.typeName ? `${a.name} (${a.typeName})` : a.name;
+    assetPick.append(option);
+  }
+  const assetWrap = document.createElement('label');
+  assetWrap.append(text('span', 'Which one'), assetPick);
+
+  const systemPick = document.createElement('select');
+  for (const s of options.systems) {
+    const option = document.createElement('option');
+    option.value = s.id;
+    option.textContent = s.name;
+    systemPick.append(option);
+  }
+  const systemWrap = document.createElement('label');
+  systemWrap.append(text('span', 'Which system'), systemPick);
+
+  const locationBox = document.createElement('input');
+  locationBox.type = 'text';
+  locationBox.placeholder = 'The old Exchange box in the comms room';
+  const locationWrap = document.createElement('label');
+  locationWrap.append(text('span', 'Where'), locationBox);
+
+  form.append(assetWrap, systemWrap, locationWrap);
+
+  const note = document.createElement('textarea');
+  note.rows = 4;
+  note.placeholder = 'IIS binding on 443. The finance portal drops if this lapses. Ring Dave before touching it.';
+  const noteWrap = document.createElement('label');
+  noteWrap.append(text('span', 'What somebody needs to know'), note);
+  form.append(noteWrap);
+
+  // Named apart from the global show(), which takes an element id and
+  // these are not in the document yet.
+  const toggle = (node, visible) => { node.hidden = !visible; };
+  const showKind = () => {
+    hint.textContent = options.targets.find((t) => t.key === kind.value)?.hint ?? '';
+    toggle(assetWrap, kind.value === 'asset');
+    toggle(systemWrap, kind.value === 'system');
+    toggle(locationWrap, kind.value === 'location');
+  };
+  kind.addEventListener('change', showKind);
+
+  if (existing) {
+    kind.value = existing.where.kind;
+    if (existing.where.kind === 'asset') assetPick.value = existing.where.id;
+    if (existing.where.kind === 'system') systemPick.value = existing.where.id;
+    if (existing.where.kind === 'location') locationBox.value = existing.where.name;
+    note.value = existing.note ?? '';
+  } else if (options.assets.length === 0) {
+    // Nothing documented to point at, so the honest default is typing.
+    kind.value = 'location';
+  }
+  showKind();
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(cpButton(existing ? 'Save' : 'Write it down', async () => {
+    const body = {
+      installedOnAssetId: kind.value === 'asset' ? assetPick.value : null,
+      installedOnSystemId: kind.value === 'system' ? systemPick.value : null,
+      location: kind.value === 'location' ? locationBox.value : null,
+      note: note.value,
+    };
+    try {
+      if (existing) {
+        await api(`/api/assets/${asset.id}/installations/${existing.id}`, {
+          method: 'PUT', body: { ...body, version: existing.version },
+        });
+      } else {
+        await api(`/api/assets/${asset.id}/installations`, { method: 'POST', body });
+      }
+      toast('Saved', 'ok');
+      closeModal();
+      openAsset(asset.id);
+    } catch (err) {
+      toast(err.payload?.error ?? err.message, 'bad');
+    }
+  }, 'primary'));
+  form.append(bar);
+
+  openModal(existing ? 'Where it is installed' : `Where is ${asset.name} installed?`, form);
 }
 
 // What this asset is to the others. One row per fact, read from this

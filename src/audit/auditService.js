@@ -92,6 +92,15 @@ export const Actions = {
   ASSET_FIELD_UNMAPPED: 'asset.field.unmapped',
   ASSET_LINKED: 'asset.linked',
   ASSET_UNLINKED: 'asset.unlinked',
+  // Where a certificate is installed. Its own actions rather than a
+  // link, because the confirmation is the interesting event: somebody
+  // saying they went and looked is a different claim from somebody
+  // writing it down the first time, and an installation nobody has
+  // confirmed for two years is what this trail is for.
+  CERTIFICATE_INSTALLED: 'certificate.installed',
+  CERTIFICATE_INSTALLATION_CHANGED: 'certificate.installation.changed',
+  CERTIFICATE_INSTALLATION_CONFIRMED: 'certificate.installation.confirmed',
+  CERTIFICATE_INSTALLATION_REMOVED: 'certificate.installation.removed',
 
   // Joining a client to a system that is not Halo, and reading what that
   // system says about them. The read of the vendor's own organisation
