@@ -63,6 +63,11 @@ const ALLOWED = Object.freeze([
   { method: 'GET', path: '/v1/organizations' },
   { method: 'GET', path: '/v1/domain-groups' },
   { method: 'GET', path: '/v1/domains' },
+  // Kept although nothing calls it any more. On 08/12/2026 it was found
+  // to answer 422 to all ten request shapes tried, while GET
+  // /v1/domains answers for the same organisation, so the sync reads
+  // that instead. See docs/EASYDMARC.md. It stays on the list so that
+  // the day EasyDMARC say what it wants, this is a small change.
   { method: 'POST', path: '/v1/domains/overview' },
   { method: 'POST', path: '/v1/dns-lookup/dmarc/batch' },
 ]);

@@ -289,3 +289,89 @@ test('a domain keeps the group it is filed under', () => {
   assert.equal(d.group, 'CORE LITHIUM');
   assert.equal(domainFrom({ domain: 'x.com' }).group, null);
 });
+
+// --- the plain domain list -----------------------------------------------
+//
+// 08/12/2026. POST /v1/domains/overview has never once answered: ten
+// request shapes, all 422. GET /v1/domains answers straight away, so
+// that is the source now. It spells its fields in camel case where the
+// overview spelled them in snake, and it carries the group id as well
+// as the group name.
+
+describe('a row from the plain domain list', () => {
+  const row = {
+    domain: 'bourkes.com.au',
+    type: 'sending',
+    policy: 'reject',
+    domainVerified: true,
+    domainGroup: 'BOURKES',
+    domainGroupId: 'dmngrp_67457f052750d56713945475',
+  };
+
+  it('is read the same as a row from the overview was', () => {
+    const d = domainFrom(row);
+    assert.equal(d.domain, 'bourkes.com.au');
+    assert.equal(d.type, 'sending');
+    assert.equal(d.policy, 'reject');
+    assert.equal(d.enforcing, true);
+    assert.equal(d.verified, true);
+    assert.equal(d.group, 'BOURKES');
+  });
+
+  it('keeps the group id, which the overview never gave', () => {
+    assert.equal(domainFrom(row).groupId, 'dmngrp_67457f052750d56713945475');
+    assert.equal(domainFrom({ domain: 'x.com', domain_group: 'BOURKES' }).groupId, null);
+  });
+
+  it('says it does not know the compliance rather than saying nil', () => {
+    // The whole point. A zero here would read as "none of this client's
+    // mail is compliant", which is a different and much worse claim
+    // than "EasyDMARC was not asked".
+    const d = domainFrom(row);
+    assert.equal(d.compliance, null);
+    assert.equal(d.spfPassRate, null);
+    assert.equal(d.dkimPassRate, null);
+    assert.equal(d.volume, null);
+    assert.equal(d.spf, null);
+  });
+
+  it('counts the same way the overview rows did', () => {
+    const reading = readingFrom({ data: [row, { ...row, domain: 'parked.com.au', type: 'parked' }] });
+    assert.equal(reading.domainsTotal, 2);
+    assert.equal(reading.sendingTotal, 1);
+    assert.equal(reading.parkedTotal, 1);
+    assert.equal(reading.rejectCount, 1);
+    // No window, because this list is not measured over one.
+    assert.equal(reading.windowStart, null);
+    assert.equal(reading.windowEnd, null);
+    assert.equal(reading.overallCompliance, null);
+  });
+
+  it('is filed under both the id and the name, so either finds it', () => {
+    const byGroup = groupRows([row]);
+    assert.equal(byGroup.get('dmngrp_67457f052750d56713945475').length, 1);
+    assert.equal(byGroup.get('BOURKES').length, 1);
+    assert.equal(byGroup.get(null), undefined, 'it belongs to somebody');
+  });
+
+  it('is still counted as nobody\'s when it names no group at all', () => {
+    const byGroup = groupRows([{ domain: 'orphan.com.au', type: 'sending' }]);
+    assert.equal(byGroup.get(null).length, 1);
+  });
+});
+
+test('a coverage line with no compliance figure carries no window either', () => {
+  // The two go together: a percentage with no dates under it is a
+  // number nobody can check, and dates with no percentage are noise.
+  const line = coverageFor({
+    sourceKey: 'dmarc',
+    linked: true,
+    reading: {
+      sendingTotal: 2, rejectCount: 2, quarantineCount: 0, overallCompliance: null,
+      windowStart: null, windowEnd: null, fetchedAt: '2026-12-08T00:00:00.000Z',
+    },
+  });
+  assert.equal(line.state, 'active');
+  assert.equal(line.compliance, null);
+  assert.equal(line.window, null);
+});

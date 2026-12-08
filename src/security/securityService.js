@@ -516,7 +516,13 @@ export async function syncDomainAuthentication(tenantId, { auditor = null, log =
     // An empty list here is a real answer: the group exists and has no
     // domains in it. That is different from the read having failed,
     // and recordError is not called for it.
-    const rows = org.byGroup.get(group.name) ?? [];
+    //
+    // By id first. The overview call named a group only by name; the
+    // domain list names it by both, and EasyDMARC's own examples
+    // disagree about which of the two `domainGroup` holds, so matching
+    // on the name alone would file a client's domains under nobody on
+    // the day they change their mind.
+    const rows = org.byGroup.get(String(group.id)) ?? org.byGroup.get(group.name) ?? [];
     const reading = readingFrom({ data: rows }, { window: org.window });
 
     await domainAuthStore.record(tenantId, {

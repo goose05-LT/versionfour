@@ -123,6 +123,68 @@ domain:
 | `volume` | messages seen in the window |
 | `domain_verified` | whether EasyDMARC has proved ownership |
 
+### 08/12/2026: `/v1/domains/overview` does not answer, and never did
+
+The run history says this call has returned **422 on every run since the
+sync was built on 25/11/2026**. Not once succeeded. Every one of those
+runs was recorded as `outcome: "ok"`, because three separate defects hid
+it: `recordError` was an UPDATE alone so a client with no row yet got
+nothing written, the audit outcome was hardcoded, and the log object was
+never passed into the import. All three are fixed.
+
+Ten request shapes were then tried against the live credential, one
+deploy at a time, with the answer printed on the Settings test button:
+
+| Shape | Answer |
+|---|---|
+| body, as the sync sent it | 422 |
+| `organizationId` alone | 422 |
+| full ISO timestamps | 422 |
+| `organization_id`, snake case | 422 |
+| organisation in the query string | 422 |
+| in the query string and the body | 422 |
+| query string, empty body | 422 |
+| snake case throughout, with `start_date` / `end_date` | 422 |
+| snake case and camel case without paging | 422 |
+| epoch seconds | 422 |
+| **`GET /v1/domains` for the same organisation** | **works** |
+
+Every 422 carried the same body: the bare phrase `Unprocessable Entity`,
+with no field named. Their spec marks nothing on this endpoint as
+required and documents the 422 as "the organization with the provided
+`organization_id` doesn't exist", which the organisation id disproves:
+it reads as `org_...`, exactly their own example's format, and the same
+id reads fine on `GET /v1/domains`.
+
+So the credential is sound, the organisation is real and readable, and
+the fault is that one endpoint. **The sync now reads `GET /v1/domains`.**
+
+What that costs, and it is said on screen rather than papered over:
+
+| Lost | Kept |
+|---|---|
+| `volume` | `policy`, with `missing` and `none` still apart |
+| `spf_pass_rate`, `dkim_pass_rate` | `type`, sending vs parked |
+| `dmarc_compliance` | `domainVerified` |
+| the `spf` / `dkim` / `dmarc` record status | the domain group, now by **id as well as name** |
+
+Those come back `null`, and null renders as not known. A zero would read
+as "none of this client's mail is compliant", which is a different and
+much worse claim than "EasyDMARC was not asked".
+
+Two shape notes for whoever picks this up:
+
+- `/v1/domains` answers in **camel case** (`domainGroup`, `domainVerified`)
+  while `/v1/domains/overview` answered in **snake** (`domain_group`,
+  `domain_verified`). `domainFrom` reads both.
+- EasyDMARC's own examples disagree about whether `domainGroup` holds
+  the group's name or its id, so rows are filed under every name they
+  give and the sync looks up by id first.
+
+**Open with EasyDMARC:** what does `POST /v1/domains/overview` want? It
+is still on the client's allow list, so the day there is an answer this
+is a small change and not a rewrite.
+
 Two things in that list matter more than the rest.
 
 **`missing` and `none` are different facts and the enum keeps them

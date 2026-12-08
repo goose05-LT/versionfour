@@ -1,8 +1,20 @@
 // What EasyDMARC says about a client's sending domains, shaped. Pure:
 // no database, no network.
 //
-// Probed 25/11/2026, see docs/EASYDMARC.md. The source is one call,
+// Probed 25/11/2026, see docs/EASYDMARC.md. The source was one call,
 // POST /v1/domains/overview, returning a row per domain.
+//
+// 08/12/2026: that call has never once succeeded. Ten request shapes
+// were tried against the live credential and every one came back 422
+// with the bare phrase "Unprocessable Entity", while GET /v1/domains
+// for the same organisation answered immediately. So the source is now
+// the plain domain list, and this module reads both row shapes: the
+// overview answers in snake case and the list answers in camel.
+//
+// What the list does not carry is volume, the SPF and DKIM pass rates
+// and the DMARC compliance percentage. Those come back null, which is
+// the honest answer. A nil percentage would say the client's mail
+// fails, and that is a different and much worse claim than not knowing.
 //
 // Two distinctions carry the whole module and neither is optional.
 //
@@ -71,15 +83,34 @@ function rate(value) {
 // under. One read of an organisation covers every client in it, so the
 // splitting happens here rather than in a call per client.
 //
-// Keyed on the group name as EasyDMARC spells it, because that is all
-// the overview call returns. Rows with no group are collected under
-// null, where they can be shown rather than silently attributed.
+// Keyed on EVERY name the row gives for its group: the id where there
+// is one, and the name. The overview call returned only a name; the
+// domain list returns both, and EasyDMARC's own examples disagree about
+// which of the two `domainGroup` holds. Filing the row under each means
+// a caller holding either can find it, and a group that genuinely has
+// no domains still has no key, so "nothing came back" and "nothing is
+// filed here" stay different answers.
+//
+// Rows with no group at all are collected under null, where they can be
+// shown rather than silently attributed.
+export function groupKeys(row = {}) {
+  const keys = [
+    text(row?.domainGroupId),
+    text(row?.domain_group_id),
+    text(row?.domainGroup),
+    text(row?.domain_group),
+  ].filter((k) => k !== null);
+  return [...new Set(keys)];
+}
+
 export function groupRows(rows = []) {
   const byGroup = new Map();
   for (const row of rows) {
-    const key = text(row?.domain_group);
-    if (!byGroup.has(key)) byGroup.set(key, []);
-    byGroup.get(key).push(row);
+    const keys = groupKeys(row);
+    for (const key of keys.length > 0 ? keys : [null]) {
+      if (!byGroup.has(key)) byGroup.set(key, []);
+      byGroup.get(key).push(row);
+    }
   }
   return byGroup;
 }
@@ -101,6 +132,13 @@ export function totalFrom(payload) {
 export function domainFrom(raw = {}) {
   const policy = text(raw.policy) ?? 'missing';
   const type = text(raw.type) ?? null;
+  // The group id, where the row carries one. The domain list does; the
+  // overview did not.
+  const groupId = text(raw.domainGroupId) ?? text(raw.domain_group_id);
+  // And the name, which is the only thing the overview gave. When the
+  // row names the group once and that once is the id, the id is what
+  // there is, and pretending to a name would invent one.
+  const groupName = text(raw.domain_group) ?? text(raw.domainGroup);
   return {
     domain: text(raw.domain),
     // sending or parked. Null when EasyDMARC did not say, which is not
@@ -111,10 +149,14 @@ export function domainFrom(raw = {}) {
     // than dropped on the way through: CORE LITHIUM holds
     // coreexploration.com.au, and nothing about the domain name says
     // whose it is.
-    group: text(raw.domain_group),
+    group: groupName,
+    groupId,
     policy,
     enforcing: type === 'sending' && ENFORCING.includes(policy),
-    verified: raw.domain_verified === true,
+    verified: raw.domain_verified === true || raw.domainVerified === true,
+    // Everything below here is in the overview answer and not in the
+    // domain list. Null means EasyDMARC was not asked, or asked and
+    // would not say. It never means zero.
     spf: text(raw.spf),
     dkim: text(raw.dkim),
     dmarc: text(raw.dmarc),

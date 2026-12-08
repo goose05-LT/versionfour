@@ -20,19 +20,10 @@ import { createEasyDmarcClient, EasyDmarcError } from './easydmarcClient.js';
 import { totalFrom } from '../../domain/domainAuthentication.js';
 
 // The maximum the shared pageSize parameter allows. Always sent:
-// pageSize defaults to 20 in the getting started guide and to 1 in the
-// OpenAPI document for /v1/domains/overview.
+// pageSize defaults to 20 in the getting started guide and their spec
+// caps it at 100.
 const PAGE_SIZE = 100;
 const MAX_PAGES = 50;
-
-// How far back the compliance figures look. Thirty days is what the
-// EasyDMARC dashboard shows by default, and the window is stored with
-// the reading so the percentage can be read honestly.
-const WINDOW_DAYS = 30;
-
-function isoDay(date) {
-  return date.toISOString().slice(0, 10);
-}
 
 // The two published envelopes, since the spec and the guide disagree.
 function rowsOf(payload) {
@@ -59,137 +50,50 @@ export function createEasyDmarcConnector(config) {
   // read the organisations is a WORKING credential for everything
   // VersionFour does, and saying otherwise sends somebody off to rotate
   // a key that was never the problem.
-  // The read every nightly sync lives on, tried until one shape works.
+  // The read every nightly sync lives on.
   //
-  // 08/12/2026: that read has returned 422 on every run since the day it
-  // was built. Never once succeeded. EasyDMARC's published spec says our
-  // field names and types are right and marks nothing as required, and
-  // their 422 body is the bare phrase "Unprocessable Entity" with no
-  // field in it, so neither the spec nor the error says what is wrong.
+  // It used to be POST /v1/domains/overview. On 08/12/2026 that call was
+  // found to have returned 422 on every run since the day it was built,
+  // never once succeeding, with the bare phrase "Unprocessable Entity"
+  // and no field named. Ten request shapes were tried against the live
+  // credential: the body alone, the organisation in the query string, in
+  // both, the query string with an empty body, snake case, camel case,
+  // with and without paging, with full timestamps and with epoch
+  // seconds. Every one came back 422, while GET /v1/domains for the SAME
+  // organisation answered immediately.
   //
-  // Guessing in silence is what produced a connector that never worked,
-  // so this guesses out loud instead: a handful of shapes, each one a
-  // specific thing that might be wrong, and the screen says which of
-  // them EasyDMARC accepts. All reads. Once the answer is known this
-  // collapses to the one shape that works.
+  // So the credential is sound, the organisation is real and readable,
+  // and the fault is that one endpoint. Guessing further would be
+  // guessing, and the sync has been collecting nothing for a fortnight.
+  // It now reads the list that answers. What that costs is the volume,
+  // the pass rates and the compliance percentage, which come back null
+  // and are shown as not known rather than as zero.
   //
-  // First round, deployed and run: the body alone, the organisation
-  // alone, full timestamps and snake case all returned the same 422, and
-  // the id came back looking like "org_...", which is exactly the format
-  // their own example gives. So the request is not malformed and the id
-  // is not junk.
-  //
-  // Second round: the query string, both, and the query string with an
-  // empty body all returned the same 422, while GET /v1/domains for the
-  // same organisation answered straight away. So the credential is fine,
-  // the organisation is real and readable, and the fault is this one
-  // endpoint.
-  //
-  // Third round is about CASE. Everything /v1/domains/overview returns
-  // is snake case (domain_group, domain_verified, spf_pass_rate,
-  // dmarc_compliance) while every other endpoint of theirs answers in
-  // camel, and their own 422 text names "organization_id". That reads
-  // like an older service behind the same door, which would want its
-  // dates in snake case too, and would refuse a request that named the
-  // organisation but gave it no window.
-  function overviewShapes(org) {
-    const today = isoDay(new Date());
-    const weekAgo = isoDay(new Date(Date.now() - 7 * 86_400_000));
-    const id = String(org?.id ?? '');
-    const dates = { startDate: weekAgo, endDate: today, page: 1, pageSize: 1 };
-    return [
-      // What the sync sends today, so the report always says plainly
-      // whether the real thing works.
-      {
-        label: 'as the sync sends it',
-        body: { organizationId: id, ...dates },
-      },
-      // The hypothesis above, with the window their response implies.
-      {
-        label: 'snake case throughout',
-        body: {
-          organization_id: id, start_date: weekAgo, end_date: today, page: 1, page_size: 1,
-        },
-      },
-      // The same without paging, in case page_size is the field it
-      // cannot process.
-      {
-        label: 'snake case, no paging',
-        body: { organization_id: id, start_date: weekAgo, end_date: today },
-      },
-      // The mirror of it, so the two cases are compared on equal terms.
-      {
-        label: 'camel case, no paging',
-        body: { organizationId: id, startDate: weekAgo, endDate: today },
-      },
-      // Dates are plain strings in the spec with no format given, so the
-      // day may simply not be what it parses.
-      {
-        label: 'snake case with full timestamps',
-        body: {
-          organization_id: id,
-          start_date: new Date(Date.now() - 7 * 86_400_000).toISOString(),
-          end_date: new Date().toISOString(),
-        },
-      },
-      // And the other thing a date can be.
-      {
-        label: 'camel case with epoch seconds',
-        body: {
-          organizationId: id,
-          startDate: Math.floor((Date.now() - 7 * 86_400_000) / 1000),
-          endDate: Math.floor(Date.now() / 1000),
-        },
-      },
-      // Not the read we want, but it settles whether ANY domains route
-      // answers for this organisation. If this works and the overview
-      // does not, the fault is the one endpoint and not the credential.
-      {
-        label: 'the plain domain list',
-        method: 'GET',
-        path: '/v1/domains',
-        params: { organizationId: id, page: 1, pageSize: 1 },
-      },
-    ];
-  }
-
-  async function probeOverview(org) {
+  // Asking EasyDMARC what /v1/domains/overview wants is the open
+  // question. It is still on the client's allow list, so the day there
+  // is an answer this is a small change and not a rewrite.
+  async function probeDomains(org) {
     const id = String(org?.id ?? '');
     // Said first, because it is the cheapest possible explanation and
     // the one that would make every other result meaningless: an
     // organisation list whose rows do not carry `id` would have us
-    // posting the literal string "undefined" every night.
+    // asking EasyDMARC about an organisation that cannot exist.
     if (id === '' || id === 'undefined' || id === 'null') {
       return {
         ok: false,
         error: 'The organisation list came back without usable ids',
-        detail: `the id read as "${id}", so every read since has asked EasyDMARC about an `
-          + `organisation that cannot exist. Keys on the row: ${Object.keys(org ?? {}).join(', ') || 'none'}.`,
+        detail: `the id read as "${id}". Keys on the row: `
+          + `${Object.keys(org ?? {}).join(', ') || 'none'}.`,
       };
     }
 
-    const tried = [];
-    for (const shape of overviewShapes(org)) {
-      const { label, method = 'POST', path = '/v1/domains/overview' } = shape;
-      try {
-        if (method === 'GET') await client.get(path, shape.params);
-        else await client.post(path, shape.body, shape.params);
-        // The plain list is a diagnostic, not the read the sync needs,
-        // so it never counts as the overview working.
-        if (path !== '/v1/domains/overview') {
-          tried.push(`${label}: works, so the credential can read this organisation`);
-          continue;
-        }
-        return { ok: true, worked: label, tried };
-      } catch (err) {
-        tried.push(`${label}: ${err.message}${err.detail ? ` (${err.detail})` : ''}`);
-      }
+    try {
+      const payload = await client.get('/v1/domains', { organizationId: id, page: 1, pageSize: 1 });
+      // How many, never what came back.
+      return { ok: true, total: totalFrom(payload) };
+    } catch (err) {
+      return { ok: false, error: err.message, detail: err.detail ?? null };
     }
-    return {
-      ok: false,
-      error: 'EasyDMARC refused every shape of the domains read',
-      detail: `${tried.join(' | ')}. The id looks like "${id.slice(0, 4)}...".`,
-    };
   }
 
   async function testConnection() {
@@ -234,15 +138,13 @@ export function createEasyDmarcConnector(config) {
     // tells you the wrong thing confidently, which is worse than having
     // no button at all.
     //
-    // One organisation, one page, one row. It writes nothing: the POST
-    // is a read, which is why this connector is guarded by an allow list
-    // rather than by the verb.
+    // One organisation, one page, one row.
     let overviewError = null;
-    let overviewWorked = null;
+    let found = null;
     if (organisations.length > 0) {
-      const probe = await probeOverview(organisations[0]);
+      const probe = await probeDomains(organisations[0]);
       if (!probe.ok) overviewError = { error: probe.error, detail: probe.detail };
-      else overviewWorked = probe.worked;
+      else found = probe.total;
     }
 
     if (overviewError) {
@@ -258,9 +160,11 @@ export function createEasyDmarcConnector(config) {
 
     const name = partner?.name ?? null;
     const type = partner?.partnerType ? String(partner.partnerType).toLowerCase() : null;
-    // Named while the probe is still here, so the answer to "which shape
-    // does EasyDMARC accept" is on the screen rather than in a log.
-    const shape = overviewWorked ? ` Domains read with ${overviewWorked}.` : '';
+    // How many, not which. A count says the read worked and says nothing
+    // about anybody's domains.
+    const shape = found === null
+      ? ''
+      : ` The first organisation reports ${found} ${found === 1 ? 'domain' : 'domains'}.`;
 
     if (partnerError) {
       // Connected, with a caveat said plainly rather than a green tick
@@ -334,21 +238,18 @@ export function createEasyDmarcConnector(config) {
   // Shaping stays in the domain module. Grouping stays in the service,
   // because which group belongs to which client is a stored decision
   // and not something a connector should know.
-  async function readOrganisationDomains(orgId, { windowDays = WINDOW_DAYS, onPage = null } = {}) {
-    const end = new Date();
-    const start = new Date(end.getTime() - windowDays * 86_400_000);
-    const window = { start: isoDay(start), end: isoDay(end) };
-
-    const rows = await paged('POST', '/v1/domains/overview', {
-      body: {
-        organizationId: String(orgId),
-        startDate: window.start,
-        endDate: window.end,
-      },
+  async function readOrganisationDomains(orgId, { onPage = null } = {}) {
+    const rows = await paged('GET', '/v1/domains', {
+      params: { organizationId: String(orgId) },
       onPage,
     });
 
-    return { window, rows };
+    // No window, because this list is not measured over one. The
+    // compliance percentage was the only thing the window described, and
+    // it is not in this answer. Returning the last thirty days here
+    // would put dates under a figure they did not produce, which is the
+    // kind of number nobody can check and everybody believes.
+    return { window: null, rows };
   }
 
   return { testConnection, listOrganisations, listGroups, readOrganisationDomains };
