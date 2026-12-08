@@ -45,6 +45,39 @@ export async function listForClient(tenantId, clientId, { includeArchived = fals
   return rows.map(camelKeys);
 }
 
+// Every asset of these types across the whole tenant, with the client it
+// belongs to named. For joining a vendor that has no idea who its records
+// belong to: Synergy Wholesale is one flat reseller account holding every
+// domain Lindentech have ever registered for anybody, so the question
+// "whose is this" can only be answered from here.
+//
+// `access` narrows it to the clients the person asking may see, because a
+// list of every domain Lindentech manages is itself a client list.
+export async function listByTypeKeys(tenantId, typeKeys = [], access = null) {
+  const keys = [...new Set(typeKeys.map(String).filter(Boolean))];
+  if (keys.length === 0) return [];
+
+  const values = [tenantId, keys];
+  const push = (value) => `$${values.push(value)}`;
+  const visible = visibilityClause(access, "a.client_id", push);
+
+  const { rows } = await query(
+    `SELECT a.id, a.client_id, a.name, a.status, a.source, a.asset_type_id,
+            a.archived_at, a.last_synced_at,
+            t.key AS type_key, t.name AS type_name,
+            c.name AS client_name
+       FROM assets a
+       JOIN asset_types t ON t.id = a.asset_type_id AND t.deleted_at IS NULL
+       JOIN clients c ON c.id = a.client_id AND c.deleted_at IS NULL
+      WHERE a.tenant_id = $1 AND a.deleted_at IS NULL
+        AND t.key = ANY($2::text[])
+        ${visible ? `AND ${visible}` : ""}
+      ORDER BY lower(a.name)`,
+    values,
+  );
+  return rows.map(camelKeys);
+}
+
 export async function countsByClient(tenantId) {
   const { rows } = await query(
     `SELECT client_id, count(*)::integer AS n FROM assets

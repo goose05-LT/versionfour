@@ -21,6 +21,7 @@ import auditRoutes from './audit/routes.js';
 import userRoutes from './users/routes.js';
 import clientRoutes from './clients/routes.js';
 import connectorRoutes from './connectors/routes.js';
+import registrarRoutes from './registrar/routes.js';
 import syncRoutes from './sync/routes.js';
 import assetRoutes from './assets/routes.js';
 import processRoutes from './processes/routes.js';
@@ -198,6 +199,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/api/users', userRoutes);
   app.use('/api/clients', clientRoutes);
   app.use('/api/connectors', connectorRoutes);
+  app.use('/api/registrar', registrarRoutes);
   app.use('/api/sync', syncRoutes);
   app.use('/api/assets', assetRoutes);
   app.use('/api/processes', processRoutes);
