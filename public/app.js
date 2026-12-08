@@ -5352,6 +5352,10 @@ async function loadPlans() {
       $('import-text').value = await file.text();
       runImportPreview();
     });
+    // Straight to the browser's own dialog. A document asks first,
+    // because it has internal notes to leave out; a grid has no such
+    // choice to make, so a question here would be ceremony.
+    $('plans-print').addEventListener('click', () => window.print());
     $('agreements-load').addEventListener('click', loadAgreements);
     $('agreements-preview').addEventListener('click', () => previewAgreementApply(false));
     state.plans.wired = true;
@@ -13518,9 +13522,75 @@ function printedOn() {
   return new Date().toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+// --- the plans grid on paper ------------------------------------------------
+//
+// Glyn, 08/12/2026: "Can you make it so I can export the active view of
+// plans in a nice PDF? with all the layout and so can fit to the page."
+//
+// No PDF library, for three reasons. The browser already has one. It
+// renders the real document rather than a second drawing of it that can
+// quietly disagree with the first. And our CSP is default-src 'self', so
+// anything else would have to be vendored into the repository and kept
+// current forever, which is a standing cost for a thing Ctrl+P already
+// does.
+//
+// The fitting is all in the print block in styles.css. This fills in the
+// two things only paper needs, because the page head does not print and a
+// grid with no title on it is a grid nobody can file.
+const PRINT_TITLES = {
+  matrix: 'Plans, and what each one includes',
+  todo: 'Plans: what needs doing',
+  client: 'What this client gets',
+  import: 'Plans',
+  agreements: 'Plans, against the PSA agreements',
+};
+
+function fillPlansPrintFurniture() {
+  const head = $('plans-print-head');
+  const foot = $('plans-print-foot');
+  if (!head || !foot) return;
+
+  // Whichever tab is showing. Every other pane carries hidden and does
+  // not print, so there is nothing to choose: the active view is already
+  // the only one on the page.
+  const active = document.querySelector('#plans-tabs .tab[aria-current="true"]');
+  const which = active?.dataset.tab ?? 'matrix';
+
+  const chosen = (id, ignore = null) => {
+    const label = $(id)?.selectedOptions?.[0]?.textContent?.trim();
+    return label && label !== ignore ? label : null;
+  };
+
+  // Which slice of the grid this is. A printed matrix of one plan group
+  // looks exactly like a printed matrix of all of them, and the reader
+  // has no way to tell which they are holding.
+  const facts = [];
+  if (which === 'matrix') {
+    facts.push(chosen('plans-group'), chosen('plans-scope'));
+  }
+  if (which === 'client') {
+    facts.push(chosen('plans-client-picker', 'Choose a client'));
+  }
+  facts.push(`printed ${printedOn()}`);
+
+  head.replaceChildren(
+    text('strong', PRINT_TITLES[which] ?? 'Plans'),
+    text('div', facts.filter(Boolean).join(' · ')),
+  );
+
+  foot.replaceChildren(text('p',
+    `Printed from VersionFour on ${printedOn()}. `
+    + 'A blank cell means nobody has decided yet, which is not the same as '
+    + 'a cross. The grid this came from can have changed since.'));
+}
+
 // Both the button and the browser's own Ctrl+P land here.
 window.addEventListener('beforeprint', () => {
   for (const el of document.querySelectorAll('.print-date')) el.textContent = printedOn();
+
+  // Cheap, and it has to be at print time rather than at render time:
+  // the filters can have moved since the grid was drawn.
+  fillPlansPrintFurniture();
 
   // Every closed domain opens for the duration of the print, and is
   // put back afterwards. A closed group prints as a heading with

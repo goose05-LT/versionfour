@@ -4096,7 +4096,8 @@ button.quiet:hover { color: var(--bad); }
   /* Said on paper and nowhere else: which document this is, and when
      it was printed. A printed page cannot go stale on screen where
      somebody can see it has, so it has to carry the date it was true. */
-  .doc-print-only { display: block !important; }
+  .doc-print-only,
+  .print-only { display: block !important; }
   .doc-print-head {
     font-size: 12px;
     color: var(--l-ink-soft);
@@ -4115,11 +4116,99 @@ button.quiet:hover { color: var(--bad); }
      the document is worse than one that says what it left out. */
   :root[data-print="public"] .doc-card.is-internal { display: none !important; }
   :root[data-print="public"] .doc-print-foot .only-public { display: block; }
+  /* --- the plans grid on paper ---------------------------------------
+   *
+   * Glyn, 08/12/2026: "Can you make it so I can export the active view
+   * of plans in a nice PDF? with all the layout and so can fit to the
+   * page."
+   *
+   * The active view needs no choosing. Every tab but the one on screen
+   * carries `hidden`, so what prints is what was being looked at, and
+   * the rules below only have to make that one fit. */
+
+  /* The matrix is wider than it is tall and no arrangement of a portrait
+     page makes six plan columns readable. A named page rather than a
+     blanket size: landscape, because a document printed from this same
+     stylesheet is portrait and has to stay portrait. */
+  @page plans-wide { size: A4 landscape; margin: 12mm 10mm; }
+
+  #plans-matrix { page: plans-wide; }
+
+  /* Choosing what to look at, which has already been done by the time
+     anybody prints. */
+  #plans-tabs,
+  #view-plans .filter-bar,
+  #view-plans .head-actions,
+  #plans-scope-note { display: none !important; }
+
+  /* A flush card scrolls sideways on screen. On paper a scrollbar is a
+     column of the grid simply missing, with nothing to say it is gone. */
+  .card.flush,
+  .card:has(> table) { overflow: visible !important; }
+
+  /* Smaller and tighter, because fitting is the whole request. The floor
+     under the plan columns goes: it is there to stop a long inclusion
+     name squeezing them on a screen that can scroll, and paper cannot
+     scroll. */
+  .matrix { font-size: 10px; }
+  .matrix th, .matrix td { padding: 4px 6px; }
+  .matrix thead th + th { min-width: 0; }
+  .matrix td.cell { width: auto; }
+  .matrix .detail { font-size: 9px; }
+
+  /* The heading row again at the top of every page. Without it page two
+     is a field of ticks with nothing saying which plan each column is,
+     which is worse than not printing page two at all. */
+  .matrix thead { display: table-header-group; }
+
+  /* A row split across a page break puts the ticks on one page and the
+     inclusion they belong to on the other. */
+  .matrix tr { break-inside: avoid; page-break-inside: avoid; }
+  /* And a band heading alone at the foot of a page is a heading for
+     nothing. */
+  .matrix tr.band { break-after: avoid; page-break-after: avoid; }
+
+  /* A link on screen, ink on paper. */
+  .matrix .row-open {
+    color: var(--l-ink);
+    text-decoration: none;
+    font: inherit;
+  }
+
+  /* Both of these have to come. On screen the legend is what somebody
+     reads when they do not recognise a mark, and the counters are the
+     summary of everything below them. On paper there is nothing else to
+     ask. */
+  #matrix-legend { break-inside: avoid; margin-top: 10px; }
+  #plans-counts { break-inside: avoid; }
+
+  /* Said on paper and nowhere else, the same as a document: what this
+     is, which slice of it, and when it was true. A printed grid cannot
+     go stale on screen where somebody can see that it has. */
+  .plans-print-head {
+    font-size: 12px;
+    color: var(--l-ink-soft);
+    margin: 0 0 10px;
+  }
+  .plans-print-head strong {
+    display: block;
+    font-size: 16px;
+    color: var(--l-ink);
+  }
+  .plans-print-foot {
+    margin-top: 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--l-border-strong);
+    font-size: 10px;
+    color: var(--l-ink-soft);
+  }
+
 }
 
 /* On screen the printed furniture is not there at all. */
 
-.doc-print-only { display: none; }
+.doc-print-only,
+.print-only { display: none; }
 
 .doc-print-foot .only-public { display: none; }
 

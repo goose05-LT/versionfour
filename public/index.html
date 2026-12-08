@@ -409,6 +409,9 @@
           <button class="small" type="button" id="band-new" data-admin hidden>New band</button>
           <button class="small" type="button" id="band-manage" data-admin hidden>Manage bands</button>
           <button class="small" type="button" id="feature-new" data-admin hidden>New inclusion</button>
+          <!-- Not data-admin. Anybody who may read the plans may take a
+               copy of them, and the copy says on it when it was true. -->
+          <button class="small" type="button" id="plans-print">Save as PDF</button>
         </div>
       </div>
       <p class="lede">
@@ -416,6 +419,11 @@
         yet, which is not the same as a cross. Click an inclusion to read what it
         actually covers, and what it does not.
       </p>
+
+      <!-- Printed and nowhere else: which slice of the grid this is and
+           when it was true. The page head is hidden on paper, so without
+           this a printed matrix carries no title at all. -->
+      <div class="print-only plans-print-head" id="plans-print-head"></div>
 
       <div class="tabs" id="plans-tabs">
         <button class="tab" type="button" data-tab="matrix" aria-current="true">The matrix</button>
@@ -503,6 +511,9 @@
         </div>
         <div id="client-plan"></div>
       </div>
+
+      <!-- Last, so it prints under whichever view was on screen. -->
+      <div class="print-only plans-print-foot" id="plans-print-foot"></div>
     </section>
 
     <!-- Onboarding -->
