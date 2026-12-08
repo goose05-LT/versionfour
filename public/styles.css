@@ -3968,6 +3968,20 @@ button.quiet:hover { color: var(--bad); }
  * disagree with the first.
  */
 
+/* --- domains and SSL ------------------------------------------------------ */
+
+/* A second fact under the first rather than beside it, the same way the
+   plans matrix does it. Scoped to this screen: .detail is a word that
+   means something slightly different in three other places and widening
+   it would reach all of them. */
+
+#admin-registrar .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
+#admin-registrar .detail.warn { color: var(--warn); }
+#admin-registrar .detail.bad { color: var(--bad); }
+#admin-registrar td .chip { margin-left: 6px; }
+#admin-registrar .notice { margin: 12px 0; }
+#admin-registrar .toolbar { padding: 12px; gap: 8px; }
+
 @media print {
   /* The light palette, whatever theme the screen is on. All three
      selectors, because the chosen-dark one outranks a plain :root. */

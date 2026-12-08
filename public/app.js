@@ -1200,7 +1200,7 @@ async function openTemplate(id) {
   // Who owns the process as a whole, before its steps.
   const raci = $('pd-raci');
   raci.replaceChildren();
-  raci.append(text('h3', 'Who does it', 'sub'));
+  raci.append(text('h2', 'Who does it', 'sub'));
   const raciBody = document.createElement('div');
   raci.append(raciBody);
   renderAccountability(raciBody, 'process_template', id);
@@ -4720,7 +4720,7 @@ async function openStandard(id) {
 
   // Links: where the how-to actually lives.
   const linkBox = document.createElement('div');
-  linkBox.append(text('h3', 'Linked guidance', 'sub'));
+  linkBox.append(text('h2', 'Linked guidance', 'sub'));
   if (standard.links.length) {
     for (const link of standard.links) {
       const row = document.createElement('div');
@@ -4735,7 +4735,7 @@ async function openStandard(id) {
   body.append(linkBox);
 
   // Who owns it, who does it, and where the evidence lives.
-  body.append(text('h3', 'Who does it', 'sub'));
+  body.append(text('h2', 'Who does it', 'sub'));
   const raci = document.createElement('div');
   body.append(raci);
   queueMicrotask(() => renderAccountability(raci, 'standard', id));
@@ -5151,7 +5151,7 @@ async function openAssessment(id) {
   for (const item of items) {
     if (item.domainName !== currentDomain) {
       currentDomain = item.domainName;
-      body.append(text('h3', currentDomain, 'sub'));
+      body.append(text('h2', currentDomain, 'sub'));
     }
     body.append(assessmentItemCard(item, id));
   }
@@ -6415,7 +6415,7 @@ async function openOnboardingTemplate(id) {
   for (const step of result.steps) {
     if (step.stage !== stage) {
       stage = step.stage;
-      body.append(text('h3', stage, 'sub'));
+      body.append(text('h2', stage, 'sub'));
     }
     const card = document.createElement('div');
     card.className = 'step is-standard clickable';
@@ -6843,7 +6843,7 @@ async function openInclusion(featureId) {
   // on the grid are clickable. Finding a control by guessing is not finding
   // a control.
   if (plans.length) {
-    left.append(text('h3', 'Which plans give it', 'sub'));
+    left.append(text('h2', 'Which plans give it', 'sub'));
     const list = document.createElement('div');
     list.className = 'pick-list';
     const planSelects = new Map();
@@ -6945,7 +6945,7 @@ async function openInclusion(featureId) {
     right.append(warn);
   }
 
-  right.append(text('h3', 'What it covers', 'sub'));
+  right.append(text('h2', 'What it covers', 'sub'));
   for (const section of content.sections) {
     right.append(sectionBlock(section, {
       onEdit: admin ? () => editSection(feature, section) : null,
@@ -6963,13 +6963,13 @@ async function openInclusion(featureId) {
 
   // Who owns it, who does it, and where. Drawn after it is in the document
   // so the block can redraw itself in place.
-  left.append(text('h3', 'Who does it', 'sub'));
+  left.append(text('h2', 'Who does it', 'sub'));
   const raci = document.createElement('div');
   left.append(raci);
   queueMicrotask(() => renderAccountability(raci, 'plan_feature', featureId));
 
   // Where the how-to lives.
-  left.append(text('h3', 'Linked guidance', 'sub'));
+  left.append(text('h2', 'Linked guidance', 'sub'));
   if (feature.standardTitle) {
     const row = document.createElement('div');
     row.className = 'link-row';
@@ -7755,7 +7755,7 @@ async function managePlans() {
   if (!buckets.length) body.append(text('p', 'No plans yet.', 'muted'));
 
   for (const bucket of buckets) {
-    body.append(text('h3', bucket.name, 'sub'));
+    body.append(text('h2', bucket.name, 'sub'));
 
     for (const [index, plan] of bucket.plans.entries()) {
       const row = document.createElement('div');
@@ -9157,10 +9157,15 @@ const ADMIN_SECTIONS = [
   // business, so they are one screen with a page per integration
   // rather than two screens that each hold half of it.
   { key: 'integrations', name: 'Integrations', view: 'connectors' },
+  // Whole account and admin only. The registrar has no idea which client
+  // anything belongs to, so this is where a person decides, and the
+  // certificates follow the domains from there.
+  { key: 'registrar', name: 'Domains and SSL' },
   { key: 'audit', name: 'Audit log', view: 'audit' },
 ];
 
 state.admin = { section: 'people', adopted: false };
+state.registrar = { clients: [] };
 
 function adminHolder(section) {
   return section.view ? $(`view-${section.view}`) : $(`admin-${section.key}`);
@@ -9215,6 +9220,7 @@ function showAdminSection(key) {
   if (key === 'documents') renderDocumentSettings();
   if (key === 'assets') loadAssets();
   if (key === 'integrations') loadConnectors();
+  if (key === 'registrar') renderRegistrar();
   if (key === 'audit') loadAudit({ reset: true });
 }
 
@@ -9727,7 +9733,7 @@ async function renderCatalogue() {
     'muted'));
 
   if (survey.toApply.length) {
-    body.append(text('h3', 'Not here yet', 'sub'));
+    body.append(text('h2', 'Not here yet', 'sub'));
     body.append(catalogueTable(survey.toApply));
     const bar = document.createElement('div');
     bar.className = 'toolbar';
@@ -9754,7 +9760,7 @@ async function renderCatalogue() {
   }
 
   if (survey.waiting.length) {
-    body.append(text('h3', 'Waiting on an integration', 'sub'));
+    body.append(text('h2', 'Waiting on an integration', 'sub'));
     body.append(text('p',
       'Written and ready. It arrives when the integration it is about is connected, because knowledge about a system nobody has is knowledge nobody can act on.',
       'muted'));
@@ -9762,7 +9768,7 @@ async function renderCatalogue() {
   }
 
   if (survey.outdated.length) {
-    body.append(text('h3', 'The catalogue has moved on', 'sub'));
+    body.append(text('h2', 'The catalogue has moved on', 'sub'));
     body.append(text('p',
       'A newer version of these exists in the catalogue. Nothing is applied over the top, because hand written beats imported and somebody here may have edited their copy.',
       'muted'));
@@ -10125,7 +10131,7 @@ async function openSystemDocuments(system) {
   // middle clicking rules out.
   const section = (heading, rows, href, open) => {
     if (!rows.length) return;
-    body.append(text('h3', heading, 'sub'));
+    body.append(text('h2', heading, 'sub'));
     const list = document.createElement('div');
     list.className = 'doc-list';
     for (const doc of rows) {
@@ -17121,7 +17127,7 @@ function closeSite() {
 function siteUnfiled(pane, { one, many }, rows, onOpen) {
   if (!rows.length) return;
   const card = cpCard(null);
-  card.append(text('h3', 'Recorded for the client, with no site', 'sub'));
+  card.append(text('h2', 'Recorded for the client, with no site', 'sub'));
   card.append(text('p', unfiledSentenceFor(one, many, rows.length), 'muted'));
   const bar = document.createElement('div');
   bar.className = 'toolbar';
@@ -19860,7 +19866,7 @@ function agentTamperCell(agent) {
 // asked whether a measured standard could answer itself and said no.
 
 async function drawStandardSignal(box, standard, admin) {
-  box.replaceChildren(text('h3', 'What can answer it', 'sub'));
+  box.replaceChildren(text('h2', 'What can answer it', 'sub'));
 
   let cat;
   try {
@@ -20438,4 +20444,363 @@ function drawRaciWho(data) {
   table.append(body);
   card.append(table);
   holder.append(card);
+}
+
+// --- domains and SSL, from the registrar ------------------------------------
+//
+// Glyn, 08/12/2026: "a domain should be mapped to a client. Now, if a
+// domain is not in synergy we can still add manually. If that domain
+// exists against a client I imagine it would suggest any ssl with that
+// domain to automatically map to the client, make sense?"
+//
+// So the screen is built around that one act. Everything else on it
+// exists to make the act obvious: here is what the registrar holds, here
+// is what nobody has written down, write some down and the certificates
+// find their client on the next read.
+//
+// Admin only, and the route refuses anyone else. The reason is on the
+// route: entitlement narrows our side but cannot narrow the registrar's,
+// so a restricted technician would be shown every domain Lindentech hold
+// with the other clients' marked undocumented. The list of domains an MSP
+// registers is a client list.
+
+// A date on its own says nothing about whether to worry. 10/12/2026 is
+// either fine or an outage depending on what today is, and the person
+// reading at 2am should not have to work that out.
+function daysUntil(iso) {
+  if (!iso) return null;
+  const then = Date.parse(`${iso}T00:00:00Z`);
+  if (Number.isNaN(then)) return null;
+  const today = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  return Math.round((then - today) / 86400000);
+}
+
+function expiryCell(iso, raw) {
+  const td = document.createElement('td');
+  if (!iso) {
+    // Absent is not empty. "The registrar did not tell us" and "this does
+    // not expire" are opposite facts, and where there was text we could
+    // not read, the screen shows it rather than pretending there was none.
+    td.append(text('span', raw ? 'could not read' : 'not given', 'muted'));
+    if (raw) td.append(text('span', raw, 'detail'));
+    return td;
+  }
+  const days = daysUntil(iso);
+  td.append(text('span', iso));
+  if (days === null) return td;
+  const kind = days < 0 ? 'bad' : (days <= 30 ? 'warn' : '');
+  const word = days < 0
+    ? `${Math.abs(days)} days ago`
+    : (days === 0 ? 'today' : `in ${days} days`);
+  td.append(text('span', word, `detail ${kind}`.trim()));
+  return td;
+}
+
+function registrarClientCell(row) {
+  const td = document.createElement('td');
+  if (row.clientName) {
+    td.append(text('span', row.clientName));
+    return td;
+  }
+  if (row.tie) {
+    // The one worth saying loudly. Two clients documenting one domain
+    // should not happen and does, usually because one of them is wrong.
+    td.append(text('span', 'two clients claim it', 'chip bad'));
+    td.append(text('span', row.tie.map((t) => t.clientName ?? 'unnamed').join(', '), 'detail'));
+    return td;
+  }
+  td.append(text('span', 'nobody', 'muted'));
+  return td;
+}
+
+function registrarStats(data) {
+  const row = document.createElement('div');
+  row.className = 'stat-row';
+  const c = data.counts;
+  const s = data.certificateStages ?? {};
+  row.append(
+    stat(c.heldAtSynergy, 'domains at the registrar'),
+    stat(c.domainsMatched, 'matched to a client', c.domainsMatched ? 'ok' : ''),
+    stat(c.domainsUndocumented, 'nobody has documented', c.domainsUndocumented ? 'warn' : ''),
+    stat(s.live ?? 0, 'certificates in force'),
+    stat(c.certificatesNeedingMapping, 'certificates with no client',
+      c.certificatesNeedingMapping ? 'warn' : ''),
+  );
+  if (c.domainsTied || c.certificatesTied) {
+    row.append(stat(c.domainsTied + c.certificatesTied, 'claimed by two clients', 'bad'));
+  }
+  return row;
+}
+
+function certificateTable(rows) {
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const label of ['Certificate', 'Expires', 'Client', 'Found through']) hr.append(text('th', label));
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    const name = document.createElement('td');
+    name.append(text('span', row.commonName ?? '(no common name)'));
+    if (row.wildcard) name.append(text('span', 'wildcard', 'chip'));
+    tr.append(name);
+    tr.append(expiryCell(row.expiresOn, row.expiresOnRaw));
+    tr.append(registrarClientCell(row));
+
+    // How we decided, in words, because a person has to be able to check
+    // it. A certificate reaches a client through a domain and through
+    // nothing else, and the step it took is a fact worth showing.
+    const how = document.createElement('td');
+    if (row.matchedDomainKey) {
+      how.append(text('span', row.matchedDomainKey));
+      if (row.viaParentDomain) how.append(text('span', 'the parent domain', 'detail'));
+    } else if (row.heldBySynergyNotDocumented) {
+      how.append(text('span', 'the registrar holds this domain', 'detail warn'));
+      how.append(text('span', 'write it down below and this finds its client', 'detail'));
+    } else if (row.unreadableSubject) {
+      how.append(text('span', 'the common name is not a domain name', 'detail'));
+    } else {
+      how.append(text('span', 'nobody holds this domain here', 'detail'));
+    }
+    tr.append(how);
+    body.append(tr);
+  }
+  table.append(body);
+  return table;
+}
+
+// The domains nobody has written down, with a tick box each and one
+// client picker, because a client with eight domains is the normal case
+// and eight round trips is not.
+function adoptBlock(data, after) {
+  // Caught by driving it on 08/12/2026 with the connector unconfigured:
+  // an empty list rendered as "every domain the registrar holds is
+  // documented", which is the absent-is-not-empty failure in the one
+  // place it does real harm. Nothing was read, so nothing is known, and
+  // the reassuring sentence was the opposite of the truth.
+  if (!data.reached) {
+    return cpEmpty('Nothing to decide from',
+      'The registrar could not be reached, so this cannot say which domains are documented '
+      + 'and which are not.');
+  }
+
+  const open = data.domains.filter((d) => !d.clientId && !d.tie && !d.unreadableName);
+  if (open.length === 0) {
+    return cpEmpty('Every domain the registrar holds is documented',
+      'A certificate bought against any of them finds its client on its own.');
+  }
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+
+  const picker = document.createElement('select');
+  picker.append(text('option', 'Choose a client'));
+  for (const client of (state.registrar.clients ?? [])) {
+    const option = text('option', client.name);
+    option.value = client.id;
+    picker.append(option);
+  }
+
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const label of ['', 'Domain', 'Expires', 'Status']) hr.append(text('th', label));
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  const boxes = [];
+  for (const row of open) {
+    const tr = document.createElement('tr');
+    const cell = document.createElement('td');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = row.name;
+    boxes.push(box);
+    cell.append(box);
+    tr.append(cell);
+
+    const name = document.createElement('td');
+    name.append(text('span', row.name));
+    if (row.detailsMissing) {
+      // Said on the row, not hidden in a count. The registrar listed the
+      // name and told us nothing else about it, and that is not the same
+      // as the domain having no expiry.
+      name.append(text('span', 'the registrar listed this name and nothing else', 'detail'));
+    }
+    tr.append(name);
+    tr.append(expiryCell(row.expiresOn, row.expiresOnRaw));
+
+    const status = document.createElement('td');
+    if (row.status) {
+      status.append(text('span', row.status, `chip ${row.status === 'ok' ? '' : 'warn'}`.trim()));
+    } else {
+      status.append(text('span', 'not given', 'muted'));
+    }
+    tr.append(status);
+    body.append(tr);
+  }
+  table.append(body);
+  card.append(table);
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.append(picker);
+  const save = text('button', 'Write these down', 'small');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    const names = boxes.filter((b) => b.checked).map((b) => b.value);
+    if (!picker.value) {
+      toast('Choose a client first.', 'warn');
+      return;
+    }
+    if (names.length === 0) {
+      toast('Tick at least one domain.', 'warn');
+      return;
+    }
+    save.disabled = true;
+    try {
+      const result = await api('/api/registrar/synergy/domains', {
+        method: 'POST',
+        body: { clientId: picker.value, names },
+      });
+      toast(result.counts.skipped
+        ? `${result.counts.created} written down, ${result.counts.skipped} left alone`
+        : `${result.counts.created} written down against ${result.clientName}`,
+      result.counts.created ? 'good' : 'warn');
+      // Each refusal said out loud, with its reason. A domain that was
+      // quietly not created is a domain somebody thinks is documented.
+      for (const row of result.skipped) toast(`${row.key}: ${row.why}`, 'warn');
+      after();
+    } catch (err) {
+      toast(err.message, 'bad');
+      save.disabled = false;
+    }
+  });
+  bar.append(save);
+  card.append(bar);
+  return card;
+}
+
+async function renderRegistrar() {
+  const holder = $('admin-registrar');
+  holder.replaceChildren(text('p', 'Reading from the registrar...', 'muted'));
+
+  if (state.registrar.clients.length === 0) {
+    try {
+      const { clients } = await api('/api/clients');
+      state.registrar.clients = clients.map((c) => ({ id: c.id, name: c.name }));
+    } catch {
+      // Not fatal. The review still reads; only the adopt picker needs it.
+      state.registrar.clients = [];
+    }
+  }
+
+  let data;
+  try {
+    data = await api('/api/registrar/synergy/preview');
+  } catch (err) {
+    holder.replaceChildren(text('p', err.message, 'muted'));
+    return;
+  }
+
+  const body = document.createElement('div');
+  const head = document.createElement('div');
+  head.className = 'page-head';
+  head.append(text('h2', 'Domains and SSL'));
+  const refresh = text('button', 'Read again', 'small');
+  refresh.type = 'button';
+  refresh.addEventListener('click', renderRegistrar);
+  head.append(refresh);
+  body.append(head);
+
+  body.append(text('p',
+    `${data.providerLabel} holds one flat account with no idea which client anything belongs to. `
+    + 'A domain written down against a client is what decides, and every certificate for that '
+    + 'domain follows it from then on.', 'muted'));
+
+  // Not synced is not up to date. The screen says when it read, every time.
+  const read = document.createElement('p');
+  read.className = 'muted';
+  if (data.reached) {
+    read.append(text('span', `Read from ${data.providerLabel} at ${when(data.fetchedAt)}.`));
+  } else {
+    // Absent is not empty: could not reach them is not the same as they
+    // hold nothing, and the two must never render the same.
+    read.append(text('strong', `Could not reach ${data.providerLabel}.`));
+    read.append(text('span', data.error?.message ?? ''));
+    if (data.error?.detail) read.append(text('span', data.error.detail, 'detail'));
+    read.append(text('span',
+      'What follows is what we document, and nothing about what they hold.', 'detail'));
+  }
+  body.append(read);
+
+  body.append(registrarStats(data));
+
+  const stages = data.certificateStages ?? {};
+  if (stages.all) {
+    // Why 105 became 10. Without this the screen looks like it lost ninety.
+    body.append(text('p',
+      `${stages.all} certificates have been issued on this account. `
+      + `${stages.live} are in force, ${stages.replaced} have been replaced by a reissue, `
+      + `${stages.pending} are ordered and not issued, and ${stages.gone + stages.expired} are expired, `
+      + 'refunded or revoked.', 'muted'));
+  }
+
+  if (data.counts.domainsListedWithoutDetail) {
+    const note = document.createElement('div');
+    note.className = 'notice warn';
+    note.append(text('strong',
+      `${data.counts.domainsListedWithoutDetail} of ${data.counts.heldAtSynergy} domains came back as a name and nothing else`));
+    note.append(text('span',
+      'No registry id, no status, no expiry, no nameservers. We have not guessed what that means, '
+      + 'so they are counted on their own rather than drawn as domains that have no expiry. '
+      + 'Worth asking the registrar what those records are.'));
+    body.append(note);
+  }
+
+  body.append(text('h2', 'Certificates', 'sub'));
+  if (data.certificates.length) {
+    const card = document.createElement('div');
+    card.className = 'card flush';
+    card.append(certificateTable(data.certificates));
+    body.append(card);
+  } else {
+    body.append(cpEmpty(
+      data.reached ? 'No certificates in force' : 'Nothing read',
+      data.reached
+        ? 'Every certificate on the account is replaced, expired or not yet issued.'
+        : 'The registrar could not be reached, so this says nothing either way.'));
+  }
+
+  if (data.pendingCertificates?.length) {
+    body.append(text('h2', 'Ordered, not issued yet', 'sub'));
+    body.append(text('p', 'Somebody is waiting on these.', 'muted'));
+    const list = document.createElement('ul');
+    for (const row of data.pendingCertificates) {
+      list.append(text('li', `${row.commonName} (${String(row.status ?? '').toLowerCase()})`));
+    }
+    body.append(list);
+  }
+
+  body.append(text('h2', 'Domains nobody has written down', 'sub'));
+  body.append(text('p',
+    'Writing one down against a client is the whole mapping. There is no second list to keep in step.',
+    'muted'));
+  body.append(adoptBlock(data, renderRegistrar));
+
+  if (data.notADomainName?.length) {
+    body.append(text('h2', 'Documented, but not a domain name', 'sub'));
+    body.append(text('p',
+      'Assets of a domain type whose name cannot be read as a domain, so nothing can ever match '
+      + 'them. That is a thing to fix in the name rather than a thing to hide.', 'muted'));
+    const list = document.createElement('ul');
+    for (const row of data.notADomainName) list.append(text('li', row.name ?? '(no name)'));
+    body.append(list);
+  }
+
+  holder.replaceChildren(body);
 }
