@@ -121,7 +121,10 @@ export const REGISTRAR_CERTIFICATE_FIELDS = Object.freeze([
   },
   {
     key: 'certificate_status',
-    label: 'Status',
+    // Not 'Status'. The asset record has one of those already, and two
+    // columns of that name beside each other is how a page stops being
+    // believed. See migration 061.
+    label: 'Supplier status',
     fieldType: 'text',
     section: 'Certificate',
     help: 'What the supplier calls the state of this certificate.',
