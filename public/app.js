@@ -2476,7 +2476,12 @@ function integrationMark(integration) {
 // block per integration, holding everything that integration needs, so
 // adding a vendor is credentials in Integrations and a block here, and
 // never a screen of its own.
-const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Other'];
+// The order the catalogue is drawn in. Not the whole list of what may
+// appear: anything with a category nobody put here is drawn after these
+// rather than dropped, because a connector that exists on the server and
+// nowhere on screen is the kind of bug you find three weeks later while
+// looking for something else.
+const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Registrar', 'Other'];
 
 function clearImportPane() {
   for (const which of ['clients', 'assets', 'agents', 'contacts']) {
@@ -3462,7 +3467,11 @@ function drawIntegrationCatalogue() {
     byCategory.get(category).push(entry);
   }
 
-  for (const category of IMPORT_CATEGORIES) {
+  const ordered = [
+    ...IMPORT_CATEGORIES,
+    ...[...byCategory.keys()].filter((c) => !IMPORT_CATEGORIES.includes(c)).sort(),
+  ];
+  for (const category of ordered) {
     const group = byCategory.get(category);
     if (!group) continue;
 
