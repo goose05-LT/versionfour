@@ -143,7 +143,10 @@ export function registrarImportedFields(row = {}, { fetchedAt = null } = {}) {
       raw: coerced.raw,
       source: 'synergy',
       sourceFieldId: field.sourceFieldId,
-      sourceLabel: `Synergy Wholesale, ${field.sourceFieldId}`,
+      // The vendor's field name alone. The screen already says who the
+      // source is, so putting "Synergy Wholesale" here too drew "from
+      // Synergy Wholesale, Synergy Wholesale, domain_expiry".
+      sourceLabel: field.sourceFieldId,
       ...(fetchedAt ? { fetchedAt } : {}),
       ...(coerced.problem ? { problem: coerced.problem } : {}),
     };

@@ -68,7 +68,10 @@ test('a full domain writes every fact, named back to the registrar', () => {
     // The system of record is named on screen, so every entry has to
     // carry which field over there it came from.
     assert.ok(entry.sourceFieldId);
-    assert.match(entry.sourceLabel, /^Synergy Wholesale, /);
+    // The vendor's field name alone. The screen says who the source is
+    // beside it, so repeating it here read as "from Synergy Wholesale,
+    // Synergy Wholesale, domain_expiry".
+    assert.equal(entry.sourceLabel, entry.sourceFieldId);
   }
 });
 
