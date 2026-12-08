@@ -20615,11 +20615,13 @@ function adoptBlock(data, after) {
   const boxes = [];
   for (const row of open) {
     const tr = document.createElement('tr');
+    tr.dataset.name = String(row.name).toLowerCase();
     const cell = document.createElement('td');
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.value = row.name;
     boxes.push(box);
+    box.addEventListener('change', () => find.dispatchEvent(new Event('input')));
     cell.append(box);
     tr.append(cell);
 
@@ -20646,8 +20648,38 @@ function adoptBlock(data, after) {
   table.append(body);
   card.append(table);
 
+  // 341 tick boxes on the real account, and a client has eight of them.
+  // Without this the screen is a list nobody can pick anything out of,
+  // which is a different way of being unusable from being wrong.
+  const find = document.createElement('input');
+  find.type = 'search';
+  find.placeholder = `Find among ${open.length} domains`;
+  find.addEventListener('input', () => {
+    const needle = find.value.trim().toLowerCase();
+    let shown = 0;
+    for (const tr of body.children) {
+      const hit = !needle || tr.dataset.name.includes(needle);
+      tr.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    // Ticked and then filtered out is a domain that would be written
+    // down without being on screen. The count says what will happen.
+    const ticked = boxes.filter((b) => b.checked).length;
+    count.textContent = ticked
+      ? `${shown} shown, ${ticked} ticked`
+      : `${shown} shown`;
+  });
+
+  const count = text('span', `${open.length} shown`, 'chip');
+
   const bar = document.createElement('div');
   bar.className = 'toolbar';
+  // The filter goes above the list it filters, not under it.
+  const findBar = document.createElement('div');
+  findBar.className = 'toolbar';
+  findBar.append(find, count);
+  card.insertBefore(findBar, table);
+
   bar.append(picker);
   const save = text('button', 'Write these down', 'small');
   save.type = 'button';
