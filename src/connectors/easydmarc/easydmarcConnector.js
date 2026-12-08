@@ -72,29 +72,61 @@ export function createEasyDmarcConnector(config) {
   // specific thing that might be wrong, and the screen says which of
   // them EasyDMARC accepts. All reads. Once the answer is known this
   // collapses to the one shape that works.
+  //
+  // First round, deployed and run: the body alone, the organisation
+  // alone, full timestamps and snake case all returned the same 422, and
+  // the id came back looking like "org_...", which is exactly the format
+  // their own example gives. So the request is not malformed and the id
+  // is not junk.
+  //
+  // What that leaves is WHERE the organisation is named. Every other
+  // endpoint in their spec takes organizationId as a REQUIRED QUERY
+  // parameter, and their 422 is documented as "the organization with the
+  // provided organization_id doesn't exist". A route that reads the
+  // organisation from the query string, on a request that only has it in
+  // the body, would resolve nothing and say precisely that.
   function overviewShapes(org) {
     const today = isoDay(new Date());
     const weekAgo = isoDay(new Date(Date.now() - 7 * 86_400_000));
     const id = String(org?.id ?? '');
+    const dates = { startDate: weekAgo, endDate: today, page: 1, pageSize: 1 };
     return [
       // What the sync sends today, so the report always says plainly
       // whether the real thing works.
-      ['as the sync sends it', {
-        organizationId: id, startDate: weekAgo, endDate: today, page: 1, pageSize: 1,
-      }],
-      // Their spec gives pageSize a default of 1 and no maximum. The
-      // sync asks for 100.
-      ['the organisation alone', { organizationId: id }],
-      // Dates are plain strings in the spec, with no format given, so
-      // the day may not be the format they parse.
-      ['with full timestamps', {
-        organizationId: id,
-        startDate: new Date(Date.now() - 7 * 86_400_000).toISOString(),
-        endDate: new Date().toISOString(),
-      }],
-      // Their 422 example names the field in snake case while the spec
-      // uses camel. One of the two documents is wrong.
-      ['snake case organization_id', { organization_id: id }],
+      {
+        label: 'as the sync sends it',
+        body: { organizationId: id, ...dates },
+      },
+      // The hypothesis above: named where every other endpoint of theirs
+      // names it.
+      {
+        label: 'the organisation in the query string',
+        body: dates,
+        params: { organizationId: id },
+      },
+      // Belt and braces, in case the route reads the query string and
+      // then validates the body against it.
+      {
+        label: 'the organisation in both',
+        body: { organizationId: id, ...dates },
+        params: { organizationId: id },
+      },
+      // And with nothing else to object to, in case one of the paging or
+      // date fields is what it cannot process.
+      {
+        label: 'the query string alone',
+        body: {},
+        params: { organizationId: id },
+      },
+      // Not the read we want, but it settles whether ANY domains route
+      // answers for this organisation. If this works and the overview
+      // does not, the fault is the one endpoint and not the credential.
+      {
+        label: 'the plain domain list',
+        method: 'GET',
+        path: '/v1/domains',
+        params: { organizationId: id, page: 1, pageSize: 1 },
+      },
     ];
   }
 
@@ -114,9 +146,17 @@ export function createEasyDmarcConnector(config) {
     }
 
     const tried = [];
-    for (const [label, body] of overviewShapes(org)) {
+    for (const shape of overviewShapes(org)) {
+      const { label, method = 'POST', path = '/v1/domains/overview' } = shape;
       try {
-        await client.post('/v1/domains/overview', body);
+        if (method === 'GET') await client.get(path, shape.params);
+        else await client.post(path, shape.body, shape.params);
+        // The plain list is a diagnostic, not the read the sync needs,
+        // so it never counts as the overview working.
+        if (path !== '/v1/domains/overview') {
+          tried.push(`${label}: works, so the credential can read this organisation`);
+          continue;
+        }
         return { ok: true, worked: label, tried };
       } catch (err) {
         tried.push(`${label}: ${err.message}${err.detail ? ` (${err.detail})` : ''}`);
