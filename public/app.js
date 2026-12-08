@@ -421,8 +421,18 @@ async function restoreRoute() {
     if (second === 'integrations' && third) {
       state.integrations.open = third;
       if (fourth) {
-        state.import.view = fourth === 'mapping' ? 'mapping' : 'import';
-        if (fourth !== 'mapping') state.import.key = fourth;
+        // The registrar’s own pages are named in the address like any
+        // other tab, so a link to one lands on it rather than on Setup.
+        const registrar = (REGISTRAR_TABS[third] ?? []).find(
+          (t) => t.key === `registrar:${fourth}`,
+        );
+        if (registrar) {
+          state.import.view = 'registrar';
+          state.registrar.tab = fourth;
+        } else {
+          state.import.view = fourth === 'mapping' ? 'mapping' : 'import';
+          if (fourth !== 'mapping') state.import.key = fourth;
+        }
       }
     }
     showView('admin', { load: false });
@@ -3537,6 +3547,13 @@ function integrationCard(entry) {
 
 // --- one integration ----------------------------------------------------
 
+const REGISTRAR_TABS = {
+  synergy: [
+    { key: 'registrar:domains', name: 'Domains' },
+    { key: 'registrar:certificates', name: 'SSL certificates' },
+  ],
+};
+
 function integrationTabs(provider) {
   const entry = state.integrations.catalogue.find((e) => e.provider === provider) ?? null;
   const integration = importsFor(provider);
@@ -3544,6 +3561,10 @@ function integrationTabs(provider) {
   // The order is the order the work happens in. Connect it, join its
   // records to our clients, then run what it reads.
   const tabs = [{ key: 'setup', name: 'Setup' }];
+  // Pages an integration has that are not an import. Synergy’s two are
+  // a mapping and a reading rather than jobs: nothing is scheduled and
+  // nothing is written until a person ticks something.
+  for (const extra of (REGISTRAR_TABS[provider] ?? [])) tabs.push(extra);
   if (integration?.joins) tabs.push({ key: 'mapping', name: 'Mapping' });
   for (const row of integration?.imports ?? []) {
     tabs.push({ key: `import:${row.key}`, name: row.name, enabled: row.enabled });
@@ -3552,6 +3573,10 @@ function integrationTabs(provider) {
 }
 
 async function openIntegration(provider, tab = null) {
+  // A tab named in the address arrives without its prefix.
+  if (tab && (REGISTRAR_TABS[provider] ?? []).some((t) => t.key === `registrar:${tab}`)) {
+    tab = `registrar:${tab}`;
+  }
   const { entry, integration, tabs } = integrationTabs(provider);
   if (!entry) return drawIntegrationCatalogue();
 
@@ -3594,13 +3619,14 @@ async function openIntegration(provider, tab = null) {
 }
 
 function currentIntegrationTab() {
+  if (state.import.view === 'registrar') return `registrar:${state.registrar.tab}`;
   if (state.import.view === 'mapping') return 'mapping';
   if (state.import.view === 'import') return `import:${state.import.key}`;
   return 'setup';
 }
 
 async function showIntegrationTab(provider, key) {
-  setRoute('admin', 'integrations', provider, key.startsWith('import:') ? key.slice('import:'.length) : key);
+  setRoute('admin', 'integrations', provider, key.replace(/^(import|registrar):/, ''));
   if (key === 'setup') {
     state.import.view = 'connector';
     state.import.key = provider;
@@ -3608,6 +3634,7 @@ async function showIntegrationTab(provider, key) {
     clearImportPane();
     return drawIntegrationSetup(provider);
   }
+  if (key.startsWith('registrar:')) return showRegistrarTab(key.slice('registrar:'.length));
   if (key === 'mapping') return showImportSetup(provider);
   return showImport(key.slice('import:'.length));
 }
@@ -9157,15 +9184,11 @@ const ADMIN_SECTIONS = [
   // business, so they are one screen with a page per integration
   // rather than two screens that each hold half of it.
   { key: 'integrations', name: 'Integrations', view: 'connectors' },
-  // Whole account and admin only. The registrar has no idea which client
-  // anything belongs to, so this is where a person decides, and the
-  // certificates follow the domains from there.
-  { key: 'registrar', name: 'Domains and SSL' },
   { key: 'audit', name: 'Audit log', view: 'audit' },
 ];
 
 state.admin = { section: 'people', adopted: false };
-state.registrar = { clients: [] };
+state.registrar = { clients: [], tab: 'domains', data: null };
 
 function adminHolder(section) {
   return section.view ? $(`view-${section.view}`) : $(`admin-${section.key}`);
@@ -9220,7 +9243,6 @@ function showAdminSection(key) {
   if (key === 'documents') renderDocumentSettings();
   if (key === 'assets') loadAssets();
   if (key === 'integrations') loadConnectors();
-  if (key === 'registrar') renderRegistrar();
   if (key === 'audit') loadAudit({ reset: true });
 }
 
@@ -20446,23 +20468,32 @@ function drawRaciWho(data) {
   holder.append(card);
 }
 
-// --- domains and SSL, from the registrar ------------------------------------
+
+// --- the registrar's own pages ----------------------------------------------
 //
-// Glyn, 08/12/2026: "a domain should be mapped to a client. Now, if a
-// domain is not in synergy we can still add manually. If that domain
-// exists against a client I imagine it would suggest any ssl with that
-// domain to automatically map to the client, make sense?"
+// Glyn, 08/12/2026: "can we move the domains and SSLs to be under the
+// integration like the rest. so it should be under Synergy and there
+// should be a seperate one for SSLs and Domains. This keeps our
+// integrations and importing and mapping consistent experience across
+// all."
 //
-// So the screen is built around that one act. Everything else on it
-// exists to make the act obvious: here is what the registrar holds, here
-// is what nobody has written down, write some down and the certificates
-// find their client on the next read.
+// Right, and it was a mistake to put them anywhere else. An integration
+// already has one place that holds everything about that vendor:
+// Setup for the credentials, Mapping for joining its records to our
+// clients, then a page per thing it reads. Synergy is not special, and a
+// screen of its own under Admin would have been the one vendor somebody
+// has to be told where to find.
 //
-// Admin only, and the route refuses anyone else. The reason is on the
-// route: entitlement narrows our side but cannot narrow the registrar's,
-// so a restricted technician would be shown every domain Lindentech hold
-// with the other clients' marked undocumented. The list of domains an MSP
-// registers is a client list.
+// Two pages rather than one, because they are two jobs. Domains is a
+// mapping screen: tick what is unclaimed, say whose it is. SSL
+// certificates is a reading screen: there is nothing to decide on it,
+// because a certificate's client is decided by its domain and by
+// nothing else. Putting them together made the second look like it had
+// a decision in it.
+//
+// One read serves both tabs. The real account takes about ten seconds
+// to fetch, and paying that again to move between two views of the same
+// answer would teach people not to.
 
 // A date on its own says nothing about whether to worry. 10/12/2026 is
 // either fine or an outage depending on what today is, and the person
@@ -20513,24 +20544,42 @@ function registrarClientCell(row) {
   return td;
 }
 
-function registrarStats(data) {
-  const row = document.createElement('div');
-  row.className = 'stat-row';
-  const c = data.counts;
-  const s = data.certificateStages ?? {};
-  row.append(
-    stat(c.heldAtSynergy, 'domains at the registrar'),
-    stat(c.domainsMatched, 'matched to a client', c.domainsMatched ? 'ok' : ''),
-    stat(c.domainsUndocumented, 'nobody has documented', c.domainsUndocumented ? 'warn' : ''),
-    stat(s.live ?? 0, 'certificates in force'),
-    stat(c.certificatesNeedingMapping, 'certificates with no client',
-      c.certificatesNeedingMapping ? 'warn' : ''),
-  );
-  if (c.domainsTied || c.certificatesTied) {
-    row.append(stat(c.domainsTied + c.certificatesTied, 'claimed by two clients', 'bad'));
+// When it read, on every page, every time. Not synced is not up to date,
+// and a ten second read is exactly the kind that gets left open.
+function registrarReadLine(data) {
+  const p = document.createElement('p');
+  p.className = 'muted';
+  if (data.reached) {
+    p.append(text('span', `Read from ${data.providerLabel} at ${when(data.fetchedAt)}.`));
+    return p;
   }
-  return row;
+  // Absent is not empty: could not reach them is not the same as they
+  // hold nothing, and the two must never render the same.
+  p.append(text('strong', `Could not reach ${data.providerLabel}.`));
+  p.append(text('span', data.error?.message ?? ''));
+  if (data.error?.detail) p.append(text('span', data.error.detail, 'detail'));
+  return p;
 }
+
+function registrarHead(title, lede, data) {
+  const head = document.createElement('div');
+  const bar = document.createElement('div');
+  bar.className = 'page-head';
+  bar.append(text('h2', title));
+  const refresh = text('button', 'Read again', 'small');
+  refresh.type = 'button';
+  refresh.addEventListener('click', () => {
+    state.registrar.data = null;
+    showRegistrarTab(state.registrar.tab);
+  });
+  bar.append(refresh);
+  head.append(bar);
+  head.append(text('p', lede, 'muted'));
+  head.append(registrarReadLine(data));
+  return head;
+}
+
+// --- the SSL certificates page ----------------------------------------------
 
 function certificateTable(rows) {
   const table = document.createElement('table');
@@ -20559,7 +20608,7 @@ function certificateTable(rows) {
       if (row.viaParentDomain) how.append(text('span', 'the parent domain', 'detail'));
     } else if (row.heldBySynergyNotDocumented) {
       how.append(text('span', 'the registrar holds this domain', 'detail warn'));
-      how.append(text('span', 'write it down below and this finds its client', 'detail'));
+      how.append(text('span', 'write it down on the Domains tab and this finds its client', 'detail'));
     } else if (row.unreadableSubject) {
       how.append(text('span', 'the common name is not a domain name', 'detail'));
     } else {
@@ -20571,6 +20620,65 @@ function certificateTable(rows) {
   table.append(body);
   return table;
 }
+
+function drawRegistrarCertificates(host, data) {
+  host.append(registrarHead(
+    'SSL certificates',
+    'Nothing to decide here. A certificate belongs to whichever client holds its domain, '
+    + 'so the way to give one a client is to write its domain down on the Domains tab.',
+    data,
+  ));
+
+  const stages = data.certificateStages ?? {};
+  const row = document.createElement('div');
+  row.className = 'stat-row';
+  row.append(
+    stat(stages.live ?? 0, 'in force'),
+    stat(data.counts.certificatesMatched, 'matched to a client',
+      data.counts.certificatesMatched ? 'ok' : ''),
+    stat(data.counts.certificatesNeedingMapping, 'with no client',
+      data.counts.certificatesNeedingMapping ? 'warn' : ''),
+    stat(stages.pending ?? 0, 'ordered, not issued'),
+  );
+  if (data.counts.certificatesTied) {
+    row.append(stat(data.counts.certificatesTied, 'claimed by two clients', 'bad'));
+  }
+  host.append(row);
+
+  if (stages.all) {
+    // Why 105 became 10. Without this the page looks like it lost ninety.
+    host.append(text('p',
+      `${stages.all} certificates have been issued on this account. `
+      + `${stages.live} are in force, ${stages.replaced} have been replaced by a reissue, `
+      + `${stages.pending} are ordered and not issued, and ${stages.gone + stages.expired} are expired, `
+      + 'refunded or revoked. Only the ones in force are listed.', 'muted'));
+  }
+
+  if (data.certificates.length) {
+    const card = document.createElement('div');
+    card.className = 'card flush';
+    card.append(certificateTable(data.certificates));
+    host.append(card);
+  } else {
+    host.append(cpEmpty(
+      data.reached ? 'No certificates in force' : 'Nothing read',
+      data.reached
+        ? 'Every certificate on the account is replaced, expired or not yet issued.'
+        : 'The registrar could not be reached, so this says nothing either way.'));
+  }
+
+  if (data.pendingCertificates?.length) {
+    host.append(text('h2', 'Ordered, not issued yet', 'sub'));
+    host.append(text('p', 'Somebody is waiting on these.', 'muted'));
+    const list = document.createElement('ul');
+    for (const row2 of data.pendingCertificates) {
+      list.append(text('li', `${row2.commonName} (${String(row2.status ?? '').toLowerCase()})`));
+    }
+    host.append(list);
+  }
+}
+
+// --- the Domains page, which is the mapping ---------------------------------
 
 // The domains nobody has written down, with a tick box each and one
 // client picker, because a client with eight domains is the normal case
@@ -20646,14 +20754,14 @@ function adoptBlock(data, after) {
     body.append(tr);
   }
   table.append(body);
-  card.append(table);
 
   // 341 tick boxes on the real account, and a client has eight of them.
-  // Without this the screen is a list nobody can pick anything out of,
+  // Without this the page is a list nobody can pick anything out of,
   // which is a different way of being unusable from being wrong.
   const find = document.createElement('input');
   find.type = 'search';
   find.placeholder = `Find among ${open.length} domains`;
+  const count = text('span', `${open.length} shown`, 'chip');
   find.addEventListener('input', () => {
     const needle = find.value.trim().toLowerCase();
     let shown = 0;
@@ -20665,21 +20773,17 @@ function adoptBlock(data, after) {
     // Ticked and then filtered out is a domain that would be written
     // down without being on screen. The count says what will happen.
     const ticked = boxes.filter((b) => b.checked).length;
-    count.textContent = ticked
-      ? `${shown} shown, ${ticked} ticked`
-      : `${shown} shown`;
+    count.textContent = ticked ? `${shown} shown, ${ticked} ticked` : `${shown} shown`;
   });
 
-  const count = text('span', `${open.length} shown`, 'chip');
-
-  const bar = document.createElement('div');
-  bar.className = 'toolbar';
-  // The filter goes above the list it filters, not under it.
   const findBar = document.createElement('div');
   findBar.className = 'toolbar';
   findBar.append(find, count);
-  card.insertBefore(findBar, table);
+  card.append(findBar);
+  card.append(table);
 
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
   bar.append(picker);
   const save = text('button', 'Write these down', 'small');
   save.type = 'button';
@@ -20717,122 +20821,95 @@ function adoptBlock(data, after) {
   return card;
 }
 
-async function renderRegistrar() {
-  const holder = $('admin-registrar');
-  holder.replaceChildren(text('p', 'Reading from the registrar...', 'muted'));
+function drawRegistrarDomains(host, data) {
+  host.append(registrarHead(
+    'Domains',
+    'The registrar holds one flat account with no idea which client anything belongs to. '
+    + 'Writing a domain down against a client is the whole mapping, and every certificate for '
+    + 'that domain follows it from then on. There is no second list to keep in step.',
+    data,
+  ));
+
+  const c = data.counts;
+  const row = document.createElement('div');
+  row.className = 'stat-row';
+  row.append(
+    stat(c.heldAtSynergy, 'at the registrar'),
+    stat(c.domainsMatched, 'matched to a client', c.domainsMatched ? 'ok' : ''),
+    stat(c.domainsUndocumented, 'nobody has documented', c.domainsUndocumented ? 'warn' : ''),
+  );
+  if (c.domainsListedWithoutDetail) {
+    row.append(stat(c.domainsListedWithoutDetail, 'listed with no detail'));
+  }
+  if (c.domainsTied) row.append(stat(c.domainsTied, 'claimed by two clients', 'bad'));
+  host.append(row);
+
+  if (c.domainsListedWithoutDetail) {
+    const note = document.createElement('div');
+    note.className = 'notice warn';
+    note.append(text('strong',
+      `${c.domainsListedWithoutDetail} of ${c.heldAtSynergy} domains came back as a name and nothing else`));
+    note.append(text('span',
+      'No registry id, no status, no expiry, no nameservers. We have not guessed what that means, '
+      + 'so they are counted on their own rather than drawn as domains that have no expiry. '
+      + 'Worth asking the registrar what those records are.'));
+    host.append(note);
+  }
+
+  host.append(text('h2', 'Nobody has written these down', 'sub'));
+  host.append(adoptBlock(data, () => {
+    state.registrar.data = null;
+    showRegistrarTab('domains');
+  }));
+
+  if (data.notADomainName?.length) {
+    host.append(text('h2', 'Documented, but not a domain name', 'sub'));
+    host.append(text('p',
+      'Assets of a domain type whose name cannot be read as a domain, so nothing can ever match '
+      + 'them. That is a thing to fix in the name rather than a thing to hide.', 'muted'));
+    const list = document.createElement('ul');
+    for (const row2 of data.notADomainName) list.append(text('li', row2.name ?? '(no name)'));
+    host.append(list);
+  }
+}
+
+// --- the tab itself ---------------------------------------------------------
+
+async function showRegistrarTab(which) {
+  state.registrar.tab = which;
+  state.import.view = 'registrar';
+  state.import.key = 'synergy';
+  drawIntegrationTabs();
+  clearImportPane();
+
+  const head = $('import-head');
+  head.replaceChildren(text('p', 'Reading from the registrar...', 'muted'));
 
   if (state.registrar.clients.length === 0) {
     try {
       const { clients } = await api('/api/clients');
       state.registrar.clients = clients.map((c) => ({ id: c.id, name: c.name }));
     } catch {
-      // Not fatal. The review still reads; only the adopt picker needs it.
+      // Not fatal. The pages still read; only the client picker needs it.
       state.registrar.clients = [];
     }
   }
 
-  let data;
-  try {
-    data = await api('/api/registrar/synergy/preview');
-  } catch (err) {
-    holder.replaceChildren(text('p', err.message, 'muted'));
-    return;
-  }
-
-  const body = document.createElement('div');
-  const head = document.createElement('div');
-  head.className = 'page-head';
-  head.append(text('h2', 'Domains and SSL'));
-  const refresh = text('button', 'Read again', 'small');
-  refresh.type = 'button';
-  refresh.addEventListener('click', renderRegistrar);
-  head.append(refresh);
-  body.append(head);
-
-  body.append(text('p',
-    `${data.providerLabel} holds one flat account with no idea which client anything belongs to. `
-    + 'A domain written down against a client is what decides, and every certificate for that '
-    + 'domain follows it from then on.', 'muted'));
-
-  // Not synced is not up to date. The screen says when it read, every time.
-  const read = document.createElement('p');
-  read.className = 'muted';
-  if (data.reached) {
-    read.append(text('span', `Read from ${data.providerLabel} at ${when(data.fetchedAt)}.`));
-  } else {
-    // Absent is not empty: could not reach them is not the same as they
-    // hold nothing, and the two must never render the same.
-    read.append(text('strong', `Could not reach ${data.providerLabel}.`));
-    read.append(text('span', data.error?.message ?? ''));
-    if (data.error?.detail) read.append(text('span', data.error.detail, 'detail'));
-    read.append(text('span',
-      'What follows is what we document, and nothing about what they hold.', 'detail'));
-  }
-  body.append(read);
-
-  body.append(registrarStats(data));
-
-  const stages = data.certificateStages ?? {};
-  if (stages.all) {
-    // Why 105 became 10. Without this the screen looks like it lost ninety.
-    body.append(text('p',
-      `${stages.all} certificates have been issued on this account. `
-      + `${stages.live} are in force, ${stages.replaced} have been replaced by a reissue, `
-      + `${stages.pending} are ordered and not issued, and ${stages.gone + stages.expired} are expired, `
-      + 'refunded or revoked.', 'muted'));
-  }
-
-  if (data.counts.domainsListedWithoutDetail) {
-    const note = document.createElement('div');
-    note.className = 'notice warn';
-    note.append(text('strong',
-      `${data.counts.domainsListedWithoutDetail} of ${data.counts.heldAtSynergy} domains came back as a name and nothing else`));
-    note.append(text('span',
-      'No registry id, no status, no expiry, no nameservers. We have not guessed what that means, '
-      + 'so they are counted on their own rather than drawn as domains that have no expiry. '
-      + 'Worth asking the registrar what those records are.'));
-    body.append(note);
-  }
-
-  body.append(text('h2', 'Certificates', 'sub'));
-  if (data.certificates.length) {
-    const card = document.createElement('div');
-    card.className = 'card flush';
-    card.append(certificateTable(data.certificates));
-    body.append(card);
-  } else {
-    body.append(cpEmpty(
-      data.reached ? 'No certificates in force' : 'Nothing read',
-      data.reached
-        ? 'Every certificate on the account is replaced, expired or not yet issued.'
-        : 'The registrar could not be reached, so this says nothing either way.'));
-  }
-
-  if (data.pendingCertificates?.length) {
-    body.append(text('h2', 'Ordered, not issued yet', 'sub'));
-    body.append(text('p', 'Somebody is waiting on these.', 'muted'));
-    const list = document.createElement('ul');
-    for (const row of data.pendingCertificates) {
-      list.append(text('li', `${row.commonName} (${String(row.status ?? '').toLowerCase()})`));
+  if (!state.registrar.data) {
+    try {
+      state.registrar.data = await api('/api/registrar/synergy/preview');
+    } catch (err) {
+      head.replaceChildren(text('p', err.message, 'muted'));
+      return;
     }
-    body.append(list);
   }
 
-  body.append(text('h2', 'Domains nobody has written down', 'sub'));
-  body.append(text('p',
-    'Writing one down against a client is the whole mapping. There is no second list to keep in step.',
-    'muted'));
-  body.append(adoptBlock(data, renderRegistrar));
-
-  if (data.notADomainName?.length) {
-    body.append(text('h2', 'Documented, but not a domain name', 'sub'));
-    body.append(text('p',
-      'Assets of a domain type whose name cannot be read as a domain, so nothing can ever match '
-      + 'them. That is a thing to fix in the name rather than a thing to hide.', 'muted'));
-    const list = document.createElement('ul');
-    for (const row of data.notADomainName) list.append(text('li', row.name ?? '(no name)'));
-    body.append(list);
-  }
-
-  holder.replaceChildren(body);
+  // Switching tabs after this is free. The read is ten seconds against
+  // the real account, and paying it twice to look at the same answer
+  // from two angles would teach people not to look.
+  const host = document.createElement('div');
+  host.className = 'registrar';
+  if (which === 'certificates') drawRegistrarCertificates(host, state.registrar.data);
+  else drawRegistrarDomains(host, state.registrar.data);
+  head.replaceChildren(host);
 }

@@ -3975,12 +3975,12 @@ button.quiet:hover { color: var(--bad); }
    means something slightly different in three other places and widening
    it would reach all of them. */
 
-#admin-registrar .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
-#admin-registrar .detail.warn { color: var(--warn); }
-#admin-registrar .detail.bad { color: var(--bad); }
-#admin-registrar td .chip { margin-left: 6px; }
-#admin-registrar .notice { margin: 12px 0; }
-#admin-registrar .toolbar { padding: 12px; gap: 8px; }
+.registrar .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
+.registrar .detail.warn { color: var(--warn); }
+.registrar .detail.bad { color: var(--bad); }
+.registrar td .chip { margin-left: 6px; }
+.registrar .notice { margin: 12px 0; }
+.registrar .toolbar { padding: 12px; gap: 8px; }
 
 @media print {
   /* The light palette, whatever theme the screen is on. All three
