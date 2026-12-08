@@ -59,6 +59,76 @@ export function createEasyDmarcConnector(config) {
   // read the organisations is a WORKING credential for everything
   // VersionFour does, and saying otherwise sends somebody off to rotate
   // a key that was never the problem.
+  // The read every nightly sync lives on, tried until one shape works.
+  //
+  // 08/12/2026: that read has returned 422 on every run since the day it
+  // was built. Never once succeeded. EasyDMARC's published spec says our
+  // field names and types are right and marks nothing as required, and
+  // their 422 body is the bare phrase "Unprocessable Entity" with no
+  // field in it, so neither the spec nor the error says what is wrong.
+  //
+  // Guessing in silence is what produced a connector that never worked,
+  // so this guesses out loud instead: a handful of shapes, each one a
+  // specific thing that might be wrong, and the screen says which of
+  // them EasyDMARC accepts. All reads. Once the answer is known this
+  // collapses to the one shape that works.
+  function overviewShapes(org) {
+    const today = isoDay(new Date());
+    const weekAgo = isoDay(new Date(Date.now() - 7 * 86_400_000));
+    const id = String(org?.id ?? '');
+    return [
+      // What the sync sends today, so the report always says plainly
+      // whether the real thing works.
+      ['as the sync sends it', {
+        organizationId: id, startDate: weekAgo, endDate: today, page: 1, pageSize: 1,
+      }],
+      // Their spec gives pageSize a default of 1 and no maximum. The
+      // sync asks for 100.
+      ['the organisation alone', { organizationId: id }],
+      // Dates are plain strings in the spec, with no format given, so
+      // the day may not be the format they parse.
+      ['with full timestamps', {
+        organizationId: id,
+        startDate: new Date(Date.now() - 7 * 86_400_000).toISOString(),
+        endDate: new Date().toISOString(),
+      }],
+      // Their 422 example names the field in snake case while the spec
+      // uses camel. One of the two documents is wrong.
+      ['snake case organization_id', { organization_id: id }],
+    ];
+  }
+
+  async function probeOverview(org) {
+    const id = String(org?.id ?? '');
+    // Said first, because it is the cheapest possible explanation and
+    // the one that would make every other result meaningless: an
+    // organisation list whose rows do not carry `id` would have us
+    // posting the literal string "undefined" every night.
+    if (id === '' || id === 'undefined' || id === 'null') {
+      return {
+        ok: false,
+        error: 'The organisation list came back without usable ids',
+        detail: `the id read as "${id}", so every read since has asked EasyDMARC about an `
+          + `organisation that cannot exist. Keys on the row: ${Object.keys(org ?? {}).join(', ') || 'none'}.`,
+      };
+    }
+
+    const tried = [];
+    for (const [label, body] of overviewShapes(org)) {
+      try {
+        await client.post('/v1/domains/overview', body);
+        return { ok: true, worked: label, tried };
+      } catch (err) {
+        tried.push(`${label}: ${err.message}${err.detail ? ` (${err.detail})` : ''}`);
+      }
+    }
+    return {
+      ok: false,
+      error: 'EasyDMARC refused every shape of the domains read',
+      detail: `${tried.join(' | ')}. The id looks like "${id.slice(0, 4)}...".`,
+    };
+  }
+
   async function testConnection() {
     const asError = (err) => (err instanceof EasyDmarcError
       ? { error: err.message, detail: err.detail }
@@ -105,18 +175,11 @@ export function createEasyDmarcConnector(config) {
     // is a read, which is why this connector is guarded by an allow list
     // rather than by the verb.
     let overviewError = null;
+    let overviewWorked = null;
     if (organisations.length > 0) {
-      try {
-        await client.post('/v1/domains/overview', {
-          organizationId: String(organisations[0].id),
-          startDate: isoDay(new Date(Date.now() - 7 * 86_400_000)),
-          endDate: isoDay(new Date()),
-          page: 1,
-          pageSize: 1,
-        });
-      } catch (err) {
-        overviewError = asError(err);
-      }
+      const probe = await probeOverview(organisations[0]);
+      if (!probe.ok) overviewError = { error: probe.error, detail: probe.detail };
+      else overviewWorked = probe.worked;
     }
 
     if (overviewError) {
@@ -132,20 +195,23 @@ export function createEasyDmarcConnector(config) {
 
     const name = partner?.name ?? null;
     const type = partner?.partnerType ? String(partner.partnerType).toLowerCase() : null;
+    // Named while the probe is still here, so the answer to "which shape
+    // does EasyDMARC accept" is on the screen rather than in a log.
+    const shape = overviewWorked ? ` Domains read with ${overviewWorked}.` : '';
 
     if (partnerError) {
       // Connected, with a caveat said plainly rather than a green tick
       // that hides it or a red cross that overstates it.
       return {
         ok: true,
-        detail: 'connected, and both reads the sync needs work. The partner record would not: '
+        detail: 'connected, and the read the sync needs works. The partner record would not: '
           + `${partnerError.error}. Nothing VersionFour reads needs it, so this is a `
-          + 'note rather than a fault.',
+          + `note rather than a fault.${shape}`,
       };
     }
 
-    if (!name) return { ok: true, detail: 'connected, partner not reported' };
-    return { ok: true, detail: `connected to ${name}${type ? `, ${type}` : ''}` };
+    if (!name) return { ok: true, detail: `connected, partner not reported.${shape}` };
+    return { ok: true, detail: `connected to ${name}${type ? `, ${type}` : ''}.${shape}` };
   }
 
   async function paged(method, path, { params = {}, body = null, onPage = null } = {}) {
