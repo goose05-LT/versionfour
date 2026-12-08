@@ -20857,6 +20857,16 @@ function drawRegistrarDomains(host, data) {
   if (c.domainsTied) row.append(stat(c.domainsTied, 'claimed by two clients', 'bad'));
   host.append(row);
 
+  host.append(text('h2', 'Nobody has written these down', 'sub'));
+  host.append(adoptBlock(data, () => {
+    state.registrar.data = null;
+    showRegistrarTab('domains');
+  }));
+
+  // Below the list rather than above it. It explains the rows that say
+  // “listed with no detail”, which is context, and context does not go
+  // in front of the thing it is about: it was pushing the client picker
+  // and the button off the bottom of the screen.
   if (c.domainsListedWithoutDetail) {
     const note = document.createElement('div');
     note.className = 'notice warn';
@@ -20868,12 +20878,6 @@ function drawRegistrarDomains(host, data) {
       + 'Worth asking the registrar what those records are.'));
     host.append(note);
   }
-
-  host.append(text('h2', 'Nobody has written these down', 'sub'));
-  host.append(adoptBlock(data, () => {
-    state.registrar.data = null;
-    showRegistrarTab('domains');
-  }));
 
   if (data.notADomainName?.length) {
     host.append(text('h2', 'Documented, but not a domain name', 'sub'));
