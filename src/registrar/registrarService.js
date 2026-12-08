@@ -100,7 +100,11 @@ export async function readRegistrar(tenantId) {
     error,
     domains,
     certificates,
-    fetchedAt: row?.fetchedAt ? new Date(row.fetchedAt).toISOString() : new Date().toISOString(),
+    // Null when the read failed and there was nothing stored to fall back
+    // on. A fetched-at is the screen's promise that what you are looking
+    // at came from somewhere at that moment, so putting one on an empty
+    // page would be the one lie this whole arrangement exists to avoid.
+    fetchedAt: row?.fetchedAt ? new Date(row.fetchedAt).toISOString() : null,
     snapshot: row,
   };
 }
@@ -222,9 +226,7 @@ export async function preview(req, tenantId, { access = null, refresh = false } 
     // Not synced is not up to date. The screen draws this, so a cached
     // answer can never pass itself off as a live one.
     fromSnapshot: answer.fromSnapshot,
-    age: describeSnapshot(answer.snapshot ?? { fetchedAt, ok: reached, error }, {
-      everyMs: intervalOf(WEEKLY_SCHEDULE),
-    }),
+    age: describeSnapshot(answer.snapshot, { everyMs: intervalOf(WEEKLY_SCHEDULE) }),
     // Not one number. "105 certificates, 90 of them already replaced"
     // is the explanation for why the screen shows ten, and without it
     // the screen looks like it lost ninety.

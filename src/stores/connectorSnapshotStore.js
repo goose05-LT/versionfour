@@ -29,6 +29,19 @@ export async function get(tenantId, kind, provider) {
 // is still the last answer we had, and the screen draws it with its own
 // fetched-at beside the failure, so nobody reads stale data as fresh.
 export async function put(tenantId, kind, provider, { ok = false, error = null, payload = null } = {}) {
+  // A failed read with nothing already stored writes no row at all.
+  //
+  // The row would have a fetched_at and no answer behind it, and the
+  // screen reads a fetched_at as "this is when we got what you are
+  // looking at". So a connector that has never worked would say "last
+  // read failed, showing the answer from just now" over an empty page,
+  // when the truth is that nobody has ever got an answer out of it.
+  // Never read stays never read until a read works.
+  if (!ok) {
+    const existing = await get(tenantId, kind, provider);
+    if (!existing) return null;
+  }
+
   const { rows } = await query(
     `INSERT INTO connector_snapshots (tenant_id, kind, provider, fetched_at, ok, error, payload)
      VALUES ($1, $2, $3, now(), $4, $5::jsonb, COALESCE($6::jsonb, '{}'::jsonb))

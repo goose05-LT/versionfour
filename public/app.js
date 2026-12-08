@@ -21050,8 +21050,10 @@ function registrarReadLine(data) {
   }
 
   p.append(text('span', `${data.providerLabel} as at ${when(data.fetchedAt)}`));
-  if (age?.age) p.append(text('span', age.age, 'detail'));
+  // The age once, not twice. The chip already carries it when there is
+  // one, and "18 days ago / Read 18 days ago" reads like a bug.
   if (age?.severity) p.append(text('span', age.label, `chip ${age.severity}`));
+  else if (age?.age) p.append(text('span', age.age, 'detail'));
 
   // A read that failed is said out loud even when what is on screen is
   // recent. The data may be an hour old and still be the last thing we

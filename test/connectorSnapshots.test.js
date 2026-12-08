@@ -113,3 +113,38 @@ describe('what a vendor last said', { skip: live ? false : 'no DATABASE_URL' }, 
     }
   });
 });
+
+describe('a connector that has never worked', { skip: live ? false : 'no DATABASE_URL' }, () => {
+  let db;
+  let store;
+  let tenantId;
+  const KIND = 'registrar';
+  const PROVIDER = `never-${randomUUID().slice(0, 8)}`;
+
+  before(async () => {
+    db = await import('../src/db.js');
+    store = await import('../src/stores/connectorSnapshotStore.js');
+    const { rows } = await db.query(
+      'INSERT INTO tenants (name, slug) VALUES ($1, $2) RETURNING id',
+      [`Never test ${PROVIDER}`, `never-test-${PROVIDER}`],
+    );
+    tenantId = rows[0].id;
+  });
+
+  after(async () => {
+    if (tenantId) await db.query('DELETE FROM tenants WHERE id = $1', [tenantId]);
+  });
+
+  it('a failed read with nothing stored writes no row', async () => {
+    // Otherwise the row carries a fetched-at with no answer behind it,
+    // and a fetched-at is the screen's promise that what you are looking
+    // at came from somewhere at that moment. Never read stays never read
+    // until a read works.
+    const row = await store.put(tenantId, KIND, PROVIDER, {
+      ok: false,
+      error: { message: 'no credentials' },
+    });
+    assert.equal(row, null);
+    assert.equal(await store.get(tenantId, KIND, PROVIDER), null);
+  });
+});
