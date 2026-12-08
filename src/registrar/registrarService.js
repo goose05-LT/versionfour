@@ -101,6 +101,20 @@ export async function preview(req, tenantId, { access = null } = {}) {
   // browser. Never trust a computed value from the client, and a rule
   // about whether somebody's registration is about to lapse is not one
   // to have two copies of.
+  // Which certificates are already written down against a client, so
+  // the screen can offer the rest rather than offering all of them and
+  // refusing most. By common name within the client, which is what the
+  // asset stands for: a renewal is a new certificate id for the same
+  // name and must not make a second record.
+  const certificateAssets = await assetStore
+    .listByTypeKeys(tenantId, [CERTIFICATE_TYPE_KEY], access);
+  const documented = new Set(certificateAssets
+    .map((a) => `${a.clientId}:${String(a.name).trim().toLowerCase()}`));
+  for (const row of match.certificates) {
+    row.documented = Boolean(row.clientId)
+      && documented.has(`${row.clientId}:${String(row.commonName ?? '').trim().toLowerCase()}`);
+  }
+
   const today = new Date();
   for (const row of match.domains) {
     row.issues = domainIssues(row, today);
@@ -157,9 +171,11 @@ export async function preview(req, tenantId, { access = null } = {}) {
     // worth having: on the live account 8 of 233 detailed domains have
     // it off, and nobody was looking.
     flagCounts,
-    // What the registrar's facts become on a client's domain asset, so
-    // the screen can say what writing one down actually records.
+    // What the registrar's facts become on a client's record, so the
+    // screen can say what writing one down actually records.
     writesFields: registrarFieldDefinitions().map((f) => f.label),
+    writesCertificateFields: registrarFieldDefinitions(CERTIFICATE_TYPE_KEY).map((f) => f.label),
+    certificatesDocumented: match.certificates.filter((c) => c.documented).length,
     ...match,
   };
 }
@@ -283,11 +299,11 @@ export async function adoptDomains(req, tenantId, { clientId, names = [], access
 // stands, label, type and all. Theirs is the one on screen; ours is a
 // default for a type that has none, not a thing that overwrites a
 // decision a person made.
-async function ensureRegistrarFields(tenantId, assetTypeId) {
+async function ensureRegistrarFields(tenantId, assetTypeId, kind = 'domain') {
   const existing = await assetFieldStore.listForType(tenantId, assetTypeId);
   const taken = new Set(existing.map((f) => f.key));
   const added = [];
-  for (const definition of registrarFieldDefinitions()) {
+  for (const definition of registrarFieldDefinitions(kind)) {
     if (taken.has(definition.key)) continue;
     await assetFieldStore.create(tenantId, assetTypeId, {
       ...definition,
@@ -298,13 +314,148 @@ async function ensureRegistrarFields(tenantId, assetTypeId) {
   return added;
 }
 
-async function writeRegistrarFacts(tenantId, assetId, row, fetchedAt) {
+async function writeRegistrarFacts(tenantId, assetId, row, fetchedAt, kind = 'domain') {
   // Absent is not empty. A domain the registrar listed without detail
   // gets no facts written rather than a row of blanks, and the empty
   // write still happens so last_synced_at is honest about when we asked.
-  const fields = registrarImportedFields(row ?? {}, { fetchedAt });
+  const fields = registrarImportedFields(row ?? {}, { fetchedAt, kind });
   await assetStore.replaceImportedFieldsFromSource(tenantId, assetId, 'synergy', fields);
   return Object.keys(fields).length;
+}
+
+// --- writing a certificate down ----------------------------------------------
+//
+// Glyn, 08/12/2026: "Now what about SSL documentation on the client?"
+//
+// Same shape as a domain and one difference that matters: nobody picks
+// the client. A certificate reaches a client through its domain and
+// through nothing else, so the client is read from the match rather than
+// taken from the request, and a certificate whose domain nobody has
+// documented cannot be written down at all. Write the domain down first
+// and this finds its client on its own.
+//
+// That is the whole reason the Domains tab exists before this one.
+
+const CERTIFICATE_TYPE_KEY = 'ssl_certificate';
+
+export async function adoptCertificates(req, tenantId, { names = [], access = null } = {}) {
+  const wanted = new Set(names.map((n) => String(n ?? '').trim().toLowerCase()).filter(Boolean));
+  if (wanted.size === 0) throw badRequest('No certificates were given.');
+
+  const type = await assetTypeStore.findTypeByKey(tenantId, CERTIFICATE_TYPE_KEY);
+  if (!type) {
+    throw badRequest('There is no SSL Certificate asset type. Admin, Assets is where types are added.');
+  }
+
+  // Fetched rather than trusted, and matched again here, because which
+  // client a certificate belongs to is the highest consequence answer on
+  // this screen and must never be a value the browser posted.
+  const connector = await getSynergyConnector(tenantId);
+  const domains = await connector.listDomains();
+  const certificates = await connector.listCertificates();
+  const assets = await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access);
+
+  const live = certificates.filter((c) => certificateStage(c) === 'live');
+  const match = matchRegistrar({
+    assets: assets.map((a) => ({
+      id: a.id, name: a.name, clientId: a.clientId, clientName: a.clientName,
+    })),
+    domains,
+    certificates: live,
+  });
+
+  // What is already written down, so a certificate is never documented
+  // twice. By common name within the client: a renewal is a new
+  // certificate id for the same name, and the asset stands for "the
+  // certificate for *.bourkes.com.au" rather than for one purchase.
+  const existing = await assetStore.listByTypeKeys(tenantId, [CERTIFICATE_TYPE_KEY], access);
+  const held = new Set(existing.map((a) => `${a.clientId}:${String(a.name).trim().toLowerCase()}`));
+
+  const fetchedAt = new Date().toISOString();
+  const created = [];
+  const skipped = [];
+  let fieldsReady = false;
+
+  for (const row of match.certificates) {
+    const name = String(row.commonName ?? '').trim();
+    const key = name.toLowerCase();
+    if (!wanted.has(key)) continue;
+
+    if (!row.clientId) {
+      skipped.push({
+        key: name,
+        why: row.tie
+          ? 'Two clients document that domain, so whose certificate this is cannot be said.'
+          : 'Nobody has documented the domain this certificate is for. Write the domain down first.',
+      });
+      continue;
+    }
+    // A client this person may not see is not one they may write to,
+    // and the refusal says nothing about whether it exists.
+    if (!(await clientStore.findById(tenantId, row.clientId))) {
+      skipped.push({ key: name, why: 'That client could not be found.' });
+      continue;
+    }
+    if (held.has(`${row.clientId}:${key}`)) {
+      skipped.push({ key: name, why: `Already documented against ${row.clientName}.` });
+      continue;
+    }
+
+    if (!fieldsReady) {
+      await ensureRegistrarFields(tenantId, type.id, CERTIFICATE_TYPE_KEY);
+      fieldsReady = true;
+    }
+
+    const asset = await assetStore.createFromSource(tenantId, {
+      clientId: row.clientId,
+      name,
+      assetTypeId: type.id,
+      source: 'synergy',
+      sourceTypeName: 'SSL Certificate',
+    });
+    const fields = registrarImportedFields(row, { fetchedAt, kind: CERTIFICATE_TYPE_KEY });
+    await assetStore.replaceImportedFieldsFromSource(tenantId, asset.id, 'synergy', fields);
+    held.add(`${row.clientId}:${key}`);
+
+    created.push({
+      key: name,
+      assetId: asset.id,
+      name: asset.name,
+      clientId: row.clientId,
+      clientName: row.clientName,
+      // How it got there, carried back so the screen can say it. A
+      // certificate found through a parent domain is a fact a person
+      // should be able to check rather than take on trust.
+      viaDomain: row.matchedDomainKey,
+      fields: Object.keys(fields).length,
+    });
+
+    await req.audit({
+      tenantId,
+      action: Actions.ASSET_CREATED,
+      outcome: 'ok',
+      objectType: 'asset',
+      objectId: asset.id,
+      clientId: row.clientId,
+      detail: { source: 'synergy', name, viaDomain: row.matchedDomainKey },
+    });
+  }
+
+  // Asked for and not found at all. Named rather than silently absent,
+  // because a certificate that has been replaced since the screen was
+  // drawn is exactly the one somebody needs told about.
+  const touched = new Set([...created, ...skipped].map((r) => r.key.toLowerCase()));
+  for (const key of wanted) {
+    if (!touched.has(key)) {
+      skipped.push({ key, why: 'The registrar no longer holds a live certificate by that name.' });
+    }
+  }
+
+  return {
+    created,
+    skipped,
+    counts: { created: created.length, skipped: skipped.length },
+  };
 }
 
 // Reading the registrar again for domains already written down.
@@ -319,8 +470,11 @@ async function writeRegistrarFacts(tenantId, assetId, row, fetchedAt) {
 // account is reported rather than deleted: an asset vanishing because a
 // vendor stopped mentioning it is how documentation loses things.
 export async function refreshDomains(req, tenantId, { access = null } = {}) {
-  const assets = await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access);
-  const mine = assets.filter((a) => a.status !== 'archived');
+  const domainAssets = (await assetStore.listByTypeKeys(tenantId, DOMAIN_TYPE_KEYS, access))
+    .filter((a) => a.status !== 'archived');
+  const certificateAssets = (await assetStore
+    .listByTypeKeys(tenantId, [CERTIFICATE_TYPE_KEY], access))
+    .filter((a) => a.status !== 'archived');
 
   const connector = await getSynergyConnector(tenantId);
   const held = await connector.listDomains();
@@ -330,12 +484,30 @@ export async function refreshDomains(req, tenantId, { access = null } = {}) {
     if (key && !heldByKey.has(key)) heldByKey.set(key, row);
   }
 
+  // A certificate is kept current by common name, because that is what
+  // the asset stands for. A renewal is a new certificate id for the same
+  // name, and the record following the name rather than the purchase is
+  // what makes the new expiry land on the page somebody reads.
+  const certificates = certificateAssets.length > 0 ? await connector.listCertificates() : [];
+  const liveByName = new Map();
+  for (const row of certificates) {
+    if (certificateStage(row) !== 'live') continue;
+    const key = String(row.commonName ?? '').trim().toLowerCase();
+    if (key && !liveByName.has(key)) liveByName.set(key, row);
+  }
+
   const fetchedAt = new Date().toISOString();
   const updated = [];
   const notHeld = [];
-  const byType = new Map();
+  const typesReady = new Set();
 
-  for (const asset of mine) {
+  const ready = async (assetTypeId, kind) => {
+    if (!assetTypeId || typesReady.has(assetTypeId)) return;
+    await ensureRegistrarFields(tenantId, assetTypeId, kind);
+    typesReady.add(assetTypeId);
+  };
+
+  for (const asset of domainAssets) {
     const key = domainKey(asset.name);
     const row = key ? heldByKey.get(key) : null;
     if (!row) {
@@ -343,14 +515,32 @@ export async function refreshDomains(req, tenantId, { access = null } = {}) {
       // document that the registrar does not hold is either somebody
       // else's registration or one that has lapsed, and both are worth
       // a person knowing.
-      notHeld.push({ assetId: asset.id, name: asset.name, clientName: asset.clientName });
+      notHeld.push({
+        assetId: asset.id, name: asset.name, clientName: asset.clientName, kind: 'domain',
+      });
       continue;
     }
-    if (asset.assetTypeId && !byType.has(asset.assetTypeId)) {
-      byType.set(asset.assetTypeId, await ensureRegistrarFields(tenantId, asset.assetTypeId));
+    await ready(asset.assetTypeId, 'domain');
+    const written = await writeRegistrarFacts(tenantId, asset.id, row, fetchedAt, 'domain');
+    updated.push({ assetId: asset.id, name: asset.name, fields: written, kind: 'domain' });
+  }
+
+  for (const asset of certificateAssets) {
+    const row = liveByName.get(String(asset.name).trim().toLowerCase());
+    if (!row) {
+      // A certificate with no live one behind it any more. Not deleted:
+      // it is documentation of something that was installed somewhere,
+      // and where it is installed is still true even once it lapses.
+      notHeld.push({
+        assetId: asset.id, name: asset.name, clientName: asset.clientName, kind: 'certificate',
+      });
+      continue;
     }
-    const written = await writeRegistrarFacts(tenantId, asset.id, row, fetchedAt);
-    updated.push({ assetId: asset.id, name: asset.name, fields: written });
+    await ready(asset.assetTypeId, CERTIFICATE_TYPE_KEY);
+    const written = await writeRegistrarFacts(
+      tenantId, asset.id, row, fetchedAt, CERTIFICATE_TYPE_KEY,
+    );
+    updated.push({ assetId: asset.id, name: asset.name, fields: written, kind: 'certificate' });
   }
 
   await req.audit({
@@ -363,6 +553,7 @@ export async function refreshDomains(req, tenantId, { access = null } = {}) {
       refreshed: updated.length,
       notHeld: notHeld.length,
       domains: held.length,
+      certificates: certificates.length,
     },
   });
 
@@ -371,7 +562,7 @@ export async function refreshDomains(req, tenantId, { access = null } = {}) {
     updated,
     notHeld,
     counts: {
-      documented: mine.length,
+      documented: domainAssets.length + certificateAssets.length,
       refreshed: updated.length,
       notHeld: notHeld.length,
     },

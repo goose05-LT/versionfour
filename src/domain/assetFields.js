@@ -211,6 +211,34 @@ export function groupBySection(fields = []) {
   return order.map((name) => ({ section: name, fields: bySection.get(name) }));
 }
 
+// Which of a type's fields are worth a column when a list is showing
+// nothing but that type.
+//
+// Glyn, 08/12/2026, on the Bourkes domain list: "would be nice to have
+// the registrar in the overview so you can see all domains at a glance."
+//
+// Generic rather than a Domain special case, because every type has the
+// same problem: a list of twelve assets showing name, type, site and
+// status tells you nothing a list of twelve names would not.
+//
+// Two rules, and neither is a guess:
+//
+//   position order    the order an administrator put the fields in on
+//                     the type, which is already a statement about what
+//                     matters most. Not alphabetical, not arbitrary
+//
+//   no long text      a table cell is one line, and a notes field or a
+//                     list of nameservers in one is unreadable. They are
+//                     on the record, one click away
+const MAX_COLUMNS = 4;
+
+export function listColumns(fields = [], limit = MAX_COLUMNS) {
+  return [...fields]
+    .filter((f) => f.fieldType !== 'longtext')
+    .sort((a, b) => (a.position - b.position) || a.label.localeCompare(b.label))
+    .slice(0, Math.max(0, limit));
+}
+
 // How many of a type's fields this asset has an answer for. The honest
 // headline on a detail page: half documented and fully documented must
 // not look the same.

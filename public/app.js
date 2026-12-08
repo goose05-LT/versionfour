@@ -16755,6 +16755,53 @@ function assetTypeOf(asset) {
   return { key: 'none', name: 'no type at all', mapped: false };
 }
 
+// The columns a list earns by showing nothing but one type. Empty when
+// the rows are mixed, because a column blank for two thirds of them
+// reads as missing documentation rather than as a question that does
+// not apply to a server.
+function oneTypeColumns(rows, data) {
+  const types = new Set(rows.map((a) => a.assetTypeId ?? null));
+  if (types.size !== 1) return [];
+  const [only] = [...types];
+  if (!only) return [];
+  return data.assetColumns?.[only] ?? [];
+}
+
+// One value in a list, drawn as what it is.
+//
+// Absent is not empty, and here that matters more than usual: a domain
+// with no expiry on screen is either one we have not read or one whose
+// registrar told us nothing, and neither is a domain that does not
+// expire. A blank cell would say the third.
+function fieldCell(column, resolved) {
+  const td = document.createElement('td');
+  const value = resolved?.value;
+  if (value === null || value === undefined || value === '') {
+    td.append(text('span', 'not recorded', 'muted'));
+    return td;
+  }
+  if (column.fieldType === 'boolean') {
+    // The flag that started all of this. Off is a finding, not a value.
+    td.append(text('span', value ? 'Yes' : 'No', value ? 'chip' : 'chip bad'));
+  } else if (column.fieldType === 'date') {
+    td.append(text('span', String(value)));
+    const days = daysUntil(String(value));
+    if (days !== null) {
+      const kind = days < 0 ? 'bad' : (days <= 30 ? 'warn' : '');
+      td.append(text('span', days < 0
+        ? `${Math.abs(days)} days ago`
+        : (days === 0 ? 'today' : `in ${days} days`), `detail ${kind}`.trim()));
+    }
+  } else {
+    td.append(text('span', String(value)));
+  }
+  // Whose fact this is, where the two can differ. A value somebody typed
+  // and one a vendor sent are different kinds of thing and the list says
+  // so rather than flattening them.
+  if (resolved?.origin === 'typed') td.append(text('span', 'typed here', 'detail'));
+  return td;
+}
+
 // One function behind both the counts and the table, so a chip can never
 // promise a number the table does not show.
 function filterClientAssets(assets, filter) {
@@ -16913,12 +16960,24 @@ async function renderClientAssets(pane, data) {
     return;
   }
 
+  // The type's own fields as columns, but only when the list is showing
+  // one type.
+  //
+  // Glyn, 08/12/2026: "would be nice to have the registrar in the
+  // overview so you can see all domains at a glance."
+  //
+  // Mixed types cannot have them. A server has no registrar and a
+  // certificate has no site, so a column that is blank for two thirds of
+  // the rows is worse than no column: it reads as missing documentation
+  // rather than as a question that does not apply.
+  const extra = oneTypeColumns(shown, data);
+
   const card_ = cpCard(null);
-  card_.className = 'card flush';
+  card_.className = 'card flush asset-list';
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  for (const heading of ['Name', 'Type', 'Site', 'Status', 'Last synced', 'In Halo']) {
+  for (const heading of ['Name', ...extra.map((c) => c.label), 'Type', 'Site', 'Status', 'Last synced', 'In Halo']) {
     hr.append(text('th', heading));
   }
   thead.append(hr);
@@ -16927,6 +16986,7 @@ async function renderClientAssets(pane, data) {
   for (const asset of shown) {
     const tr = document.createElement('tr');
     tr.append(assetNameCell(asset));
+    for (const column of extra) tr.append(fieldCell(column, asset.columnValues?.[column.key]));
     const type = assetTypeOf(asset);
     tr.append(text('td', type.mapped ? type.name : `${type.name} (Halo)`,
       type.mapped ? '' : 'muted'));
@@ -20681,7 +20741,14 @@ function certificateTable(rows) {
     if (row.wildcard) name.append(text('span', 'wildcard', 'chip'));
     tr.append(name);
     tr.append(expiryCell(row.expiresOn, row.expiresOnRaw));
-    tr.append(registrarClientCell(row));
+    const client = registrarClientCell(row);
+    // On the client's page, or known to be theirs and not written down.
+    // Two different states and the list says which.
+    if (row.clientId) {
+      client.append(text('span', row.documented ? 'on their page' : 'not written down',
+        row.documented ? 'detail' : 'detail warn'));
+    }
+    tr.append(client);
 
     // How we decided, in words, because a person has to be able to check
     // it. A certificate reaches a client through a domain and through
@@ -20705,11 +20772,140 @@ function certificateTable(rows) {
   return table;
 }
 
+// The certificates that have a client and are not on that client's page
+// yet.
+//
+// Glyn, 08/12/2026: "Now what about SSL documentation on the client?"
+//
+// No client picker, and that is the whole difference from the Domains
+// tab. A certificate belongs to whichever client holds its domain, so
+// there is nothing to pick: the only ones here are the ones whose client
+// is already decided, and a certificate whose domain nobody has written
+// down cannot appear at all. Write the domain down and it turns up here.
+function certificateAdoptBlock(data, after) {
+  const open = (data.certificates ?? []).filter((c) => c.clientId && !c.documented);
+  if (open.length === 0) {
+    const matched = data.counts?.certificatesMatched ?? 0;
+    if (matched === 0) {
+      return cpEmpty('No certificate has a client yet',
+        'A certificate reaches a client through its domain. Write the domains down on the '
+        + 'Domains tab and the certificates for them turn up here.');
+    }
+    return cpEmpty('Every certificate with a client is on that client\'s page',
+      `All ${matched} of them. Each one carries its expiry and what the supplier calls it, and `
+      + 'where it is installed is recorded on the record itself.');
+  }
+
+  const wrap = document.createElement('div');
+  wrap.className = 'registrar-adopt';
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar registrar-act';
+  const find = document.createElement('input');
+  find.type = 'search';
+  find.placeholder = `Find among ${open.length} certificates`;
+  const count = text('span', `${open.length} shown`, 'chip');
+  bar.append(find, count);
+  wrap.append(bar);
+
+  const card = document.createElement('div');
+  card.className = 'card flush';
+  const table = document.createElement('table');
+  const head = document.createElement('thead');
+  const hr = document.createElement('tr');
+  for (const label of ['', 'Certificate', 'Goes to', 'Expires', 'Found through']) {
+    hr.append(text('th', label));
+  }
+  head.append(hr);
+  table.append(head);
+
+  const body = document.createElement('tbody');
+  const boxes = [];
+  for (const row of open) {
+    const tr = document.createElement('tr');
+    tr.dataset.name = String(row.commonName ?? '').toLowerCase();
+    const cell = document.createElement('td');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = row.commonName;
+    box.checked = true;
+    boxes.push(box);
+    box.addEventListener('change', () => find.dispatchEvent(new Event('input')));
+    cell.append(box);
+    tr.append(cell);
+
+    const name = document.createElement('td');
+    name.append(text('span', row.commonName ?? '(no common name)'));
+    if (row.wildcard) name.append(text('span', 'wildcard', 'chip'));
+    tr.append(name);
+
+    tr.append(text('td', row.clientName ?? ''));
+    tr.append(expiryCell(row.expiresOn, row.expiresOnRaw));
+
+    // The step it took, on the row where the decision is being made.
+    // Nobody should tick a box without being able to check why this
+    // certificate is said to be that client's.
+    const how = document.createElement('td');
+    how.append(text('span', row.matchedDomainKey ?? ''));
+    if (row.viaParentDomain) how.append(text('span', 'the parent domain', 'detail'));
+    tr.append(how);
+    body.append(tr);
+  }
+  table.append(body);
+
+  find.addEventListener('input', () => {
+    const needle = find.value.trim().toLowerCase();
+    let shown = 0;
+    for (const tr of body.children) {
+      const hit = !needle || tr.dataset.name.includes(needle);
+      tr.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    const ticked = boxes.filter((b) => b.checked).length;
+    count.textContent = `${shown} shown, ${ticked} ticked`;
+  });
+  find.dispatchEvent(new Event('input'));
+
+  const save = text('button', 'Write these down', 'small');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    const names = boxes.filter((b) => b.checked).map((b) => b.value);
+    if (names.length === 0) {
+      toast('Tick at least one certificate.', 'warn');
+      return;
+    }
+    save.disabled = true;
+    try {
+      const result = await api('/api/registrar/synergy/certificates', {
+        method: 'POST', body: { names },
+      });
+      toast(result.counts.skipped
+        ? `${result.counts.created} written down, ${result.counts.skipped} left alone`
+        : `${result.counts.created} written down`,
+      result.counts.created ? 'good' : 'warn');
+      for (const row of result.skipped) toast(`${row.key}: ${row.why}`, 'warn');
+      after();
+    } catch (err) {
+      toast(err.message, 'bad');
+      save.disabled = false;
+    }
+  });
+  bar.append(save);
+
+  const scroller = document.createElement('div');
+  scroller.className = 'registrar-list';
+  scroller.append(table);
+  card.append(scroller);
+  wrap.append(card);
+  return wrap;
+}
+
 function drawRegistrarCertificates(host, data) {
   host.append(registrarHead(
     'SSL certificates',
-    'Nothing to decide here. A certificate belongs to whichever client holds its domain, '
-    + 'so the way to give one a client is to write its domain down on the Domains tab.',
+    'A certificate belongs to whichever client holds its domain, so there is no client to '
+    + 'pick here. Write a domain down on the Domains tab and its certificates arrive with a '
+    + 'client already decided, ready to go on that client\'s page.',
     data,
   ));
 
@@ -20749,6 +20945,14 @@ function drawRegistrarCertificates(host, data) {
       data.reached
         ? 'Every certificate on the account is replaced, expired or not yet issued.'
         : 'The registrar could not be reached, so this says nothing either way.'));
+  }
+
+  if (data.reached) {
+    host.append(text('h2', 'Write these down against their clients', 'sub'));
+    host.append(certificateAdoptBlock(data, () => {
+      state.registrar.data = null;
+      showRegistrarTab('certificates');
+    }));
   }
 
   if (data.pendingCertificates?.length) {
@@ -21100,7 +21304,7 @@ function refreshRecordsBar(data, after) {
   wrap.append(button);
   wrap.append(text('span',
     data.reached
-      ? `Writes ${(data.writesFields ?? []).join(', ')} onto every domain already written down against a client. Reads the registrar, changes nothing there.`
+      ? `Writes ${(data.writesFields ?? []).join(', ')} onto every domain already written down against a client, and the same for every certificate. Reads the registrar, changes nothing there.`
       : 'The registrar could not be reached, so there is nothing to update from.',
     'muted'));
   return wrap;

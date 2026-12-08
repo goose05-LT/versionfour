@@ -188,3 +188,59 @@ test('a false answer counts as answered', () => {
   assert.equal(r.answered, 1);
   assert.deepEqual(r.missingRequired, []);
 });
+
+// --- which fields earn a column -----------------------------------------------
+//
+// Glyn, 08/12/2026, on the Bourkes domain list: "would be nice to have
+// the registrar in the overview so you can see all domains at a glance."
+
+import { listColumns } from '../src/domain/assetFields.js';
+
+const field = (key, over = {}) => ({
+  key, label: key, fieldType: 'text', position: 0, options: [], ...over,
+});
+
+test('columns follow the order the type puts its fields in', () => {
+  // Not alphabetical. The order on the type is already a statement
+  // about what matters most, made by whoever set the type up.
+  const fields = [
+    field('zebra', { position: 1 }),
+    field('apple', { position: 2 }),
+    field('mango', { position: 3 }),
+  ];
+  assert.deepEqual(listColumns(fields).map((f) => f.key), ['zebra', 'apple', 'mango']);
+});
+
+test('long text never earns a column', () => {
+  // A table cell is one line, and three nameservers or a page of notes
+  // in one is unreadable. They are on the record, one click away.
+  const fields = [
+    field('expires_on', { position: 1, fieldType: 'date' }),
+    field('name_servers', { position: 2, fieldType: 'longtext' }),
+    field('registrar', { position: 3 }),
+  ];
+  assert.deepEqual(listColumns(fields).map((f) => f.key), ['expires_on', 'registrar']);
+});
+
+test('four columns at most, because a list is a glance', () => {
+  const fields = Array.from({ length: 9 }, (_, i) => field(`f${i}`, { position: i }));
+  assert.equal(listColumns(fields).length, 4);
+});
+
+test('a type with no fields earns no columns, and that is not an error', () => {
+  assert.deepEqual(listColumns([]), []);
+  assert.deepEqual(listColumns(), []);
+});
+
+test('the domain fields give exactly the glance Glyn asked for', async () => {
+  const { registrarFieldDefinitions } = await import('../src/domain/registrarFacts.js');
+  assert.deepEqual(
+    listColumns(registrarFieldDefinitions('domain')).map((f) => f.label),
+    ['Expires on', 'Auto renew', 'Registrar', 'Registrar status'],
+  );
+  // And the certificate list leads with the thing that matters.
+  assert.equal(
+    listColumns(registrarFieldDefinitions('ssl_certificate'))[0].label,
+    'Expires on',
+  );
+});

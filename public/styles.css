@@ -4020,6 +4020,14 @@ button.quiet:hover { color: var(--bad); }
 
 .asset-fields .source .origin { font-weight: 600; }
 
+/* The same second line on the client's own asset list, where a type's
+   fields earn columns. Scoped rather than widened, for the reason above:
+   .detail means something slightly different in three other places. */
+.asset-list .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
+.asset-list .detail.warn { color: var(--warn); }
+.asset-list .detail.bad { color: var(--bad); }
+.asset-list td .chip { margin-left: 0; }
+
 .registrar .detail { display: block; color: var(--ink-faint); font-size: 11px; margin-top: 2px; }
 .registrar .detail.warn { color: var(--warn); }
 .registrar .detail.bad { color: var(--bad); }

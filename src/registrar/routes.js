@@ -60,8 +60,28 @@ router.post('/synergy/domains', async (req, res, next) => {
   }
 });
 
-// Read the registrar again for the domains already written down, and put
-// the facts back on the records.
+// Write certificates down against the clients their domains say they
+// belong to.
+//
+// No client id in the body, and that is the point rather than an
+// omission. A certificate reaches a client through its domain and
+// through nothing else, so letting the browser name one would be a way
+// to put a client's certificate on another client's page.
+router.post('/synergy/certificates', async (req, res, next) => {
+  try {
+    const { names } = req.body ?? {};
+    const result = await registrarService.adoptCertificates(req, req.user.tenantId, {
+      names: Array.isArray(names) ? names : [names],
+      access: accessOf(req),
+    });
+    return res.status(result.counts.created > 0 ? 201 : 200).json(result);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// Read the registrar again for the domains and certificates already
+// written down, and put the facts back on the records.
 //
 // A POST because it writes here, not because it writes there. Nothing
 // goes to Synergy but a read: connectors are read-only by default, and a

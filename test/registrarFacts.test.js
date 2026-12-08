@@ -212,3 +212,52 @@ test('daysUntil is a day count, not a timezone argument', () => {
   assert.equal(daysUntil(null, TODAY), null);
   assert.equal(daysUntil('not a date', TODAY), null);
 });
+
+// --- certificates ------------------------------------------------------------
+
+test('a certificate writes its own facts, not a domain\'s', () => {
+  const fields = registrarImportedFields({
+    externalId: '12345',
+    commonName: '*.bourkes.com.au',
+    subject: 'bourkes.com.au',
+    wildcard: true,
+    status: 'ACTIVE',
+    startsOn: '2026-03-01',
+    expiresOn: '2027-03-01',
+  }, { kind: 'ssl_certificate', fetchedAt: '2026-12-08T04:00:00.000Z' });
+
+  assert.equal(fields.expires_on.value, '2027-03-01');
+  assert.equal(fields.issued_on.value, '2026-03-01');
+  assert.equal(fields.certificate_status.value, 'ACTIVE');
+  assert.equal(fields.wildcard.value, true);
+  assert.equal(fields.supplied_by.value, 'Synergy Wholesale');
+  assert.equal(fields.supplier_reference.value, '12345');
+  // Nothing from the domain set leaks in. A certificate has no
+  // nameservers and no auto renew, and a blank field claiming otherwise
+  // would read as missing documentation.
+  assert.equal('auto_renew' in fields, false);
+  assert.equal('name_servers' in fields, false);
+  assert.equal('registrar' in fields, false);
+});
+
+test('a certificate that is not a wildcard says so, rather than saying nothing', () => {
+  const fields = registrarImportedFields(
+    { externalId: '1', commonName: 'mail.example.com', wildcard: false },
+    { kind: 'ssl_certificate' },
+  );
+  assert.equal(fields.wildcard.value, false);
+});
+
+test('an unknown kind writes nothing rather than guessing a field set', () => {
+  assert.deepEqual(registrarImportedFields({ name: 'x' }, { kind: 'firewall' }), {});
+  assert.deepEqual(registrarFieldDefinitions('firewall'), []);
+});
+
+test('the two field sets agree about what a date is', () => {
+  // Both carry expires_on, and both have to be a date, or the same
+  // screen renders a day on one record and a string on another.
+  const domain = registrarFieldDefinitions('domain').find((f) => f.key === 'expires_on');
+  const cert = registrarFieldDefinitions('ssl_certificate').find((f) => f.key === 'expires_on');
+  assert.equal(domain.fieldType, 'date');
+  assert.equal(cert.fieldType, 'date');
+});

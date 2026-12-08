@@ -99,10 +99,82 @@ export const REGISTRAR_DOMAIN_FIELDS = Object.freeze([
   },
 ]);
 
+// And the same for a certificate.
+//
+// A certificate reaches a client through its domain and through nothing
+// else, so by the time one of these is written somebody has already
+// decided whose it is. These are the facts about the certificate itself,
+// which is a different question from where it is installed: that is one
+// row per place, in certificate_installations, because a wildcard on a
+// load balancer and two web servers needs a note for each.
+//
+// The common name is deliberately not here. It is the asset's name.
+export const REGISTRAR_CERTIFICATE_FIELDS = Object.freeze([
+  {
+    key: 'expires_on',
+    label: 'Expires on',
+    fieldType: 'date',
+    section: 'Certificate',
+    help: 'When browsers start refusing it.',
+    sourceFieldId: 'expireDate',
+    from: (row) => row.expiresOn ?? row.expiresOnRaw ?? null,
+  },
+  {
+    key: 'certificate_status',
+    label: 'Status',
+    fieldType: 'text',
+    section: 'Certificate',
+    help: 'What the supplier calls the state of this certificate.',
+    sourceFieldId: 'status',
+    from: (row) => row.status,
+  },
+  {
+    key: 'wildcard',
+    label: 'Wildcard',
+    fieldType: 'boolean',
+    section: 'Certificate',
+    help: 'Whether it covers every subdomain rather than one host.',
+    sourceFieldId: 'commonName',
+    from: (row) => (row.wildcard === true || row.wildcard === false ? row.wildcard : null),
+  },
+  {
+    key: 'issued_on',
+    label: 'Issued on',
+    fieldType: 'date',
+    section: 'Certificate',
+    help: 'When it came into force.',
+    sourceFieldId: 'startDate',
+    from: (row) => row.startsOn,
+  },
+  {
+    key: 'supplied_by',
+    label: 'Supplied by',
+    fieldType: 'text',
+    section: 'Certificate',
+    help: 'Who it was bought through.',
+    sourceFieldId: 'provider',
+    from: () => 'Synergy Wholesale',
+  },
+  {
+    key: 'supplier_reference',
+    label: 'Supplier reference',
+    fieldType: 'text',
+    section: 'Certificate',
+    help: 'What the supplier calls this certificate, for looking it up over there.',
+    sourceFieldId: 'certID',
+    from: (row) => row.externalId,
+  },
+]);
+
+export const REGISTRAR_FIELD_SETS = Object.freeze({
+  domain: REGISTRAR_DOMAIN_FIELDS,
+  ssl_certificate: REGISTRAR_CERTIFICATE_FIELDS,
+});
+
 // The definitions as the field store wants them, with nothing of ours
 // that it does not understand.
-export function registrarFieldDefinitions() {
-  return REGISTRAR_DOMAIN_FIELDS.map((f, index) => ({
+export function registrarFieldDefinitions(kind = 'domain') {
+  return (REGISTRAR_FIELD_SETS[kind] ?? []).map((f, index) => ({
     key: f.key,
     label: f.label,
     fieldType: f.fieldType,
@@ -129,9 +201,9 @@ export function registrarFieldDefinitions() {
 // date the registrar sends in a shape we cannot read is carried as the
 // text they sent with a problem on it, rather than dropped or guessed
 // at. Synergy send ISO dates today. Today is not a guarantee.
-export function registrarImportedFields(row = {}, { fetchedAt = null } = {}) {
+export function registrarImportedFields(row = {}, { fetchedAt = null, kind = 'domain' } = {}) {
   const out = {};
-  for (const field of REGISTRAR_DOMAIN_FIELDS) {
+  for (const field of REGISTRAR_FIELD_SETS[kind] ?? []) {
     const value = field.from(row);
     const coerced = coerceImported(
       { key: field.key, label: field.label, fieldType: field.fieldType, options: [] },

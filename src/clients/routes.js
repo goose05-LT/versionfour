@@ -8,6 +8,9 @@ import express from 'express';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
 import * as assetStore from '../stores/assetStore.js';
+import * as assetFieldStore from '../stores/assetFieldStore.js';
+import { listColumns } from '../domain/assetFields.js';
+import { resolveFieldValue } from '../domain/assetFieldSources.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import * as planStore from '../stores/planStore.js';
 import { clientUrl, siteUrl, assetUrl } from '../domain/haloLinks.js';
@@ -317,7 +320,7 @@ router.get('/:id', async (req, res, next) => {
       detail: { name: client.name },
     });
 
-    const [sites, assets, halo, plans, connectors] = await Promise.all([
+    const [sites, assets, halo, plans, connectors, allFields] = await Promise.all([
       siteStore.listForClient(req.user.tenantId, client.id),
       // Archived too. An asset archived when a client was offboarded still
       // has documents and links hanging off it, and a screen that cannot
@@ -332,7 +335,16 @@ router.get('/:id', async (req, res, next) => {
       // Every credential row, so the Integrations section can tell a
       // connector nobody set up apart from one nothing reads from yet.
       connectorStore.listForDisplay(req.user.tenantId).catch(() => []),
+      // Every type's fields in one call rather than one call per type,
+      // which is what this store method exists for.
+      assetFieldStore.listAll(req.user.tenantId),
     ]);
+
+    const byType = new Map();
+    for (const field of allFields) {
+      if (!byType.has(field.assetTypeId)) byType.set(field.assetTypeId, []);
+      byType.get(field.assetTypeId).push(field);
+    }
 
     // Links back into whoever's Halo is connected, built here so the
     // browser never has to know how a Halo URL is shaped.
@@ -354,9 +366,32 @@ router.get('/:id', async (req, res, next) => {
         addressLine: formatAddress(site.address),
         haloUrl: siteUrl(haloBase, site.haloClientId ?? client.haloId, site.haloId),
       })),
+      // What a list of one type is worth showing beyond the name, and
+      // the value for each, decided here.
+      //
+      // Hand written beats imported is one rule and lives in one place,
+      // so the browser is given the answer rather than the two columns
+      // and a copy of how to choose between them.
+      assetColumns: Object.fromEntries(
+        [...byType].map(([typeId, fields]) => [typeId, listColumns(fields).map((f) => ({
+          key: f.key, label: f.label, fieldType: f.fieldType,
+        }))]),
+      ),
       assets: assets.map((asset) => ({
         ...asset,
         haloUrl: assetUrl(haloBase, asset.haloId),
+        // Only the few a list draws. The whole field set is on the
+        // record, one click away, and sending it per asset would send
+        // a client's entire documentation to draw a table.
+        columnValues: Object.fromEntries(
+          listColumns(byType.get(asset.assetTypeId) ?? []).map((field) => {
+            const from = resolveFieldValue(field, {
+              typed: asset.fields ?? {},
+              imported: asset.importedFields ?? {},
+            });
+            return [field.key, { value: from.value, origin: from.origin }];
+          }),
+        ),
       })),
     });
   } catch (err) {
