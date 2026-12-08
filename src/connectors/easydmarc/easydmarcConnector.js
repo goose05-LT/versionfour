@@ -44,22 +44,70 @@ function rowsOf(payload) {
 export function createEasyDmarcConnector(config) {
   const client = createEasyDmarcClient(config);
 
+  // Does the credential work, and for what.
+  //
+  // It used to ask /v1/partners/me and stop. On 08/12/2026 that endpoint
+  // started returning 401 while the credential itself was fine, and the
+  // screen said "EasyDMARC returned 401 for /v1/partners/me" and nothing
+  // else. That is a dead end: it does not say whether the token minted,
+  // whether anything else can be read, or what a person should go and
+  // change. Meanwhile the nightly sync was failing for its own reasons
+  // and nobody connected the two.
+  //
+  // So it tries the endpoints in the order they matter and reports what
+  // it found. A credential that cannot read the partner record but can
+  // read the organisations is a WORKING credential for everything
+  // VersionFour does, and saying otherwise sends somebody off to rotate
+  // a key that was never the problem.
   async function testConnection() {
+    const asError = (err) => (err instanceof EasyDmarcError
+      ? { error: err.message, detail: err.detail }
+      : { error: 'EasyDMARC connection failed', detail: err.message });
+
+    // 1. The partner record. Nice to have: it names the account.
+    let partner = null;
+    let partnerError = null;
     try {
-      // The cheapest call that both proves the credential and names
-      // what it belongs to, and says whether the partner is a RESELLER
-      // or a STANDARD one.
-      const payload = await client.get('/v1/partners/me');
-      const name = payload?.name ?? null;
-      const type = payload?.partnerType ? String(payload.partnerType).toLowerCase() : null;
-      if (!name) return { ok: true, detail: 'connected, partner not reported' };
-      return { ok: true, detail: `connected to ${name}${type ? `, ${type}` : ''}` };
+      partner = await client.get('/v1/partners/me');
     } catch (err) {
-      if (err instanceof EasyDmarcError) {
-        return { ok: false, error: err.message, detail: err.detail };
-      }
-      return { ok: false, error: 'EasyDMARC connection failed', detail: err.message };
+      partnerError = asError(err);
     }
+
+    // 2. The organisations. This one is not optional: every read the
+    // sync makes starts here, so this is what "connected" has to mean.
+    let organisations = null;
+    try {
+      const payload = await client.get('/v1/organizations', { page: 1, pageSize: 1, limit: 1 });
+      organisations = rowsOf(payload).length;
+    } catch (err) {
+      const failed = asError(err);
+      // Both failed. Now it really is the credential, and the token
+      // either minted or it did not, which is the thing to say.
+      return {
+        ok: false,
+        error: failed.error,
+        detail: client.hasToken()
+          ? 'the credential signs in but may read nothing. Check API access and the partner scope in EasyDMARC.'
+          : (failed.detail ?? 'the credential could not sign in'),
+      };
+    }
+
+    const name = partner?.name ?? null;
+    const type = partner?.partnerType ? String(partner.partnerType).toLowerCase() : null;
+
+    if (partnerError) {
+      // Connected, with a caveat said plainly rather than a green tick
+      // that hides it or a red cross that overstates it.
+      return {
+        ok: true,
+        detail: 'connected, and the organisations read. The partner record would not: '
+          + `${partnerError.error}. Nothing VersionFour reads needs it, so this is a `
+          + 'note rather than a fault.',
+      };
+    }
+
+    if (!name) return { ok: true, detail: 'connected, partner not reported' };
+    return { ok: true, detail: `connected to ${name}${type ? `, ${type}` : ''}` };
   }
 
   async function paged(method, path, { params = {}, body = null, onPage = null } = {}) {

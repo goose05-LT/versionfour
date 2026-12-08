@@ -85,14 +85,38 @@ export async function record(tenantId, { clientId, externalId, externalName, rea
 // A fetch that failed. The reading is left exactly as it was and the
 // error recorded beside it, so an old row says why it is old rather
 // than just looking neglected.
-export async function recordError(tenantId, clientId, message) {
-  const { rowCount } = await query(
-    `UPDATE domain_authentication
-        SET last_error = $3, version = version + 1, updated_at = now()
-      WHERE tenant_id = $1 AND client_id = $2 AND deleted_at IS NULL`,
-    [tenantId, clientId, String(message).slice(0, 500)],
+//
+// An INSERT as well as an UPDATE, and that is the whole point of the
+// change on 08/12/2026. It was an UPDATE alone, so a client with no row
+// yet matched nothing, rowCount came back 0 and the error was dropped
+// on the floor. That is precisely the case that matters: a connector
+// failing BEFORE it has ever succeeded is the one with no row, and it
+// is the one nobody finds out about.
+//
+// Seen in production. The EasyDMARC sync had failed for all twelve
+// joined clients every night since at least the 5th, and the client
+// screens said "read: false, lastError: null", which reads as nobody
+// having got round to it rather than as something broken.
+export async function recordError(tenantId, clientId, message, externalId = null) {
+  const { rows } = await query(
+    `INSERT INTO domain_authentication (tenant_id, client_id, external_id, last_error)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (tenant_id, client_id) WHERE deleted_at IS NULL
+     DO UPDATE SET
+       last_error = EXCLUDED.last_error,
+       -- The group this row is about is not what failed, so an insert
+       -- that had nothing to name must not blank one we already knew.
+       external_id = COALESCE(NULLIF(EXCLUDED.external_id, ''), domain_authentication.external_id),
+       version = domain_authentication.version + 1,
+       updated_at = now()
+     RETURNING ${COLUMNS}`,
+    // external_id is NOT NULL, and when the read never got far enough to
+    // name a group there is nothing true to put in it. The empty string
+    // says "we do not know" without inventing an id that would later
+    // read like a real one.
+    [tenantId, clientId, externalId === null ? '' : String(externalId), String(message).slice(0, 500)],
   );
-  return rowCount;
+  return camelKeys(rows[0]);
 }
 
 // A client no longer joined to EasyDMARC keeps no reading: leaving one

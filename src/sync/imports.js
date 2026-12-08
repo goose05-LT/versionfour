@@ -161,7 +161,7 @@ export const IMPORTS = [
     scheduleKey: 'huntress_coverage_schedule',
     reads: 'Which Huntress products each joined client is actually running, and how many of their agents have stopped calling home. One cheap call for every organisation, then one call per client against a limit of 60 a minute.',
     ownsRunRow: false,
-    run: async (tenantId, { auditor }) => securityService.syncCoverage(tenantId, { auditor }),
+    run: async (tenantId, { auditor, log }) => securityService.syncCoverage(tenantId, { auditor, log }),
   },
   {
     key: 'huntressAgents',
@@ -171,7 +171,7 @@ export const IMPORTS = [
     scheduleKey: 'huntress_agents_schedule',
     reads: 'Every machine Huntress has an agent on, with whether EDR is actually installed and when it last called home. One sweep of the account covers every client, split by organisation afterwards.',
     ownsRunRow: false,
-    run: async (tenantId, { auditor }) => securityService.syncAgents(tenantId, { auditor }),
+    run: async (tenantId, { auditor, log }) => securityService.syncAgents(tenantId, { auditor, log }),
   },
   {
     key: 'domainAuthentication',
@@ -181,7 +181,13 @@ export const IMPORTS = [
     scheduleKey: 'easydmarc_domains_schedule',
     reads: 'Every domain EasyDMARC watches, with its DMARC policy, whether the client sends from it and how much of their mail is passing, split across the domain groups each client is joined to. One read per EasyDMARC organisation covers every client under it.',
     ownsRunRow: false,
-    run: async (tenantId, { auditor }) => securityService.syncDomainAuthentication(tenantId, { auditor }),
+    // A client whose domain group EasyDMARC no longer reports did not
+    // get read either, so it counts with the failures. `missing` means
+    // something else in the asset import, which is why this is said per
+    // import rather than assumed.
+    failures: (detail) => (detail?.failed ?? 0) + (detail?.missing ?? 0),
+    run: async (tenantId, { auditor, log }) => securityService
+      .syncDomainAuthentication(tenantId, { auditor, log }),
   },
   {
     key: 'registrarFacts',

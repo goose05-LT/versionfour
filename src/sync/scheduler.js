@@ -18,6 +18,7 @@ import {
   normaliseSchedule,
   shouldAttempt,
 } from '../domain/syncSchedule.js';
+import { outcomeOf } from '../domain/syncOutcome.js';
 
 // Kept so anything still importing them keeps working. The client import is
 // one of several now, and the list is in imports.js.
@@ -126,12 +127,20 @@ export async function runImport(tenantId, { runRow = null, auditor, log = consol
 // that would then die.
 export async function runOne(tenantId, importRow, { runRow, auditor, log = console }) {
   try {
-    const detail = await importRow.run(tenantId, { auditor, runRow });
+    // `log` passed through, so a per-client failure an import catches and
+    // counts also says so where somebody can read it. Without it the
+    // log.warn calls inside the imports never fired at all.
+    const detail = await importRow.run(tenantId, { auditor, runRow, log });
+    const outcome = outcomeOf(detail, importRow.failures);
     if (!importRow.ownsRunRow) {
-      await syncRunStore.finish(runRow.id, { outcome: 'ok', detail: detail ?? {} });
+      await syncRunStore.finish(runRow.id, { outcome, detail: detail ?? {} });
     }
-    log.info(`[sync] ${importRow.key} ok`);
-    return { ok: true, detail };
+    if (outcome === 'partial') {
+      log.warn(`[sync] ${importRow.key} PARTIAL: ${JSON.stringify(detail)}`);
+    } else {
+      log.info(`[sync] ${importRow.key} ok`);
+    }
+    return { ok: true, outcome, detail };
   } catch (err) {
     if (!importRow.ownsRunRow) {
       await syncRunStore.finish(runRow.id, { outcome: 'error', error: err.message });

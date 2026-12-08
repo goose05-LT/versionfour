@@ -497,6 +497,7 @@ export async function syncDomainAuthentication(tenantId, { auditor = null, log =
       await domainAuthStore.recordError(
         tenantId, link.clientId,
         'EasyDMARC no longer reports the domain group this client is joined to.',
+        link.externalId,
       );
       continue;
     }
@@ -504,7 +505,11 @@ export async function syncDomainAuthentication(tenantId, { auditor = null, log =
     const org = byOrg.get(String(group.orgId));
     if (!org || org.error) {
       detail.failed += 1;
-      await domainAuthStore.recordError(tenantId, link.clientId, org?.error ?? 'the organisation could not be read');
+      await domainAuthStore.recordError(
+        tenantId, link.clientId,
+        org?.error ?? 'the organisation could not be read',
+        group.id,
+      );
       continue;
     }
 
