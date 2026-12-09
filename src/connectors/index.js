@@ -21,6 +21,14 @@ export class ConnectorNotConfigured extends Error {
 
 // What the Settings screen draws. `secret` fields are masked on read and
 // preserved if blank on write; `req` fields block a save when empty.
+//
+// `category` groups the catalogue, and it is named for the question a
+// person is answering rather than for what the vendor sells. Glyn,
+// 09/12/2026: "I think Synergy should fall under domains and hosting and
+// sit with Synergy in that section." A registrar and a hosting server
+// are two halves of one subject, and somebody chasing down where a
+// website lives should find both without knowing which company does
+// which.
 export const CATALOGUE = [
   {
     kind: 'psa',
@@ -119,7 +127,7 @@ export const CATALOGUE = [
     kind: 'registrar',
     provider: 'synergy',
     label: 'Synergy Wholesale',
-    category: 'Registrar',
+    category: 'Domains and hosting',
     blurb: 'The domains Lindentech hold and the SSL certificates bought against them.',
     // Read only, enforced by an allow list of operation names in
     // synergyClient.js. The same endpoint and the same key can register a
@@ -150,7 +158,7 @@ export const CATALOGUE = [
     kind: 'hosting',
     provider: 'whm',
     label: 'cPanel & WHM',
-    category: 'Hosting',
+    category: 'Domains and hosting',
     blurb: 'The cPanel accounts on Lindentech\'s own server and the DNS zones it answers for.',
     // Named for the software rather than for VentraIP, who sell the VPS
     // and have no API of their own. VIPcontrol offers none, and

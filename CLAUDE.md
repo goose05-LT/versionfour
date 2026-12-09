@@ -169,6 +169,39 @@ One shape for every vendor, so adding one is a small file and a registry line.
 Per-tenant credentials live in `connector_credentials (tenant_id, kind,
 provider, config JSONB, enabled)`.
 
+**Every integration is set up the same way, in the same order.** Glyn,
+09/12/2026: "when setting up integrations, I want it to be standardised.
+So, in admin, connection, then mappings then import schedules etc.
+consistency in design and experience." The rail on an integration's page
+is three groups and always these three, in this order:
+
+1. **Connection** holds **Credentials**: the fields, the test, nothing
+   else.
+2. **Mappings** holds **Client matching** first, then the vendor's own
+   joining screens. Synergy's Domains and SSL certificates and WHM's
+   Accounts and zones are mappings, whatever the vendor calls them: they
+   line that vendor's records up against our clients. A new vendor's
+   screen goes here rather than inventing a fourth group.
+3. **Import schedules** holds one tab per import, each with its own
+   schedule inside it.
+
+A group with nothing in it is not drawn, and an integration that reads
+nothing yet says so rather than showing an empty group.
+
+**Every integration wears its supplier's logo.** Glyn, 09/12/2026:
+"remember for all integrations import the logo of the supplier for
+professionalism." One file in `public/logos`, one line in
+`logos.json`, and a connector is not finished without it, the same way
+it is not finished without a catalogue row. `public/logos/README.md`
+has the rules: the vendor's own published mark, self hosted, served
+through `<img>` and never inlined, and checked by eye before it is
+committed.
+
+**Categories are named for the question, not for the vendor.** Synergy
+and WHM sit together under **Domains and hosting**, because somebody
+chasing down where a website lives should find both without knowing
+which company does which.
+
 **Vendor REST APIs, not MCP.** MCP servers are for conversations. A sync that
 runs at 3am with nobody watching calls the vendor's own API directly, where
 the error handling, the paging and the rate limits are ours to control.

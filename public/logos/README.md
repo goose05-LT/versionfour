@@ -73,3 +73,21 @@ is not.
 | | From | Why |
 |---|---|---|
 | `synergy.png` | synergywholesale.com apple-touch-icon, 180px | no SVG published, and the icon is their mark rather than the wordmark, so it holds up at 20px |
+
+## Added 09/12/2026
+
+| | From | Why |
+|---|---|---|
+| `whm.png` | cpanel.net apple-touch-icon, 180px | no SVG published. The cP monogram rather than the wordmark, so it holds up at 20px |
+
+The connector is named cPanel & WHM and wears the cPanel mark, because
+that is the mark the software publishes. It is not VentraIP's: they sell
+the VPS and have no API, so there is nothing of theirs here to label.
+
+**Every integration in the catalogue now has one.** Glyn, 09/12/2026:
+"remember for all integrations import the logo of the supplier for
+professionalism." So a new connector is not finished until its mark is
+in here and in `logos.json`, the same way it is not finished until it
+has a catalogue row. The initial fallback stays because a vendor can
+change their mark overnight and a broken image is worse than a letter,
+not because a vendor is allowed to go without one.

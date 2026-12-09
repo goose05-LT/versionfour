@@ -1243,6 +1243,15 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 
 .client-nav .nav-group:hover { border-color: var(--accent-strong); }
 
+/* The Integrations rail uses the same band as a heading rather than as
+   a control: its three groups are always open, because they are the
+   order the work happens in and not somewhere to go. So it is a div,
+   and it says so by not looking clickable. */
+
+.client-nav .nav-group.is-static { cursor: default; }
+
+.client-nav .nav-group.is-static:hover { border-color: var(--border-strong); }
+
 /* The children of an open group, indented so the band above them reads
    as what they belong to. */
 
@@ -1501,6 +1510,13 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
 .integ-mark[data-category="Security"] { background: var(--bad); }
 
 .integ-mark[data-category="Network"] { background: var(--warn); }
+
+/* Not green. The brand green is the wordmark's alone, and a registrar
+   is not a status, so neither ok nor warn would be telling the truth
+   either. Slate is the honest answer for "infrastructure that is nobody
+   else's colour". */
+
+.integ-mark[data-category="Domains and hosting"] { background: var(--ink-soft); }
 
 /* On a card heading the mark sits beside the name at heading size. */
 

@@ -437,9 +437,19 @@ async function restoreRoute() {
         } else if (extra) {
           state.import.view = 'hosting';
           state.hosting.tab = fourth;
+        } else if (fourth === 'mapping') {
+          state.import.view = 'mapping';
+        } else if (fourth === 'connection') {
+          // The credentials tab, which is what currentIntegrationTab()
+          // falls back to. Said rather than left to fall through, because
+          // the fall-through used to set a view of 'import' and an import
+          // key of 'connection', which happened to land on the right tab
+          // and would have stopped doing so the moment anything read it.
+          state.import.view = 'connector';
+          state.import.key = third;
         } else {
-          state.import.view = fourth === 'mapping' ? 'mapping' : 'import';
-          if (fourth !== 'mapping') state.import.key = fourth;
+          state.import.view = 'import';
+          state.import.key = fourth;
         }
       }
     }
@@ -2615,7 +2625,7 @@ function integrationMark(integration) {
 // rather than dropped, because a connector that exists on the server and
 // nowhere on screen is the kind of bug you find three weeks later while
 // looking for something else.
-const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Registrar', 'Hosting', 'Other'];
+const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Domains and hosting', 'Other'];
 
 function clearImportPane() {
   for (const which of ['clients', 'assets', 'agents', 'contacts']) {
@@ -2630,8 +2640,8 @@ function clearImportPane() {
 // not one import's business.
 async function showImportSetup(key) {
   state.import.key = key;
-  // 'mapping' rather than 'setup': Setup is the credentials tab now,
-  // and two things called setup is how the wrong one gets opened.
+  // 'mapping' rather than 'setup': the credentials tab is its own
+  // thing, and two things called setup is how the wrong one gets opened.
   state.import.view = 'mapping';
   drawIntegrationTabs();
   clearImportPane();
@@ -2650,7 +2660,7 @@ async function showImportSetup(key) {
   if (!integration.connected) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.textContent = 'This is not connected, so nothing below can be read. Setup is the tab above.';
+    warn.textContent = 'This is not connected, so nothing below can be read. Credentials is the tab above.';
     head.append(warn);
   }
 
@@ -2839,7 +2849,7 @@ async function showImport(key) {
   if (!detail.connected) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.textContent = 'This is not connected, so nothing can run. Setup is the tab above.';
+    warn.textContent = 'This is not connected, so nothing can run. Credentials is the tab above.';
     card.append(warn);
   } else if (detail.blockedBecause === 'notEnabled') {
     const warn = document.createElement('div');
@@ -3737,20 +3747,42 @@ const EXTRA_TABS = {
   ],
 };
 
+// Every integration is set up the same way and in the same order. Glyn,
+// 09/12/2026: "when setting up integrations, I want it to be
+// standardised. So, in admin, connection, then mappings then import
+// schedules etc. consistency in design and experience."
+//
+// So the rail is three groups, always in this order, and a tab says
+// which group it is in rather than each vendor pushing its own pages on
+// in its own order. A vendor page that lines its records up against our
+// clients is a mapping whatever that vendor calls it, and it belongs in
+// the same place on the screen as everybody else's.
+const TAB_GROUPS = Object.freeze(['Connection', 'Mappings', 'Import schedules']);
+
 function integrationTabs(provider) {
   const entry = state.integrations.catalogue.find((e) => e.provider === provider) ?? null;
   const integration = importsFor(provider);
 
-  // The order is the order the work happens in. Connect it, join its
-  // records to our clients, then run what it reads.
-  const tabs = [{ key: 'setup', name: 'Setup' }];
-  // Pages an integration has that are not an import. Synergy’s two are
-  // a mapping and a reading rather than jobs: nothing is scheduled and
-  // nothing is written until a person ticks something.
-  for (const extra of (EXTRA_TABS[provider] ?? [])) tabs.push(extra);
-  if (integration?.joins) tabs.push({ key: 'mapping', name: 'Mapping' });
+  // The order is the order the work happens in. Connect it, say which of
+  // its records are whose, then decide what runs and when.
+  const tabs = [{ key: 'connection', name: 'Credentials', group: 'Connection' }];
+
+  // Clients first inside Mappings, because the rest of a vendor's
+  // records reach a client through one.
+  if (integration?.joins) tabs.push({ key: 'mapping', name: 'Client matching', group: 'Mappings' });
+
+  // Pages an integration has that are not an import. Synergy's two and
+  // WHM's one are mappings and readings rather than jobs: nothing is
+  // scheduled and nothing is written until a person presses something.
+  for (const extra of (EXTRA_TABS[provider] ?? [])) tabs.push({ ...extra, group: 'Mappings' });
+
   for (const row of integration?.imports ?? []) {
-    tabs.push({ key: `import:${row.key}`, name: row.name, enabled: row.enabled });
+    tabs.push({
+      key: `import:${row.key}`,
+      name: row.name,
+      enabled: row.enabled,
+      group: 'Import schedules',
+    });
   }
   return { entry, integration, tabs };
 }
@@ -3808,12 +3840,12 @@ function currentIntegrationTab() {
   if (state.import.view === 'hosting') return `hosting:${state.hosting.tab}`;
   if (state.import.view === 'mapping') return 'mapping';
   if (state.import.view === 'import') return `import:${state.import.key}`;
-  return 'setup';
+  return 'connection';
 }
 
 async function showIntegrationTab(provider, key) {
   setRoute('admin', 'integrations', provider, key.replace(/^(import|registrar|hosting):/, ''));
-  if (key === 'setup') {
+  if (key === 'connection') {
     state.import.view = 'connector';
     state.import.key = provider;
     drawIntegrationTabs();
@@ -3835,7 +3867,16 @@ function drawIntegrationTabs() {
   const { integration, tabs } = integrationTabs(provider);
   const current = currentIntegrationTab();
 
-  for (const tab of tabs) {
+  // The group headings, drawn in a fixed order and only where the group
+  // has something in it. Always the same three words in the same three
+  // places, so somebody who has set one integration up knows where they
+  // are in the next one.
+  let drawn = null;
+  for (const tab of [...tabs].sort((a, b) => TAB_GROUPS.indexOf(a.group) - TAB_GROUPS.indexOf(b.group))) {
+    if (tab.group !== drawn) {
+      nav.append(text('div', tab.group, 'nav-group is-static'));
+      drawn = tab.group;
+    }
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('aria-current', String(tab.key === current));
@@ -3844,7 +3885,7 @@ function drawIntegrationTabs() {
     // there is.
     if (tab.key.startsWith('import:') && !tab.enabled) button.classList.add('is-soon');
     button.append(text('span', tab.name));
-    if (tab.key !== 'setup' && integration && !integration.connected) {
+    if (tab.key !== 'connection' && integration && !integration.connected) {
       button.append(text('span', 'not connected', 'n'));
     } else if (tab.key.startsWith('import:') && !tab.enabled) {
       button.append(text('span', 'off', 'n'));
@@ -3861,9 +3902,9 @@ function drawIntegrationTabs() {
   }
 }
 
-// The Setup tab: the credentials, and what to read with them. Two
-// decisions, kept apart, because one is "can we" and the other is
-// "should we".
+// The Connection group's one tab: the credentials, and what to read with
+// them. Two decisions, kept apart, because one is "can we" and the other
+// is "should we".
 function drawIntegrationSetup(provider) {
   const entry = state.integrations.catalogue.find((e) => e.provider === provider);
   const saved = savedFor(provider);
@@ -20014,7 +20055,7 @@ async function drawMatching(source, card) {
     card.append(cpEmpty(
       err.payload?.needsConnector ? `${source.label} is not connected` : `${source.label} could not be read`,
       err.payload?.needsConnector
-        ? 'Setup is the tab above. Create the credentials with read access only.'
+        ? 'Credentials is the tab above. Create them with read access only.'
         : err.message,
     ));
     return;
@@ -22398,7 +22439,7 @@ function drawHostingAccounts(host, data) {
     host.append(cpEmpty(
       'The server has not answered yet',
       'Nothing has been read from it, so this says nothing about what is on it. '
-      + 'Setup is where the hostname and token go.',
+      + 'Credentials is where the hostname and token go.',
     ));
     return;
   }
