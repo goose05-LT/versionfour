@@ -204,6 +204,41 @@ who has no way to check.
 
 ---
 
+## The baseline: everything is hand-writable, every integration overlays
+
+Glyn, 08/12/2026: "assume integrations wont exist for every platform.
+Therefore, everything must have the ability to manually add it, with the
+fields we need. We should also be able to add new item in admin add to a
+section and add the fields we want, link to things etc."
+
+This is the shape every new thing takes, and it is not optional for the
+one you are building next.
+
+- **The hand-written path goes in first, not last.** Before a connector
+  exists for a kind of thing, a person can create one, give it the fields
+  it needs, file it to a site and link it to other records. A feature
+  whose only way in is an import is a feature that documents the clients
+  we have integrations for and silently fails the rest.
+- **The kinds of thing are data, not code.** `asset_types` and the fields
+  on them are rows an administrator edits. `client_sections` is where those
+  types appear on a client page, and is also rows. Adding "Printers" to a
+  client page is an afternoon in the admin screen, not a release.
+- **No integration owns a record.** A connector writes into
+  `imported_fields` under its own source name and nothing else. The typed
+  value a person entered wins on screen, with the vendor's differing value
+  shown beside it as a conflict. Two vendors disagreeing about the same
+  field is the normal case, not an error.
+- **Every record says where it came from.** `source` is `hand` for
+  anything typed here, and a hand-written record never pretends to be
+  stale: "never synced" is the wrong sentence for a thing nothing syncs.
+  See `addressState` in `domain/sites.js` for the shape of that distinction.
+- **The import must leave hand-written rows alone.** Import plans match on
+  the vendor's own id, and a row without one is neither updated nor
+  reported as missing. Check this explicitly when you write a new import:
+  Bourkes is documented by hand and is how you find out you got it wrong.
+
+---
+
 ## Branding
 
 **Blue is the action colour, green is the wordmark.** Glyn, 02/12/2026,

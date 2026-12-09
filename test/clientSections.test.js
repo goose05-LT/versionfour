@@ -1,83 +1,90 @@
-// The client rail's typed sections name asset type keys, and those keys
-// live in src/domain/assetTypes.js. The browser has no bundler, so it
-// cannot import them: the two lists are kept in step by this test rather
-// than by somebody remembering.
+// The client rail's typed sections used to be a constant in public/app.js
+// naming asset type keys, and this test kept that list in step with the
+// seeds. Since 08/12/2026 they are rows in `client_sections` and the rail
+// is drawn from what comes back, so there is nothing in the browser left
+// to drift.
 //
-// The failure it exists for is silent. Rename a seed key, and Domains
-// stops matching anything. There is no error, no empty-state difference
-// a reader would notice, and the honest-looking answer on screen is
-// "no domains recorded", which is exactly the lie this product is for
-// avoiding.
+// What can still drift is the seed itself: SEED_TYPE_SECTIONS names a
+// type key on one side and a section key on the other, and neither side
+// is checked by anything at run time. Rename a seeded type and the
+// section it belonged in quietly ends up empty.
+//
+// The failure that matters is silent. Domains stops matching anything,
+// there is no error, and the honest-looking answer on screen is "no
+// domains recorded", which is exactly the lie this product exists to
+// avoid.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
-import { SEED_TYPES } from '../src/domain/assetTypes.js';
+import {
+  SEED_TYPES, SEED_SECTIONS, SEED_TYPE_SECTIONS, SECTION_GROUPS,
+} from '../src/domain/assetTypes.js';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
 
-// The CLIENT_GROUPS block, so a types: [] somewhere else in the file is
-// not mistaken for a section.
-function clientGroupsSource() {
-  const start = app.indexOf('const CLIENT_GROUPS = [');
-  assert.notEqual(start, -1, 'CLIENT_GROUPS has been renamed or removed');
-  const end = app.indexOf('const CLIENT_SECTIONS', start);
-  assert.notEqual(end, -1, 'CLIENT_SECTIONS has been renamed or removed');
-  return app.slice(start, end);
-}
-
-function typeKeysInRail() {
-  const keys = [];
-  for (const match of clientGroupsSource().matchAll(/types:\s*\[([^\]]*)\]/g)) {
-    for (const raw of match[1].split(',')) {
-      const key = raw.trim().replace(/^['"]|['"]$/g, '');
-      if (key) keys.push(key);
-    }
-  }
-  return keys;
-}
-
-test('every type the client rail filters on is a real asset type', () => {
+test('every type a seeded section claims is a real asset type', () => {
   const known = new Set(SEED_TYPES.map((t) => t.key));
-  const used = typeKeysInRail();
+  for (const key of Object.keys(SEED_TYPE_SECTIONS)) {
+    assert.ok(known.has(key), `a section claims "${key}", which is not a seeded asset type`);
+  }
+});
 
-  assert.ok(used.length >= 8, `expected the typed sections, found ${used.length} keys`);
-  for (const key of used) {
-    assert.ok(known.has(key), `the client rail filters on "${key}", which is not a seeded asset type`);
+test('every section a seeded type names is a real section', () => {
+  const known = new Set(SEED_SECTIONS.map((s) => s.key));
+  for (const [type, section] of Object.entries(SEED_TYPE_SECTIONS)) {
+    assert.ok(known.has(section), `${type} is put in "${section}", which is not a seeded section`);
   }
 });
 
 test('no two sections claim the same type', () => {
-  // Overlap is not wrong in principle, but it is always worth being
-  // deliberate about: the same asset appearing under two headings is how
-  // a count gets double read.
-  const used = typeKeysInRail();
+  // The map makes this true by construction today. The test is here for
+  // the day it stops being a map: the same asset appearing under two
+  // headings is how a count gets double read.
   const seen = new Set();
-  const twice = used.filter((key) => (seen.has(key) ? true : (seen.add(key), false)));
+  const twice = Object.keys(SEED_TYPE_SECTIONS).filter(
+    (key) => (seen.has(key) ? true : (seen.add(key), false)),
+  );
   assert.deepEqual(twice, [], `claimed by more than one section: ${twice.join(', ')}`);
 });
 
-test('the sections Glyn asked for are all present', () => {
-  // Domains, Backups, Voice, Internet, VPN, and the two application
-  // sections. Written out so that removing one is a decision rather than
-  // an edit nobody notices.
-  const source = clientGroupsSource();
+test('the sections Glyn asked for are all seeded', () => {
+  // Written out so that removing one is a decision rather than an edit
+  // nobody notices. Certificates joined them on 08/12/2026.
+  const names = new Set(SEED_SECTIONS.map((s) => s.name));
   for (const name of [
-    'Domains', 'Internet', 'VPN', 'Voice', 'Backups',
+    'Domains', 'Certificates', 'Internet', 'VPN', 'Voice', 'Backups',
     'Client applications', 'SaaS applications',
   ]) {
-    assert.ok(source.includes(`'${name}'`), `the ${name} section has gone`);
+    assert.ok(names.has(name), `the ${name} section has gone`);
+  }
+});
+
+test('every seeded section sits under a heading that exists', () => {
+  for (const section of SEED_SECTIONS) {
+    assert.ok(SECTION_GROUPS.includes(section.group),
+      `${section.name} is under "${section.group}", which is not a group that holds assets`);
   }
 });
 
 test('the type keys those sections need are still seeded', () => {
   const known = new Set(SEED_TYPES.map((t) => t.key));
   for (const key of [
-    'domain', 'website', 'internet_isp', 'vpn',
+    'domain', 'website', 'ssl_certificate', 'internet_isp', 'vpn',
     'voice_information', 'ip_phone', 'sim_card',
     'backup_information', 'client_application', 'saas_product',
   ]) {
     assert.ok(known.has(key), `${key} is no longer a seeded asset type`);
   }
+});
+
+test('the rail builds its typed sections from the server, not from a list', () => {
+  // The point of the change. A hardcoded section list in the browser is
+  // a second copy of a decision that belongs to the tenant, and a second
+  // copy is a copy that goes stale.
+  assert.ok(!app.includes('const CLIENT_SECTIONS = ['),
+    'CLIENT_SECTIONS is back: the rail has a hardcoded section list again');
+  assert.ok(app.includes('function typeSections('),
+    'typeSections has gone: the rail no longer builds its sections from the asset types');
 });

@@ -365,14 +365,26 @@ async function explain(tenantId, id) {
 // that owns it. A domain adopted from EasyDMARC carries source
 // 'easydmarc' and no halo_id, so the screen can say where it came from
 // and the Halo import will never think it owns it.
+//
+// 08/12/2026: `hand` joined that list, and it is the one that matters.
+// Until then everything in this table arrived from Halo or from an
+// adoption, so a thing no integration reports could not be documented at
+// all. Glyn: "assume integrations wont exist for every platform.
+// Therefore, everything must have the ability to manually add it."
+// A hand-written asset is the same row as an imported one, which is what
+// makes the overlay work: a sync that later learns about it writes into
+// imported_fields, where typed values already beat it and a disagreement
+// is raised rather than applied.
 export async function createFromSource(tenantId, {
   clientId, name, assetTypeId = null, source, sourceTypeName = null,
+  siteId = null,
 }) {
   const { rows } = await query(
-    `INSERT INTO assets (tenant_id, client_id, name, source, source_type_name, asset_type_id, status)
-     VALUES ($1, $2, $3, $4, $5, $6, 'active')
+    `INSERT INTO assets
+       (tenant_id, client_id, site_id, name, source, source_type_name, asset_type_id, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'active')
      RETURNING ${COLUMNS}`,
-    [tenantId, clientId, String(name).trim(), source, sourceTypeName, assetTypeId],
+    [tenantId, clientId, siteId, String(name).trim(), source, sourceTypeName, assetTypeId],
   );
   return camelKeys(rows[0]);
 }

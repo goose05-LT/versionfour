@@ -36,6 +36,25 @@ describe('the address', () => {
   test('a lines array of empty strings is not an address', () => {
     assert.equal(addressState({ address: { lines: ['', '  '] }, detailFetchedAt: new Date() }), 'none');
   });
+
+  test('a site written down here is a fourth state, not a Halo one', () => {
+    // The failure this prevents: a hand-written site, which Halo has
+    // never heard of and never will, telling somebody its address has
+    // "never been fetched from Halo". That is not a gap in the sync. It
+    // is a gap in what we typed, and only one of those gets fixed by
+    // running an import.
+    const state = addressState({ address: {}, detailFetchedAt: null, source: 'hand' });
+    assert.equal(state, 'notTyped');
+    assert.doesNotMatch(ADDRESS_SENTENCE.notTyped, /fetch/);
+    assert.match(ADDRESS_SENTENCE.notTyped, /rather than imported/);
+  });
+
+  test('a hand-written site with an address typed in is just recorded', () => {
+    assert.equal(
+      addressState({ address: { lines: ['12 Example St'] }, source: 'hand' }),
+      'recorded',
+    );
+  });
 });
 
 describe('splitting by site', () => {

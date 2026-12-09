@@ -13,7 +13,7 @@ import * as networkStore from '../stores/networkStore.js';
 import * as documentStore from '../stores/documentStore.js';
 import * as assetStore from '../stores/assetStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
-import { splitBySite, addressState } from '../domain/sites.js';
+import { splitBySite, addressState, ADDRESS_SENTENCE } from '../domain/sites.js';
 import { describe as describeNetwork } from '../domain/networks.js';
 import { describeSource } from '../domain/provenance.js';
 import { formatAddress } from '../domain/siteImport.js';
@@ -61,6 +61,104 @@ async function haloBase(tenantId) {
   const saved = await connectorStore.findForDisplay(tenantId, 'psa', 'halo').catch(() => null);
   return saved?.config?.url ?? null;
 }
+
+// What a person may type about a site, normalised in one place so the
+// create and the correction agree. Address lines are free text, one per
+// line, because an Australian address is not reliably four fields and a
+// form that insists it is gets filled in wrong.
+function detailsFrom(body = {}) {
+  const name = String(body.name ?? '').replace(/\s+/g, ' ').trim();
+  const phone = String(body.phone ?? '').trim() || null;
+  const lines = String(body.addressLines ?? '')
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter((line) => line !== '');
+  const postcode = String(body.postcode ?? '').trim();
+  const address = {};
+  if (lines.length > 0) address.lines = lines;
+  if (postcode !== '') address.postcode = postcode;
+  return { name, phone, address };
+}
+
+// A site nobody imported.
+//
+// Glyn, 08/12/2026: "assume integrations wont exist for every platform.
+// Therefore, everything must have the ability to manually add it, with
+// the fields we need."
+//
+// Sites arrived only through the Halo import until today, so a client
+// whose PSA does not know about their second office had nowhere to file
+// that office's networks, assets or documents. The address is optional:
+// a site somebody can name is worth recording before anybody has looked
+// up where it is.
+router.post('/', async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const details = detailsFrom(req.body);
+    if (details.name === '') return res.status(400).json({ error: 'A site needs a name' });
+
+    const client = await clientStore.findById(tenantId, req.body?.clientId);
+    // The same answer for a client that does not exist and one this
+    // person may not see. refuse() covers the second; this is the first,
+    // and the two must not be told apart from outside.
+    if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'site' })) return undefined;
+
+    const site = await siteStore.createByHand(tenantId, {
+      clientId: client.id,
+      name: details.name,
+      phone: details.phone,
+      address: details.address,
+    });
+
+    await req.audit({
+      action: Actions.SITE_CREATED,
+      outcome: 'ok',
+      objectType: 'site',
+      objectId: site.id,
+      clientId: client.id,
+      detail: { byHand: true, name: site.name },
+    });
+    return res.status(201).json({ site });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Correcting a site somebody typed. Refused on an imported one, where
+// these three fields are Halo's: offering the edit and then losing it to
+// the next sync would be worse than not offering it.
+router.patch('/:id', async (req, res, next) => {
+  try {
+    const { version } = req.body ?? {};
+    if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });
+
+    const loaded = await loadSite(req, res);
+    if (!loaded) return undefined;
+    if (loaded.site.source !== 'hand') {
+      return res.status(400).json({
+        error: 'This site came from Halo. Its name, phone and address are Halo\'s to change.',
+      });
+    }
+
+    const details = detailsFrom(req.body);
+    if (details.name === '') return res.status(400).json({ error: 'A site needs a name' });
+
+    const site = await siteStore.updateHandDetails(req.user.tenantId, req.params.id, details, version);
+
+    await req.audit({
+      action: Actions.SITE_CHANGED,
+      outcome: 'ok',
+      objectType: 'site',
+      objectId: site.id,
+      clientId: site.clientId,
+      detail: { name: site.name },
+    });
+    return res.json({ site });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
 
 router.get('/:id', async (req, res, next) => {
   try {
@@ -112,6 +210,10 @@ router.get('/:id', async (req, res, next) => {
         ...site,
         addressLine: formatAddress(site.address),
         addressState: addressState(site),
+        // The sentence, not just the state. It is the kind of wording the
+        // browser used to hold a second copy of, which is how the two
+        // drifted apart the moment a fourth state existed.
+        addressNote: ADDRESS_SENTENCE[addressState(site)] ?? null,
         haloUrl: siteUrl(base, site.haloClientId ?? client.haloId, site.haloId),
       },
       client: { id: client.id, name: client.name },

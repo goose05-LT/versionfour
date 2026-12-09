@@ -37,6 +37,10 @@ const state = {
   filterVersion: null,
   scheduleVersion: null,
   assetTypes: [],
+  // Null rather than an empty list, so "not fetched" and "this tenant
+  // has none" are different states. See ensureSections.
+  clientSections: null,
+  sectionGroups: [],
   currentTemplate: null,
   currentProcess: null,
   currentRun: null,
@@ -1666,7 +1670,10 @@ async function loadAssets() {
     const actions = document.createElement('td');
     if (state.user.role === 'admin') {
       actions.append(cpButton('Fields', () => openTypeFields(type)));
-      actions.append(cpButton('Rename', () => editAssetType(type)));
+      // Not "Rename" any more: the same dialog now says which section of
+      // a client page the type appears in, which is a larger thing than
+      // what it is called.
+      actions.append(cpButton('Edit', () => editAssetType(type)));
     }
     tr.append(actions);
     body.append(tr);
@@ -1706,6 +1713,113 @@ const ASSET_KINDS = [
   ['service', 'Service', 'Bought rather than racked. A domain, a SaaS product.'],
 ];
 
+// The tenant's sections, fetched once. Kept beside the types rather than
+// derived from them, because a section with nothing in it yet is a real
+// row and the type list cannot show it.
+async function ensureSections(force = false) {
+  if (!force && state.clientSections) return state.clientSections;
+  try {
+    const result = await api('/api/assets/sections');
+    state.clientSections = result.sections ?? [];
+    state.sectionGroups = result.groups ?? [];
+  } catch {
+    state.clientSections = [];
+    state.sectionGroups = [];
+  }
+  return state.clientSections;
+}
+
+// Where this type appears on a client page.
+//
+// Glyn, 08/12/2026: "We should also be able to add new item in admin add
+// to a section and add the fields we want, link to things etc."
+//
+// None is the first option and the default, because it is a real answer
+// rather than a gap: the type is in Assets, which is where every type
+// was until 08/12/2026 and where all of them still are. A section is a
+// narrower question asked of the same assets, not a second home.
+function sectionPicker(form, type) {
+  const picker = document.createElement('select');
+  const refresh = () => {
+    picker.replaceChildren();
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = 'No section, it stays in Assets';
+    picker.append(none);
+
+    for (const group of state.sectionGroups ?? []) {
+      const rows = (state.clientSections ?? []).filter((s) => s.groupName === group);
+      if (!rows.length) continue;
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group;
+      for (const section of rows) {
+        const option = document.createElement('option');
+        option.value = section.id;
+        option.textContent = section.name;
+        optgroup.append(option);
+      }
+      picker.append(optgroup);
+    }
+
+    const fresh = document.createElement('option');
+    fresh.value = 'new';
+    fresh.textContent = 'A new section...';
+    picker.append(fresh);
+    picker.value = type?.sectionId ?? '';
+  };
+
+  const label = document.createElement('label');
+  label.append(text('span', 'Section'), picker);
+  form.append(label);
+
+  // Only drawn when a new one is being made, so the usual case is one
+  // select and nothing else.
+  const fresh = document.createElement('div');
+  fresh.className = 'stack';
+  fresh.hidden = true;
+  const freshName = document.createElement('input');
+  freshName.type = 'text';
+  freshName.maxLength = 40;
+  freshName.placeholder = 'Printers, Cameras, Line of business apps';
+  const freshNameLabel = document.createElement('label');
+  freshNameLabel.append(text('span', 'New section name'), freshName);
+  const freshGroup = document.createElement('select');
+  const freshGroupLabel = document.createElement('label');
+  freshGroupLabel.append(text('span', 'Under which heading'), freshGroup);
+  fresh.append(freshNameLabel, freshGroupLabel);
+  fresh.append(text('p',
+    'Infrastructure is what the client runs on. Applications is what they run. Those are the two headings that hold lists of assets, and a section of assets under any of the others would be a category error rather than a choice.',
+    'muted hint'));
+  form.append(fresh);
+
+  picker.addEventListener('change', () => { fresh.hidden = picker.value !== 'new'; });
+
+  ensureSections().then(() => {
+    refresh();
+    freshGroup.replaceChildren();
+    for (const group of state.sectionGroups ?? []) {
+      const option = document.createElement('option');
+      option.value = group;
+      option.textContent = group;
+      freshGroup.append(option);
+    }
+  });
+
+  // Resolves to a section id, or null for none. Creating the new section
+  // happens here rather than on the server with the type, so a name that
+  // is refused says so before anything else is written.
+  return async () => {
+    if (picker.value !== 'new') return picker.value === '' ? null : picker.value;
+    const name = freshName.value.replace(/\s+/g, ' ').trim();
+    if (name === '') throw new Error('The new section needs a name');
+    const { section } = await api('/api/assets/sections', {
+      method: 'POST', body: { name, groupName: freshGroup.value },
+    });
+    await ensureSections(true);
+    return section.id;
+  };
+}
+
 function editAssetType(type = null) {
   const form = document.createElement('div');
   form.className = 'stack';
@@ -1734,12 +1848,15 @@ function editAssetType(type = null) {
     'Kind decides how it is grouped and nothing else. It is not a permission and it does not change what fields it can have.',
     'muted hint'));
 
+  const resolveSection = sectionPicker(form, type);
+
   const bar = document.createElement('div');
   bar.className = 'toolbar';
   bar.append(cpButton(type ? 'Save' : 'Add it', async () => {
     const payload = { name: name.value.trim(), kind: kind.value };
     if (payload.name === '') { toast('A type needs a name', 'bad'); return; }
     try {
+      payload.sectionId = await resolveSection();
       if (type) {
         await api(`/api/assets/types/${type.id}`, {
           method: 'PATCH', body: { ...payload, version: type.version },
@@ -1749,6 +1866,9 @@ function editAssetType(type = null) {
       }
       closeModal();
       toast('Saved', 'ok');
+      // The client menu is drawn from these, so the cached copy would
+      // otherwise keep the old shape until a reload.
+      await ensureAssetTypes(true);
       loadAssets();
     } catch (err) {
       toast(err.message, 'bad');
@@ -1756,7 +1876,7 @@ function editAssetType(type = null) {
   }, 'primary'));
   form.append(bar);
 
-  openModal(type ? `Rename ${type.name}` : 'Add an asset type', form);
+  openModal(type ? `Edit ${type.name}` : 'Add an asset type', form);
 }
 
 async function openTypeFields(type) {
@@ -10860,24 +10980,22 @@ const CLIENT_GROUPS = [
     sections: [
       { key: 'assets', name: 'Assets' },
       { key: 'networks', name: 'Networks' },
-      // Everything below is the asset list filtered by type. Not new
-      // tables: a domain, a backup and an internet service are already
-      // asset types, so a section here is a question asked of the assets
-      // rather than a second place the same thing can be recorded. Which
-      // also means these sections follow the type list, so a company that
-      // is not Lindentech gets its own.
-      { key: 'domains', name: 'Domains', types: ['domain', 'website'] },
-      // Beside Domains rather than inside it, because a certificate is
-      // not a domain and the question asked of it is different: a domain
-      // is held until somebody lets it go, a certificate stops working
-      // on a date. Glyn, 08/12/2026: "where is SSLs in the client
-      // section?" It was in Assets behind a type chip, which is true and
-      // is not findable.
-      { key: 'certificates', name: 'Certificates', types: ['ssl_certificate'] },
-      { key: 'internet', name: 'Internet', types: ['internet_isp'] },
-      { key: 'vpn', name: 'VPN', types: ['vpn'] },
-      { key: 'voice', name: 'Voice', types: ['voice_information', 'ip_phone', 'sim_card'] },
-      { key: 'backups', name: 'Backups', types: ['backup_information'] },
+    ],
+    // Everything between is the asset list filtered by type, and it is
+    // the tenant's own. Not new tables: a domain, a backup and an
+    // internet service are already asset types, so a section is a
+    // question asked of the assets rather than a second place the same
+    // thing can be recorded.
+    //
+    // This list used to be written here, which made the comment that sat
+    // beside it false: it said the sections followed the type list so a
+    // company that is not Lindentech would get its own, and they did
+    // not. A type somebody added landed in Assets behind a chip and
+    // nowhere else. See migration 062.
+    dynamic: 'types',
+    // Drawn after them, because it is a placeholder for a screen that
+    // does not exist rather than a list of anything.
+    after: [
       { key: 'racks', name: 'Rack diagrams', soon: {
         what: 'What is in the rack, in which U, and what it is plugged into.',
         how: 'Built here rather than drawn in Visio and forgotten, so it is beside the assets it describes and can be checked against them.',
@@ -10903,11 +11021,12 @@ const CLIENT_GROUPS = [
     ],
   },
   {
+    // The tenant's own, the same way Infrastructure is. Client
+    // applications and SaaS applications are seeded sections rather than
+    // a shape written down here.
     name: 'Applications',
-    sections: [
-      { key: 'client_apps', name: 'Client applications', types: ['client_application'] },
-      { key: 'saas_apps', name: 'SaaS applications', types: ['saas_product'] },
-    ],
+    dynamic: 'types',
+    sections: [],
   },
   {
     name: 'Lifecycle',
@@ -10932,16 +11051,60 @@ const CLIENT_GROUPS = [
   },
 ];
 
+// The sections built from the tenant's own asset types, grouped by the
+// section each type is filed under.
+//
+// One read draws them: every type carries its section's key, name, group
+// and order, so there is no second request and no moment where the menu
+// is drawn from one list and the counts from another.
+//
+// A section with no types in it does not appear. That is deliberate: an
+// empty section is a heading that promises a screen and then shows
+// nothing, and the admin screen is where an empty one is visible and can
+// be filled or removed.
+function typeSections() {
+  const byKey = new Map();
+  for (const type of state.assetTypes ?? []) {
+    if (!type.sectionKey) continue;
+    if (!byKey.has(type.sectionKey)) {
+      byKey.set(type.sectionKey, {
+        key: type.sectionKey,
+        name: type.sectionName ?? type.sectionKey,
+        group: type.sectionGroup ?? 'Infrastructure',
+        sort: type.sectionSort ?? 100,
+        types: [],
+      });
+    }
+    byKey.get(type.sectionKey).types.push(type.key);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
+}
+
 // Flat, for everything that just wants to look a section up. The dynamic
-// ones are not here: they are all the same section with a different part
-// of it showing, and a lookup by key would find them seven times.
-const CLIENT_SECTIONS = CLIENT_GROUPS.flatMap((group) => group.sections);
+// security ones are not here: they are all the same section with a
+// different part of it showing, and a lookup by key would find them
+// seven times. The type sections ARE here, because each one is a
+// different section and a lookup by key is exactly what they need.
+function clientSections() {
+  return [
+    ...CLIENT_GROUPS.flatMap((group) => [...(group.sections ?? []), ...(group.after ?? [])]),
+    ...typeSections(),
+  ];
+}
 
 // What a group actually draws on the rail. Static for all but one: the
 // Security headings are the tenant's data, so they are added here rather
 // than written into the constant above, where they would be a guess
 // about somebody else's shape.
 function sectionsOf(group) {
+  if (group.dynamic === 'types') {
+    return [
+      ...(group.sections ?? []),
+      ...typeSections().filter((s) => s.group === group.name),
+      ...(group.after ?? []),
+    ];
+  }
   if (group.dynamic !== 'security') return group.sections;
   const areas = state.securityAreas ?? [];
   if (!areas.length) return group.sections;
@@ -10965,7 +11128,12 @@ function assetsOfTypes(assets, types) {
 async function openClient(id, section = 'overview', detail = null) {
   let data;
   try {
-    data = await api(`/api/clients/${id}`);
+    // The types before the client, because the menu is drawn from them
+    // now. Without this the rail paints once without its sections and
+    // again with them, and the counts below are taken from a list that
+    // is not there yet.
+    const [client] = await Promise.all([api(`/api/clients/${id}`), ensureAssetTypes()]);
+    data = client;
   } catch (err) {
     toast(err.message, 'bad');
     return;
@@ -10984,7 +11152,7 @@ async function openClient(id, section = 'overview', detail = null) {
       // so their counts are exact the moment the client loads. A nought
       // here is a real nought rather than a count nobody has taken.
       ...Object.fromEntries(
-        CLIENT_SECTIONS.filter((s) => s.types)
+        clientSections().filter((s) => s.types)
           .map((s) => [s.key, assetsOfTypes(data.assets, s.types).length]),
       ),
       // How many systems this client is actually joined to. Not how many
@@ -11221,7 +11389,7 @@ async function showClientSection(key) {
   pane.classList.toggle('is-overview', key === 'overview');
   const { data } = state.client;
 
-  const section = CLIENT_SECTIONS.find((s) => s.key === key);
+  const section = clientSections().find((s) => s.key === key);
   if (section?.soon) return renderSoon(pane, section);
   if (section?.types) return renderTypedAssets(pane, data, section);
 
@@ -16244,6 +16412,21 @@ async function renderTypedAssets(pane, data, section) {
   head.append(text('p',
     `The assets recorded against this client whose type is ${section.types.length > 1 ? 'one of' : ''} ${section.types.map(typeLabel).join(', ')}. Not a separate list: the same assets, asked a narrower question, so nothing has to be recorded twice.`,
     'muted'));
+  // The section's own type is pre-picked when it has only one, which is
+  // most of them. Nobody opening Certificates wants to be asked what
+  // kind of thing they are adding.
+  //
+  // The label stays "one" rather than naming the type, because the type
+  // names are the tenant's and a sentence built around one of them reads
+  // however they wrote it: "Add ssl certificate by hand" was the first
+  // attempt. The modal names it properly.
+  const headBar = document.createElement('div');
+  headBar.className = 'toolbar';
+  headBar.append(cpButton('Add one by hand',
+    () => addAssetByHand(data, {
+      typeKey: section.types.length === 1 ? section.types[0] : null,
+    })));
+  head.append(headBar);
   pane.append(head);
 
   if (!data.assets.length) {
@@ -16298,7 +16481,7 @@ async function renderTypedAssets(pane, data, section) {
         tr.append(dmarcCell(row));
         tr.append(dmarcMailCell(row));
       }
-      tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
+      tr.append(syncedCell(asset));
       const inHalo = document.createElement('td');
       if (asset.haloUrl) inHalo.append(outLink(asset.haloUrl, 'Open in Halo'));
       else inHalo.append(text('span', 'not from Halo', 'muted'));
@@ -16326,6 +16509,121 @@ async function renderTypedAssets(pane, data, section) {
   }
 }
 
+// Writing a thing down that no integration reports.
+//
+// Glyn, 08/12/2026: "assume integrations wont exist for every platform.
+// Therefore, everything must have the ability to manually add it, with
+// the fields we need."
+//
+// Three questions and no more: what kind of thing, what it is called,
+// and which site. The fields come next, on the editor the record opens
+// on, because a creation form that asks for everything is one nobody
+// finishes. The record is written with source `hand`, which is what
+// makes a later import raise a conflict against it rather than quietly
+// win for being newer.
+async function addAssetByHand(data, { typeKey = null } = {}) {
+  await ensureAssetTypes();
+  const types = state.assetTypes ?? [];
+  if (!types.length) {
+    toast('No asset types are set up yet', 'bad');
+    return;
+  }
+
+  const form = document.createElement('div');
+  form.className = 'form stack';
+
+  // Grouped by the section the type appears in, because that is the
+  // word the person has just been looking at on the rail.
+  const type = document.createElement('select');
+  const bySection = new Map();
+  for (const row of types) {
+    const key = row.sectionName ?? '';
+    if (!bySection.has(key)) bySection.set(key, []);
+    bySection.get(key).push(row);
+  }
+  for (const [name, rows] of [...bySection.entries()]
+    .sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : a[0].localeCompare(b[0])))) {
+    const group = document.createElement('optgroup');
+    group.label = name === '' ? 'Only in Assets' : name;
+    for (const row of rows.sort((a, b) => a.name.localeCompare(b.name))) {
+      const option = document.createElement('option');
+      option.value = row.id;
+      option.textContent = row.name;
+      if (typeKey && row.key === typeKey) option.selected = true;
+      group.append(option);
+    }
+    type.append(group);
+  }
+  const typeLabelEl = document.createElement('label');
+  typeLabelEl.append(text('span', 'What kind of thing'), type);
+  form.append(typeLabelEl);
+
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.maxLength = 160;
+  name.placeholder = 'What it is called in the real world';
+  const nameLabel = document.createElement('label');
+  nameLabel.append(text('span', 'Name'), name);
+  form.append(nameLabel);
+
+  // Optional, and only this client's. A thing nobody can place is still
+  // worth writing down, so no site is an answer rather than a blocker.
+  const site = document.createElement('select');
+  const noSite = document.createElement('option');
+  noSite.value = '';
+  noSite.textContent = 'No site';
+  site.append(noSite);
+  for (const row of (data.sites ?? []).filter((s) => s.status === 'active')) {
+    const option = document.createElement('option');
+    option.value = row.id;
+    option.textContent = row.name;
+    site.append(option);
+  }
+  const siteLabel = document.createElement('label');
+  siteLabel.append(text('span', 'Site'), site);
+  form.append(siteLabel);
+
+  form.append(text('p',
+    'Written down by hand, and marked that way. An import that later finds the same thing raises a conflict for somebody to settle rather than overwriting what you typed.',
+    'muted hint'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const save = cpButton('Add it', async () => {
+    const trimmed = name.value.replace(/\s+/g, ' ').trim();
+    if (trimmed === '') { toast('It needs a name', 'bad'); return; }
+    save.disabled = true;
+    try {
+      const { asset } = await api('/api/assets', {
+        method: 'POST',
+        body: {
+          clientId: data.client.id,
+          assetTypeId: type.value,
+          name: trimmed,
+          siteId: site.value === '' ? null : site.value,
+        },
+      });
+      closeModal();
+      toast(`${asset.name} written down`, 'ok');
+      // Reopened rather than patched in: the asset list the rest of the
+      // page is drawn from came down with the client, and a row added
+      // to one copy and not the other is how a screen starts
+      // disagreeing with itself.
+      await openClient(data.client.id, state.client.section ?? 'assets');
+      // Straight on to the fields, because the name alone is almost
+      // never what somebody came to write down.
+      await openAsset(asset.id);
+    } catch (err) {
+      save.disabled = false;
+      toast(err.message, 'bad');
+    }
+  }, 'primary');
+  bar.append(save);
+  form.append(bar);
+
+  openModal('Add something by hand', form);
+}
+
 // The type list is seeded in src/domain/assetTypes.js and then owned on
 // screen, so the browser never hard codes a display name it could be
 // wrong about: a key it has not been told about reads as itself.
@@ -16342,13 +16640,30 @@ async function ensureAssetTypes(force = false) {
   try {
     state.assetTypes = (await api('/api/assets/types')).types ?? [];
   } catch {
-    // A failure here costs a nicer label and nothing else.
+    // It used to cost a nicer label and nothing else. Since the client
+    // menu's sections are built from these, it now costs the sections
+    // too: the rail draws Assets and Networks and stops. That is the
+    // right failure. Every asset is still in Assets, which is where the
+    // sections look anyway, so nothing is hidden that was not already
+    // reachable, and a menu drawn from a guess would be worse.
   }
 }
 
 // A way into one asset. Assets were a table with no way in, which meant
 // everything documented about a device had to live in somebody's head or
 // in Halo.
+// When a row was last brought in, in the vocabulary that fits it.
+//
+// A record somebody typed is not waiting on a sync, and "never synced"
+// on a thing nothing syncs reads as overdue rather than as settled. The
+// two cases are different facts, so they get different words.
+function syncedCell(asset) {
+  if (asset.source === 'hand' && !asset.lastSyncedAt) {
+    return text('td', 'written here', 'when muted');
+  }
+  return text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted');
+}
+
 function assetNameCell(asset) {
   const cell = document.createElement('td');
   const open = text('button', asset.name, 'row-open');
@@ -16407,9 +16722,17 @@ function drawAsset(pane, detail, cameFrom) {
     ['Technical owner', asset.technicalOwner ?? 'none recorded', asset.technicalOwner ? '' : 'muted'],
     // Where it came from and when. The two facts that decide whether
     // anything above can be trusted at 2am.
-    ['From', asset.source === 'halo' ? 'HaloPSA' : (asset.source ?? 'typed here')],
-    ['Last brought in', when(asset.lastSyncedAt) ?? 'never synced',
-      asset.lastSyncedAt ? 'when' : 'when muted'],
+    //
+    // A record somebody typed is not waiting on a sync, so it does not
+    // get a sync's vocabulary: "never synced" on a thing nothing syncs
+    // reads as overdue, which is the opposite of the truth.
+    ['From', asset.source === 'halo' ? 'HaloPSA'
+      : asset.source === 'hand' ? 'written down here'
+        : (asset.source ?? 'typed here')],
+    ...(asset.source === 'hand' && !asset.lastSyncedAt
+      ? [['Last brought in', 'nothing syncs this', 'when muted']]
+      : [['Last brought in', when(asset.lastSyncedAt) ?? 'never synced',
+        asset.lastSyncedAt ? 'when' : 'when muted']]),
   ]));
   pane.append(facts);
 
@@ -17175,6 +17498,10 @@ function filterClientAssets(assets, filter) {
 async function renderClientAssets(pane, data) {
   const head = cpCard(null);
   head.append(text('h2', 'Assets'));
+  const headBar = document.createElement('div');
+  headBar.className = 'toolbar';
+  headBar.append(cpButton('Add one by hand', () => addAssetByHand(data)));
+  head.append(headBar);
   pane.append(head);
 
   // What Huntress has an agent on. Fetched rather than computed here:
@@ -17184,7 +17511,7 @@ async function renderClientAssets(pane, data) {
 
   if (!data.assets.length) {
     head.append(text('p',
-      'Assets are imported from Halo on Admin, Integrations, HaloPSA, Assets.',
+      'Assets are imported from Halo on Admin, Integrations, HaloPSA, Assets, or written down here by hand.',
       'muted'));
     pane.append(cpEmpty(
       'No assets recorded for this client',
@@ -17349,7 +17676,7 @@ async function renderClientAssets(pane, data) {
     const status = document.createElement('td');
     status.append(statusChip(asset.status));
     tr.append(status);
-    tr.append(text('td', when(asset.lastSyncedAt) ?? 'never synced', 'when muted'));
+    tr.append(syncedCell(asset));
     const inHalo = document.createElement('td');
     if (asset.haloUrl) inHalo.append(outLink(asset.haloUrl, 'Open in Halo'));
     else inHalo.append(text('span', 'not from Halo', 'muted'));
@@ -17704,22 +18031,36 @@ async function renderSite(pane, siteId) {
   title.append(statusChip(site.status));
   head.append(title);
 
-  // Where it is, and who says so. The address is Halo's, and the three
-  // states it can be in are not the same fact.
+  // Where it is, and who says so. The address is Halo's on an imported
+  // site, and the four states it can be in are not the same fact.
+  const byHand = site.source === 'hand';
   const facts = [
-    ['Address', site.addressLine ?? (site.addressState === 'notFetched' ? 'never fetched' : 'none recorded'),
+    ['Address', site.addressLine ?? (site.addressState === 'recorded' ? '' : 'none recorded'),
       site.addressLine ? '' : 'none'],
     ['Phone', site.phone ?? 'none recorded', site.phone ? 'mono' : 'none'],
     ['Timezone', site.timezone ?? 'none recorded', site.timezone ? '' : 'none'],
-    ['Last synced', when(site.lastSyncedAt) ?? 'never synced', site.lastSyncedAt ? '' : 'none'],
+    // A site nobody imported has never been synced and never will be,
+    // which is a different sentence from one that is overdue.
+    [byHand ? 'Recorded' : 'Last synced',
+      byHand ? 'by hand, here' : (when(site.lastSyncedAt) ?? 'never synced'),
+      byHand || site.lastSyncedAt ? '' : 'none'],
   ];
   if (site.haloUrl) facts.push(['In Halo', outLink(site.haloUrl, `Halo ${site.haloId}`)]);
   head.append(cpFacts(facts));
 
-  if (site.addressState !== 'recorded') {
-    head.append(text('p', site.addressState === 'notFetched'
-      ? 'The address has never been fetched from Halo, so this is what we have not pulled rather than what is not there.'
-      : 'Halo has no address for this site.', 'notice'));
+  // The sentence comes from the server, where the states are defined,
+  // rather than from a second copy of the wording in here.
+  if (site.addressNote) head.append(text('p', site.addressNote, 'notice'));
+
+  // Offered only on a site written down here. On an imported one these
+  // three fields are Halo's, the server refuses the change, and a button
+  // that is always refused is worse than no button.
+  if (byHand) {
+    const edit = document.createElement('div');
+    edit.className = 'toolbar';
+    edit.append(cpButton('Edit these details',
+      () => addSiteByHand(state.client.data, site)));
+    head.append(edit);
   }
   pane.append(head);
 
@@ -17967,18 +18308,111 @@ function renderSiteNotes(pane, site) {
   regrowOnResize(sheet);
 }
 
+// A site nobody imported, and corrections to one.
+//
+// Glyn, 08/12/2026: "assume integrations wont exist for every platform.
+// Therefore, everything must have the ability to manually add it."
+//
+// `site` null means a new one. Editing is offered only on a site written
+// down here: on an imported one the name, phone and address are Halo's,
+// and the server refuses the change rather than letting the next sync
+// quietly undo it.
+function addSiteByHand(data, site = null) {
+  const form = document.createElement('div');
+  form.className = 'form stack';
+
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.maxLength = 120;
+  name.value = site?.name ?? '';
+  name.placeholder = 'Head office, Warehouse, Fremantle';
+  const nameLabel = document.createElement('label');
+  nameLabel.append(text('span', 'Name'), name);
+  form.append(nameLabel);
+
+  // Free text, one line per line. An Australian address is not reliably
+  // four fields, and a form that insists it is gets filled in wrong.
+  const lines = document.createElement('textarea');
+  lines.rows = 3;
+  lines.value = (site?.address?.lines ?? []).join('\n');
+  lines.placeholder = '12 Example Street\nSuite 3\nPerth WA';
+  const linesLabel = document.createElement('label');
+  linesLabel.append(text('span', 'Address'), lines);
+  form.append(linesLabel);
+
+  const postcode = document.createElement('input');
+  postcode.type = 'text';
+  postcode.maxLength = 12;
+  postcode.value = site?.address?.postcode ?? '';
+  const postcodeLabel = document.createElement('label');
+  postcodeLabel.append(text('span', 'Postcode'), postcode);
+  form.append(postcodeLabel);
+
+  const phone = document.createElement('input');
+  phone.type = 'text';
+  phone.maxLength = 40;
+  phone.value = site?.phone ?? '';
+  const phoneLabel = document.createElement('label');
+  phoneLabel.append(text('span', 'Phone'), phone);
+  form.append(phoneLabel);
+
+  form.append(text('p',
+    'Written down here rather than imported. The Halo import matches sites on Halo\'s own id, so it can neither overwrite this one nor report it as having gone away.',
+    'muted hint'));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const save = cpButton(site ? 'Save' : 'Add it', async () => {
+    const payload = {
+      clientId: data.client.id,
+      name: name.value.replace(/\s+/g, ' ').trim(),
+      addressLines: lines.value,
+      postcode: postcode.value,
+      phone: phone.value,
+    };
+    if (payload.name === '') { toast('A site needs a name', 'bad'); return; }
+    save.disabled = true;
+    try {
+      if (site) {
+        await api(`/api/sites/${site.id}`, {
+          method: 'PATCH', body: { ...payload, version: site.version },
+        });
+      } else {
+        await api('/api/sites', { method: 'POST', body: payload });
+      }
+      closeModal();
+      toast('Saved', 'ok');
+      // Reopened rather than patched in: the site list the rest of the
+      // page is drawn from came down with the client. A correction comes
+      // back to the site it corrected; a new one lands on the list.
+      await openClient(data.client.id, 'sites', site ? site.id : null);
+    } catch (err) {
+      save.disabled = false;
+      toast(err.message, 'bad');
+    }
+  }, 'primary');
+  bar.append(save);
+  form.append(bar);
+
+  openModal(site ? `Edit ${site.name}` : 'Add a site by hand', form);
+}
+
 function renderClientSites(pane, data) {
   // One site open, rather than the list.
   if (state.client.site) return renderSite(pane, state.client.site);
 
   const head = cpCard(null);
   head.append(text('h2', 'Sites'));
+  const headBar = document.createElement('div');
+  headBar.className = 'toolbar';
+  headBar.append(cpButton('Add a site by hand', () => addSiteByHand(data)));
+  head.append(headBar);
   pane.append(head);
 
   if (!data.sites.length) {
     pane.append(cpEmpty(
       'No sites recorded',
-      'A site comes in when its client does, so this means Halo had none to give.',
+      'A site comes in when its client does, so this means Halo had none to give. One written down here is still a real site: the import matches on Halo\'s own id and leaves it alone.',
     ));
     return;
   }

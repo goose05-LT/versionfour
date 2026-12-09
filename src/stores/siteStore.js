@@ -151,6 +151,29 @@ export async function applyImportPlan(tenantId, plan) {
   });
 }
 
+// A site nobody imported.
+//
+// Glyn, 08/12/2026: "assume integrations wont exist for every platform.
+// Therefore, everything must have the ability to manually add it."
+//
+// Until today every row here arrived through applyImportPlan, so a
+// client whose PSA does not know about their second office could not
+// have that office documented at all. halo_id stays null, which keeps
+// it out of every import comparison: the plan matches on halo_id, and
+// its `missing` list already skips rows without one, so an import can
+// neither overwrite this row nor report it as gone.
+export async function createByHand(tenantId, {
+  clientId, name, phone = null, address = null,
+}) {
+  const { rows } = await query(
+    `INSERT INTO sites (tenant_id, client_id, name, phone, address, source, status)
+     VALUES ($1, $2, $3, $4, $5, 'hand', 'active')
+     RETURNING ${COLUMNS}`,
+    [tenantId, clientId, String(name).trim(), phone, JSON.stringify(address ?? {})],
+  );
+  return camelKeys(rows[0]);
+}
+
 // The hand-written half of a site: what somebody here typed about
 // getting in, who to ring, where the comms cupboard is.
 //
@@ -164,6 +187,27 @@ export async function updateBody(tenantId, id, body, version) {
       WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
       RETURNING ${COLUMNS}`,
     [tenantId, id, version, JSON.stringify(body ?? {})],
+  );
+  if (rows.length === 0) await explain(tenantId, id);
+  return camelKeys(rows[0]);
+}
+
+// The name, phone and address, but only on a site nobody imported.
+//
+// `source = 'hand'` is in the WHERE clause rather than checked in the
+// route, so the rule holds wherever this is called from. On a Halo site
+// those three fields are Halo's and the next import would simply write
+// over the edit, which is a worse answer than not offering it. On a site
+// somebody typed there is nothing to conflict with: they own all of it.
+export async function updateHandDetails(tenantId, id, { name, phone, address }, version) {
+  const { rows } = await query(
+    `UPDATE sites
+        SET name = $4, phone = $5, address = $6,
+            version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3
+        AND source = 'hand' AND deleted_at IS NULL
+      RETURNING ${COLUMNS}`,
+    [tenantId, id, version, String(name).trim(), phone, JSON.stringify(address ?? {})],
   );
   if (rows.length === 0) await explain(tenantId, id);
   return camelKeys(rows[0]);

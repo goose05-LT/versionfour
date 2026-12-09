@@ -66,6 +66,50 @@ export const SEED_TYPES = Object.freeze([
   { key: 'sim_card', name: 'SIM Card', kind: 'service', sort: 490 },
 ]);
 
+// The sections those types appear under on a client page, and which
+// heading each sits below.
+//
+// Seeded beside the types for the same reason and with the same rule:
+// the starting list is a decision, and from the moment it exists it
+// belongs to whoever edits it on screen rather than to this file. See
+// migration 062, which gave the tenants that already existed the same
+// list without moving anything.
+//
+// `key` is what the address bar carries, so it is stable. Renaming a
+// section is renaming what the rail says and nothing else.
+export const SEED_SECTIONS = Object.freeze([
+  { key: 'domains', name: 'Domains', group: 'Infrastructure', sort: 10 },
+  { key: 'certificates', name: 'Certificates', group: 'Infrastructure', sort: 20 },
+  { key: 'internet', name: 'Internet', group: 'Infrastructure', sort: 30 },
+  { key: 'vpn', name: 'VPN', group: 'Infrastructure', sort: 40 },
+  { key: 'voice', name: 'Voice', group: 'Infrastructure', sort: 50 },
+  { key: 'backups', name: 'Backups', group: 'Infrastructure', sort: 60 },
+  { key: 'client_apps', name: 'Client applications', group: 'Applications', sort: 10 },
+  { key: 'saas_apps', name: 'SaaS applications', group: 'Applications', sort: 20 },
+]);
+
+// The headings a section may sit under. Not every heading on the client
+// page: only the two that hold lists of assets. The others are screens of
+// their own, and a section of assets under How we work would be a
+// category error rather than a choice somebody meant to make.
+export const SECTION_GROUPS = Object.freeze(['Infrastructure', 'Applications']);
+
+// Which section each seeded type starts in. A type that is not here has
+// none, which is a real answer: it is in Assets and nowhere else.
+export const SEED_TYPE_SECTIONS = Object.freeze({
+  domain: 'domains',
+  website: 'domains',
+  ssl_certificate: 'certificates',
+  internet_isp: 'internet',
+  vpn: 'vpn',
+  voice_information: 'voice',
+  ip_phone: 'voice',
+  sim_card: 'voice',
+  backup_information: 'backups',
+  client_application: 'client_apps',
+  saas_product: 'saas_apps',
+});
+
 // Halo's 59 types, read live on 19/11/2026, against the list above.
 //
 // These are SUGGESTIONS. Nothing here is applied on its own: a person

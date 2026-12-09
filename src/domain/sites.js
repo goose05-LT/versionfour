@@ -14,15 +14,20 @@
 // nothing. Absent is not empty, so it is shown and labelled rather than
 // claimed or hidden.
 
-// What we know about a site's address, which is three states and not
+// What we know about a site's address, which is four states and not
 // two. A site Halo listed but whose detail was never fetched has no
 // address because nobody asked, which is a different fact from a site
 // that genuinely has none on file.
+//
+// The fourth arrived with hand-written sites on 08/12/2026. A site
+// nobody imported was never going to have its detail fetched, so the
+// Halo sentence would have been not just unhelpful but untrue.
 export function addressState(site = {}) {
   const lines = site.address?.lines;
   const hasAny = Array.isArray(lines)
     && lines.some((line) => typeof line === 'string' && line.trim() !== '');
   if (hasAny) return 'recorded';
+  if (site.source === 'hand') return 'notTyped';
   if (!site.detailFetchedAt) return 'notFetched';
   return 'none';
 }
@@ -31,6 +36,7 @@ export const ADDRESS_SENTENCE = Object.freeze({
   recorded: null,
   none: 'Halo has no address for this site.',
   notFetched: 'The address has never been fetched from Halo, so this is what we have not pulled rather than what is not there.',
+  notTyped: 'This site was written down here rather than imported, and nobody has typed an address for it. That is a gap in our documentation, not a site without an address.',
 });
 
 // Split anything that carries an optional site_id into what belongs to

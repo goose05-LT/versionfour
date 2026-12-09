@@ -59,6 +59,11 @@ export const Actions = {
   // What somebody typed about a site. Not the text, just that it
   // changed and how many sections there are now.
   SITE_NOTES_CHANGED: 'site.notes.changed',
+  // A site nobody imported, and later corrections to it. Worth its own
+  // line because a site is what client records hang off: one typed in
+  // by mistake is a place things get filed and then lost.
+  SITE_CREATED: 'site.created',
+  SITE_CHANGED: 'site.changed',
   // What the catalogue brought, and when. A tenant being furnished is
   // a change to what everybody sees, so it is worth a line.
   CATALOGUE_READ: 'catalogue.read',

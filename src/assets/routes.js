@@ -11,11 +11,14 @@ import * as assetLinkStore from '../stores/assetLinkStore.js';
 import * as installationStore from '../stores/certificateInstallationStore.js';
 import * as accountabilityStore from '../stores/accountabilityStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
+import * as clientStore from '../stores/clientStore.js';
+import * as siteStore from '../stores/siteStore.js';
 import {
   TARGETS, describeCertificatesHere, installationEdit,
   summarise as summariseInstallations, validateInstallation,
 } from '../domain/certificateInstallations.js';
 import { assetUrl } from '../domain/haloLinks.js';
+import { SECTION_GROUPS } from '../domain/assetTypes.js';
 import {
   FIELD_TYPES, validateField, validateValues, groupBySection, completeness, uniqueKey,
 } from '../domain/assetFields.js';
@@ -51,6 +54,18 @@ router.get('/types', async (req, res, next) => {
   }
 });
 
+// The section a type is being put in, checked against this tenant's own.
+// Returns null when none was asked for, false when the caller named one
+// that does not exist, which is a 400 rather than a quiet null: a type
+// landing nowhere because of a typo is exactly the failure this whole
+// change exists to stop.
+async function sectionIdFrom(req) {
+  if (req.body?.sectionId === undefined) return null;
+  if (req.body.sectionId === null || req.body.sectionId === '') return null;
+  const section = await assetTypeStore.findSection(req.user.tenantId, req.body.sectionId);
+  return section ? section.id : false;
+}
+
 router.post('/types', requireAdmin, async (req, res, next) => {
   try {
     const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
@@ -68,10 +83,16 @@ router.post('/types', requireAdmin, async (req, res, next) => {
       : uniqueKey(name, existing.map((t) => t.key));
     if (!key) return res.status(400).json({ error: 'That name does not make a usable key' });
 
+    // Where it appears on a client page. Null is the default and a real
+    // answer: the type is in Assets and has no section of its own.
+    const sectionId = await sectionIdFrom(req);
+    if (sectionId === false) return res.status(400).json({ error: 'That section does not exist' });
+
     const type = await assetTypeStore.createType(req.user.tenantId, {
       key,
       name,
       kind,
+      sectionId,
       // On the end of the list, not in the middle of the seeded ones.
       sort: Number.parseInt(req.body?.sort, 10)
         || (Math.max(0, ...existing.map((t) => t.sort ?? 0)) + 10),
@@ -93,17 +114,27 @@ router.patch('/types/:id', requireAdmin, async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+
+    // undefined leaves the section alone; null takes the type out of one.
+    // Both are things somebody means, so they are told apart here.
+    let sectionId;
+    if (req.body?.sectionId !== undefined) {
+      sectionId = await sectionIdFrom(req);
+      if (sectionId === false) return res.status(400).json({ error: 'That section does not exist' });
+    }
+
     const type = await assetTypeStore.updateType(req.user.tenantId, req.params.id, version, {
       name: typeof req.body?.name === 'string' ? req.body.name.trim() : undefined,
       kind: ['device', 'record', 'service'].includes(req.body?.kind) ? req.body.kind : undefined,
       sort: req.body?.sort === undefined ? undefined : Number.parseInt(req.body.sort, 10),
+      sectionId,
     });
     await req.audit({
       action: Actions.ASSET_TYPE_CHANGED,
       outcome: 'ok',
       objectType: 'asset_type',
       objectId: type.id,
-      detail: { name: type.name, kind: type.kind },
+      detail: { name: type.name, kind: type.kind, sectionId: type.sectionId ?? null },
     });
     return res.json({ type });
   } catch (err) {
@@ -120,6 +151,112 @@ router.delete('/types/:id', requireAdmin, async (req, res, next) => {
       action: Actions.ASSET_TYPE_CHANGED,
       outcome: 'ok',
       objectType: 'asset_type',
+      objectId: req.params.id,
+      detail: { deleted: true },
+    });
+    return res.json({ ok: true });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// --- sections ---------------------------------------------------------------
+//
+// Where a type shows up on a client page. Readable by anybody, because
+// the client menu is drawn from these and everybody draws the menu.
+// Writable by an administrator, because it changes the shape of the page
+// for every client at once.
+
+router.get('/sections', async (req, res, next) => {
+  try {
+    return res.json({
+      sections: await assetTypeStore.listSections(req.user.tenantId),
+      groups: SECTION_GROUPS,
+    });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.post('/sections', requireAdmin, async (req, res, next) => {
+  try {
+    const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
+    if (name === '') return res.status(400).json({ error: 'A section needs a name' });
+
+    const groupName = SECTION_GROUPS.includes(req.body?.groupName)
+      ? req.body.groupName : null;
+    if (!groupName) {
+      return res.status(400).json({
+        error: `A section sits under ${SECTION_GROUPS.join(' or ')}`,
+      });
+    }
+
+    // Derived from the name, like a type's. Nobody adding "Printers and
+    // scanners" should have to know there is such a thing as a key.
+    const existing = await assetTypeStore.listSections(req.user.tenantId);
+    const key = uniqueKey(name, existing.map((s) => s.key));
+    if (!key) return res.status(400).json({ error: 'That name does not make a usable key' });
+
+    const inGroup = existing.filter((s) => s.groupName === groupName);
+    const section = await assetTypeStore.createSection(req.user.tenantId, {
+      key,
+      name,
+      groupName,
+      // On the end of its group, not in the middle of the seeded ones.
+      sort: Math.max(0, ...inGroup.map((s) => s.sort ?? 0)) + 10,
+    });
+    await req.audit({
+      action: Actions.ASSET_TYPE_CHANGED,
+      outcome: 'ok',
+      objectType: 'client_section',
+      objectId: section.id,
+      detail: { created: true, key, name, groupName },
+    });
+    return res.status(201).json({ section });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.patch('/sections/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+
+    if (req.body?.groupName !== undefined && !SECTION_GROUPS.includes(req.body.groupName)) {
+      return res.status(400).json({ error: `A section sits under ${SECTION_GROUPS.join(' or ')}` });
+    }
+
+    const section = await assetTypeStore.updateSection(
+      req.user.tenantId, req.params.id, version,
+      {
+        name: typeof req.body?.name === 'string' ? req.body.name.replace(/\s+/g, ' ').trim() : undefined,
+        groupName: req.body?.groupName,
+        sort: req.body?.sort === undefined ? undefined : Number.parseInt(req.body.sort, 10),
+      },
+    );
+    await req.audit({
+      action: Actions.ASSET_TYPE_CHANGED,
+      outcome: 'ok',
+      objectType: 'client_section',
+      objectId: section.id,
+      detail: { name: section.name, groupName: section.groupName },
+    });
+    return res.json({ section });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+router.delete('/sections/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const version = Number.parseInt(req.body?.version, 10);
+    if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
+    await assetTypeStore.deleteSection(req.user.tenantId, req.params.id, version);
+    await req.audit({
+      action: Actions.ASSET_TYPE_CHANGED,
+      outcome: 'ok',
+      objectType: 'client_section',
       objectId: req.params.id,
       detail: { deleted: true },
     });
@@ -404,6 +541,78 @@ router.get('/:id', async (req, res, next) => {
       // page is the one that says what breaks here.
       certificatesHere: describeCertificatesHere(certificatesHere),
     });
+  } catch (err) {
+    return handle(err, res, next);
+  }
+});
+
+// Writing a thing down that no integration reports.
+//
+// Glyn, 08/12/2026: "assume integrations wont exist for every platform.
+// Therefore, everything must have the ability to manually add it, with
+// the fields we need."
+//
+// Until today every row in `assets` came from the Halo import or a
+// registrar adoption, so a client application nobody syncs, a VPN no
+// system reports and a certificate bought somewhere else could not be
+// documented at all. The one thing with admin-defined types and fields
+// was the one thing nobody could type in.
+//
+// Narrow on purpose: a client, a type, a name and optionally a site.
+// The fields come next, through the editor that already exists, because
+// a creation form that asks for everything is a creation form nobody
+// finishes.
+router.post('/', async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+
+    const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
+    if (name === '') return res.status(400).json({ error: 'It needs a name' });
+
+    const client = await clientStore.findById(tenantId, req.body?.clientId);
+    // The same answer for a client that does not exist and one this
+    // person may not see. refuse() handles the second; this is the first,
+    // and they must not be told apart from outside.
+    if (!client) return res.status(404).json({ error: 'not found' });
+    if (await refuse(req, res, client.id, { objectType: 'asset' })) return undefined;
+
+    // A type is required here, unlike an import, which has to cope with
+    // Halo types nobody has mapped. Somebody writing a thing down knows
+    // what it is, and a typeless asset has no fields and no section.
+    const type = req.body?.assetTypeId
+      ? await assetTypeStore.findType(tenantId, req.body.assetTypeId)
+      : null;
+    if (!type) return res.status(400).json({ error: 'Pick what kind of thing it is' });
+
+    // A site is optional and, when given, has to be this client's. A
+    // site belonging to somebody else would put one client's documented
+    // thing on another client's page.
+    let siteId = null;
+    if (req.body?.siteId) {
+      const site = await siteStore.findById(tenantId, req.body.siteId);
+      if (!site || site.clientId !== client.id) {
+        return res.status(400).json({ error: 'That site does not belong to this client' });
+      }
+      siteId = site.id;
+    }
+
+    const asset = await assetStore.createFromSource(tenantId, {
+      clientId: client.id,
+      siteId,
+      name,
+      assetTypeId: type.id,
+      source: 'hand',
+    });
+
+    await req.audit({
+      action: Actions.ASSET_CREATED,
+      outcome: 'ok',
+      objectType: 'asset',
+      objectId: asset.id,
+      clientId: client.id,
+      detail: { byHand: true, name, type: type.key },
+    });
+    return res.status(201).json({ asset });
   } catch (err) {
     return handle(err, res, next);
   }

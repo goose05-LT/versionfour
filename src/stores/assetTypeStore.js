@@ -2,11 +2,27 @@
 // what each vendor's names mean in it.
 
 import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
-import { SEED_TYPES } from '../domain/assetTypes.js';
+import { SEED_TYPES, SEED_SECTIONS, SEED_TYPE_SECTIONS } from '../domain/assetTypes.js';
 
 const TYPE_COLUMNS = `
-  id, tenant_id, key, name, kind, sort, body,
+  id, tenant_id, key, name, kind, sort, section_id, body,
   version, created_at, updated_at, deleted_at
+`;
+
+const SECTION_COLUMNS = `
+  id, tenant_id, key, name, group_name, sort,
+  version, created_at, updated_at, deleted_at
+`;
+
+// The section carried on the type, so one read draws the client menu.
+// Named rather than joined into a nested object, because every other
+// row in this file is flat and a caller should not have to know which
+// ones are not.
+const TYPE_WITH_SECTION = `
+  t.id, t.tenant_id, t.key, t.name, t.kind, t.sort, t.section_id, t.body,
+  t.version, t.created_at, t.updated_at, t.deleted_at,
+  s.key AS section_key, s.name AS section_name,
+  s.group_name AS section_group, s.sort AS section_sort
 `;
 
 const MAP_COLUMNS = `
@@ -19,9 +35,11 @@ const MAP_COLUMNS = `
 
 export async function listTypes(tenantId, { includeDeleted = false } = {}) {
   const { rows } = await query(
-    `SELECT ${TYPE_COLUMNS} FROM asset_types
-      WHERE tenant_id = $1 AND ($2::boolean OR deleted_at IS NULL)
-      ORDER BY sort, lower(name)`,
+    `SELECT ${TYPE_WITH_SECTION}
+       FROM asset_types t
+       LEFT JOIN client_sections s ON s.id = t.section_id AND s.deleted_at IS NULL
+      WHERE t.tenant_id = $1 AND ($2::boolean OR t.deleted_at IS NULL)
+      ORDER BY t.sort, lower(t.name)`,
     [tenantId, includeDeleted],
   );
   return rows.map(camelKeys);
@@ -30,28 +48,58 @@ export async function listTypes(tenantId, { includeDeleted = false } = {}) {
 // Seeds the starting list once. Idempotent: a type somebody renamed or
 // deleted is left exactly as they left it, because the list is theirs from
 // the moment it exists.
+//
+// The sections go in first, so the types can point at them. Same rule:
+// seeded once, then theirs.
 export async function seedTypes(tenantId, types = SEED_TYPES) {
   return tx(async (client) => {
+    const sectionIds = new Map();
+    for (const section of SEED_SECTIONS) {
+      const { rows } = await client.query(
+        `INSERT INTO client_sections (tenant_id, key, name, group_name, sort)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT DO NOTHING
+         RETURNING id`,
+        [tenantId, section.key, section.name, section.group, section.sort],
+      );
+      // Nothing returned means it was already there, which is the
+      // idempotent case and not a failure.
+      if (rows[0]) sectionIds.set(section.key, rows[0].id);
+      else {
+        const found = await client.query(
+          'SELECT id FROM client_sections WHERE tenant_id = $1 AND key = $2 AND deleted_at IS NULL',
+          [tenantId, section.key],
+        );
+        if (found.rows[0]) sectionIds.set(section.key, found.rows[0].id);
+      }
+    }
+
     let inserted = 0;
     for (const type of types) {
+      const sectionKey = SEED_TYPE_SECTIONS[type.key] ?? null;
       const { rowCount } = await client.query(
-        `INSERT INTO asset_types (tenant_id, key, name, kind, sort)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO asset_types (tenant_id, key, name, kind, sort, section_id)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT DO NOTHING`,
-        [tenantId, type.key, type.name, type.kind, type.sort],
+        [
+          tenantId, type.key, type.name, type.kind, type.sort,
+          sectionKey ? (sectionIds.get(sectionKey) ?? null) : null,
+        ],
       );
       inserted += rowCount;
     }
-    return { inserted, total: types.length };
+    return { inserted, total: types.length, sections: sectionIds.size };
   });
 }
 
-export async function createType(tenantId, { key, name, kind = 'device', sort = 100 }) {
+export async function createType(tenantId, {
+  key, name, kind = 'device', sort = 100, sectionId = null,
+}) {
   const { rows } = await query(
-    `INSERT INTO asset_types (tenant_id, key, name, kind, sort)
-     VALUES ($1, $2, $3, $4, $5)
+    `INSERT INTO asset_types (tenant_id, key, name, kind, sort, section_id)
+     VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING ${TYPE_COLUMNS}`,
-    [tenantId, key, name, kind, sort],
+    [tenantId, key, name, kind, sort, sectionId],
   );
   return camelKeys(rows[0]);
 }
@@ -59,10 +107,12 @@ export async function createType(tenantId, { key, name, kind = 'device', sort = 
 export async function updateType(tenantId, id, version, patch) {
   const sets = [];
   const params = [tenantId, id, version];
-  for (const field of ['name', 'kind', 'sort']) {
+  // section_id is here and takes null, because moving a type out of a
+  // section is a decision somebody makes and not an omission.
+  for (const [field, column] of [['name', 'name'], ['kind', 'kind'], ['sort', 'sort'], ['sectionId', 'section_id']]) {
     if (patch[field] === undefined) continue;
     params.push(patch[field]);
-    sets.push(`${field} = $${params.length}`);
+    sets.push(`${column} = $${params.length}`);
   }
   if (sets.length === 0) return findType(tenantId, id);
 
@@ -118,6 +168,102 @@ export async function deleteType(tenantId, id, version) {
     [tenantId, id, version],
   );
   if (rows.length === 0) throw new ConflictError('This type was changed or is already gone');
+  return true;
+}
+
+// --- sections ---------------------------------------------------------------
+//
+// Where a type appears on a client page. See migration 062: these used to
+// be a constant in the browser, so a type an administrator added had
+// nowhere to go.
+
+export async function listSections(tenantId) {
+  const { rows } = await query(
+    `SELECT ${SECTION_COLUMNS} FROM client_sections
+      WHERE tenant_id = $1 AND deleted_at IS NULL
+      ORDER BY group_name, sort, lower(name)`,
+    [tenantId],
+  );
+  return rows.map(camelKeys);
+}
+
+export async function createSection(tenantId, { key, name, groupName, sort = 100 }) {
+  const { rows } = await query(
+    `INSERT INTO client_sections (tenant_id, key, name, group_name, sort)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${SECTION_COLUMNS}`,
+    [tenantId, key, name, groupName, sort],
+  );
+  return camelKeys(rows[0]);
+}
+
+export async function findSection(tenantId, id) {
+  const { rows } = await query(
+    `SELECT ${SECTION_COLUMNS} FROM client_sections
+      WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
+export async function findSectionByKey(tenantId, key) {
+  const { rows } = await query(
+    `SELECT ${SECTION_COLUMNS} FROM client_sections
+      WHERE tenant_id = $1 AND key = $2 AND deleted_at IS NULL`,
+    [tenantId, key],
+  );
+  return camelKeys(rows[0]) ?? null;
+}
+
+export async function updateSection(tenantId, id, version, patch) {
+  const sets = [];
+  const params = [tenantId, id, version];
+  // Not the key. It is what the address bar carries, and a renamed key
+  // breaks a link somebody wrote down. Renaming the section renames what
+  // the rail says, which is the thing people actually want.
+  for (const [field, column] of [['name', 'name'], ['groupName', 'group_name'], ['sort', 'sort']]) {
+    if (patch[field] === undefined) continue;
+    params.push(patch[field]);
+    sets.push(`${column} = $${params.length}`);
+  }
+  if (sets.length === 0) return findSection(tenantId, id);
+
+  const { rows } = await query(
+    `UPDATE client_sections SET ${sets.join(', ')}, version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING ${SECTION_COLUMNS}`,
+    params,
+  );
+  if (rows.length === 0) {
+    const current = await findSection(tenantId, id);
+    if (!current) throw new NotFoundError('Section not found');
+    throw new ConflictError('This section was changed by somebody else. Reload and try again.');
+  }
+  return camelKeys(rows[0]);
+}
+
+// A section with types still in it cannot go, because the types would
+// point at nothing and the assets under them would quietly leave the
+// client page. The count comes back with the refusal rather than after
+// it, so the message can say what to do.
+export async function deleteSection(tenantId, id, version) {
+  const { rows: used } = await query(
+    `SELECT count(*)::integer AS n FROM asset_types
+      WHERE tenant_id = $1 AND section_id = $2 AND deleted_at IS NULL`,
+    [tenantId, id],
+  );
+  if (used[0].n > 0) {
+    const err = new Error(`${used[0].n} ${used[0].n === 1 ? 'type is' : 'types are'} still in this section. Move them first.`);
+    err.status = 400;
+    throw err;
+  }
+  const { rows } = await query(
+    `UPDATE client_sections SET deleted_at = now(), version = version + 1, updated_at = now()
+      WHERE tenant_id = $1 AND id = $2 AND version = $3 AND deleted_at IS NULL
+      RETURNING id`,
+    [tenantId, id, version],
+  );
+  if (rows.length === 0) throw new ConflictError('This section was changed or is already gone');
   return true;
 }
 
