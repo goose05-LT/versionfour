@@ -4,7 +4,11 @@
 import express from 'express';
 
 import * as store from '../stores/accountabilityStore.js';
-import { resolve, accountableChange, resolveSystems, SUBJECTS, KINDS } from '../domain/accountability.js';
+import * as userStore from '../stores/userStore.js';
+import {
+  resolve, accountableChange, resolveSystems, isRelation,
+  SUBJECTS, KINDS, RELATIONS,
+} from '../domain/accountability.js';
 import { registerSummary, whoDirectory } from '../domain/raci.js';
 import * as registerService from './registerService.js';
 import { SYSTEM_TYPES, isSystemType } from '../domain/systemTypes.js';
@@ -39,6 +43,30 @@ async function refuseForSubject(req, res, subjectType, subjectId) {
   return refuse(req, res, subjectId, { objectType: 'client', objectId: subjectId });
 }
 const KIND_SET = new Set(KINDS);
+
+// One pick from the screen, checked. Five ways to name somebody and
+// exactly one of them per row: a row that names a team and a role is two
+// answers to a question that has one.
+//
+// Returns { party } or { error }, so the caller can refuse the whole
+// request rather than writing three of four picks and reporting the
+// fourth as a failure.
+function readParty(raw = {}) {
+  const party = {
+    teamId: raw.teamId || null,
+    roleId: raw.roleId || null,
+    userId: raw.userId || null,
+    relation: raw.relation || null,
+    systemOwnerId: raw.systemOwnerId || null,
+  };
+  const named = Object.values(party).filter(Boolean).length;
+  if (named === 0) return { error: 'name a team, a role, a person, a position or a system owner' };
+  if (named > 1) return { error: 'name one party at a time, not several in one row' };
+  if (party.relation && !isRelation(party.relation)) {
+    return { error: `${party.relation} is not a position this knows about` };
+  }
+  return { party };
+}
 
 function slug(value) {
   return String(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -225,14 +253,19 @@ function checkSystem(body = {}) {
 // empty for the first half second it is on the screen.
 router.get('/systems', async (req, res, next) => {
   try {
-    const [systems, teams] = await Promise.all([
+    const [systems, teams, users] = await Promise.all([
       store.listSystems(req.user.tenantId),
       store.listTeams(req.user.tenantId),
+      // The owner is a person, so the menu needs the people. Same round
+      // trip as the other two, for the same reason: a menu that fetches
+      // its own options is empty for the first half second it is open.
+      userStore.list(req.user.tenantId),
     ]);
     return res.json({
       systems,
       types: SYSTEM_TYPES,
       teams: teams.map((t) => ({ id: t.id, name: t.name })),
+      users: users.map((u) => ({ id: u.id, name: u.name })),
     });
   } catch (err) {
     return handle(err, res, next);
@@ -374,24 +407,54 @@ router.get('/:subjectType/:subjectId', async (req, res, next) => {
       ...resolve(entries),
       entries,
       systems: resolveSystems(systemLinks, systems),
+      // What the positions mean, and whether this subject can resolve
+      // them. A position only has an occupant on a client; everywhere
+      // else it is a standing answer and the editor says so rather than
+      // drawing a name that is not there.
+      relations: RELATIONS,
+      resolvesPositions: subjectType === 'client',
     });
   } catch (err) {
     return handle(err, res, next);
   }
 });
 
+// Several parties at once, because the screen now asks once and saves
+// once. Glyn, 09/12/2026: "I need ability to select multiple teams, roles
+// etc as it could be leader of a team."
+//
+// The data never needed a change for this: a responsibility has always
+// been one row per party. What needed changing is that one request now
+// carries several, and that it is all or nothing. Four picks that write
+// three rows and report the fourth would leave the screen showing a thing
+// nobody chose, so every pick is checked before any of them is written.
+//
+// Accountable is the exception, and it is RACI's own rule rather than a
+// limit of this route: there is exactly one, so naming two is refused
+// with the reason rather than quietly keeping the last.
 router.post('/:subjectType/:subjectId', async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
-    const { kind, teamId, roleId, userId } = req.body ?? {};
+    const { kind } = req.body ?? {};
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing anybody can be accountable for');
     if (!KIND_SET.has(kind)) return bad(res, 'kind must be responsible, accountable, consulted or informed');
     if (await refuseForSubject(req, res, subjectType, subjectId)) return undefined;
-    if (!teamId && !roleId && !userId) return bad(res, 'name a team, a role or a person');
-    // One of the three, not two. A row that names a team and a role is two
-    // answers to a question that has one.
-    if ([teamId, roleId, userId].filter(Boolean).length > 1) {
-      return bad(res, 'name one of a team, a role or a person, not several');
+
+    // One party in the body is the old shape and still works, because the
+    // per subject editor and the register both post it.
+    const asked = Array.isArray(req.body?.parties) && req.body.parties.length
+      ? req.body.parties
+      : [req.body ?? {}];
+
+    const parties = [];
+    for (const raw of asked) {
+      const { party, error } = readParty(raw);
+      if (error) return bad(res, error);
+      parties.push({ ...party, note: (raw.note ?? req.body?.note ?? null) || null });
+    }
+
+    if (kind === 'accountable' && parties.length > 1) {
+      return bad(res, 'Only one party can be accountable. If two are, nobody is.');
     }
 
     // What this will displace, worked out before it happens. The names are
@@ -400,35 +463,44 @@ router.post('/:subjectType/:subjectId', async (req, res, next) => {
     const before = await store.listFor(req.user.tenantId, subjectType, subjectId);
     let change = null;
     if (kind === 'accountable') {
-      const [teams, roles] = await Promise.all([
-        teamId ? store.listTeams(req.user.tenantId) : [],
-        roleId ? store.listRoles(req.user.tenantId) : [],
+      const only = parties[0];
+      const [teams, roles, systems] = await Promise.all([
+        only.teamId ? store.listTeams(req.user.tenantId) : [],
+        only.roleId ? store.listRoles(req.user.tenantId) : [],
+        only.systemOwnerId ? store.listSystems(req.user.tenantId) : [],
       ]);
       change = accountableChange(before, {
-        teamId,
-        roleId,
-        userId,
-        teamName: teams.find((t) => String(t.id) === String(teamId))?.name ?? null,
-        roleName: roles.find((r) => String(r.id) === String(roleId))?.name ?? null,
-        userName: userId === req.user.id ? req.user.name : null,
+        ...only,
+        teamName: teams.find((t) => String(t.id) === String(only.teamId))?.name ?? null,
+        roleName: roles.find((r) => String(r.id) === String(only.roleId))?.name ?? null,
+        userName: only.userId === req.user.id ? req.user.name : null,
+        systemName: systems.find((s) => String(s.id) === String(only.systemOwnerId))?.name ?? null,
       });
     }
 
-    const result = await store.set(req.user.tenantId, {
-      subjectType, subjectId, kind, teamId, roleId, userId,
-      note: req.body.note ?? null, createdBy: req.user.id,
-    });
+    const written = [];
+    for (const party of parties) {
+      written.push(await store.set(req.user.tenantId, {
+        subjectType, subjectId, kind, ...party, createdBy: req.user.id,
+      }));
+    }
 
     await req.audit({
       action: Actions.RESPONSIBILITY_CHANGED, outcome: 'ok',
       objectType: subjectType, objectId: subjectId,
       detail: {
-        kind, teamId: teamId ?? null, roleId: roleId ?? null, userId: userId ?? null,
-        replaced: Boolean(result.replaced),
+        kind,
+        parties: parties.map((p) => ({
+          teamId: p.teamId, roleId: p.roleId, userId: p.userId,
+          relation: p.relation, systemOwnerId: p.systemOwnerId,
+        })),
+        replaced: written.some((w) => Boolean(w.replaced)),
       },
     });
 
-    return res.status(201).json({ ...result, change });
+    // The single result stays on the response as it was, so nothing that
+    // reads `entry` has to learn a new shape to keep working.
+    return res.status(201).json({ ...written[0], written: written.length, change });
   } catch (err) {
     return handle(err, res, next);
   }
@@ -449,23 +521,38 @@ router.delete('/entries/:id', async (req, res, next) => {
 
 // --- which systems the work happens in --------------------------------------
 
+// Several systems at once. Glyn, 09/12/2026: "we might have multiple
+// systems added to say patch management which could be Intune and Ninja."
+//
+// The table always allowed it, and the screen asked one at a time, which
+// made naming two a thing somebody did once and then stopped bothering
+// with. One purpose across the lot, because the purpose is what the work
+// uses them for and splitting it per system is a different question that
+// nobody has asked for.
 router.post('/:subjectType/:subjectId/systems', async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing a system can be named on');
-    if (!req.body?.systemId) return bad(res, 'systemId is required');
     if (await refuseForSubject(req, res, subjectType, subjectId)) return undefined;
 
-    const link = await store.linkSystem(req.user.tenantId, {
-      subjectType, subjectId, systemId: req.body.systemId,
-      purpose: req.body.purpose ?? null, createdBy: req.user.id,
-    });
+    const systemIds = Array.isArray(req.body?.systemIds) && req.body.systemIds.length
+      ? req.body.systemIds.filter(Boolean)
+      : [req.body?.systemId].filter(Boolean);
+    if (!systemIds.length) return bad(res, 'name at least one system');
+
+    const links = [];
+    for (const systemId of systemIds) {
+      links.push(await store.linkSystem(req.user.tenantId, {
+        subjectType, subjectId, systemId,
+        purpose: req.body.purpose ?? null, createdBy: req.user.id,
+      }));
+    }
     await req.audit({
       action: Actions.SYSTEM_LINKED, outcome: 'ok',
       objectType: subjectType, objectId: subjectId,
-      detail: { systemId: req.body.systemId },
+      detail: { systemIds },
     });
-    return res.status(201).json({ link });
+    return res.status(201).json({ link: links[0], links });
   } catch (err) {
     return handle(err, res, next);
   }

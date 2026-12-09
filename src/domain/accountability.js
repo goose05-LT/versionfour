@@ -48,26 +48,96 @@ export const SUBJECTS = [
   'client',
 ];
 
-// Three ways to name somebody, and they are different answers rather than
-// three spellings of one. A team says whose area this is. A role says whose
-// job it is: Technical Account Manager is a role, Service Desk is a team. A
+// The positions a client has, whose occupant is recorded on the client
+// rather than here. Glyn, 09/12/2026: "I also need to add options for the
+// clients account manager... So, i should say TAM is accountable etc."
+//
+// A position is not a role. A role is a job somebody holds across the firm
+// and the same holder answers for every client. A position is per client:
+// the account manager of Bourkes is not the account manager of anybody
+// else, so "the account manager is accountable for the monthly report" is
+// one row that resolves to sixty different people.
+//
+// Both of these are columns on clients already, set by hand or, for the
+// account manager, imported from Halo.
+export const RELATIONS = Object.freeze([
+  {
+    key: 'account_manager',
+    name: 'Account manager',
+    long: "The client's account manager",
+    meaning: 'Owns the relationship. Comes from Halo where Halo names one.',
+  },
+  {
+    key: 'tam',
+    name: 'TAM',
+    long: "The client's Technical Account Manager",
+    meaning: 'Owns the technical outcome. Typed here: Halo has no field for it.',
+  },
+]);
+
+const RELATION_BY_KEY = new Map(RELATIONS.map((r) => [r.key, r]));
+
+export function isRelation(key) {
+  return RELATION_BY_KEY.has(key);
+}
+
+export function relationName(key) {
+  return RELATION_BY_KEY.get(key)?.name ?? key;
+}
+
+// Five ways to name somebody, and they are different answers rather than
+// five spellings of one. A team says whose area this is. A role says whose
+// job it is: Patching Coordinator is a role, Service Desk is a team. A
 // person says this one, by name, which is the narrowest and the most
-// fragile, because people change and the work does not.
+// fragile, because people change and the work does not. A position says
+// whoever holds that slot for the client in hand, and a system owner says
+// whoever answers for that tool: both of those are recorded elsewhere and
+// change without anybody opening this screen, which is the whole point of
+// naming them this way rather than writing today's holder down.
 export function whoKind(entry) {
   if (!entry) return null;
   if (entry.userId) return 'person';
   if (entry.roleId) return 'role';
   if (entry.teamId) return 'team';
+  if (entry.relation) return 'position';
+  if (entry.systemOwnerId) return 'system';
   return null;
 }
 
 // Whoever the row names, however it names them. Exported because the RACI
 // register has to print the same name this file sorts by, and two spellings
 // of one person is how a table stops being readable.
+//
+// A position and a system owner are named by the slot, not by today's
+// occupant. "Account manager" is the party; who that is right now is
+// holderOf, drawn beside it, because the slot is what was agreed and the
+// occupant is what happens to be true this morning.
 export function nameOf(entry) {
   if (!entry) return 'nobody';
-  return entry.userName ?? entry.roleName ?? entry.teamName
-    ?? 'somebody who no longer exists';
+  if (entry.userName) return entry.userName;
+  if (entry.roleName) return entry.roleName;
+  if (entry.teamName) return entry.teamName;
+  if (entry.relation) return relationName(entry.relation);
+  if (entry.systemOwnerId) {
+    return entry.systemName
+      ? `Owner of ${entry.systemName}`
+      : 'Owner of a system that no longer exists';
+  }
+  return 'somebody who no longer exists';
+}
+
+// Who holds that slot right now, where the question has an answer. Null is
+// three different facts and the screen has to tell them apart, so this
+// returns null and the caller reads whoKind and the subject to say which:
+//
+//   a team, a role or a person   the slot is the answer, there is no holder
+//   a position, no client        "whoever that is for the client in hand"
+//   a position, nobody set       nobody holds it, and that is a gap
+export function holderOf(entry) {
+  if (!entry) return null;
+  if (entry.relation) return entry.relationUserName ?? null;
+  if (entry.systemOwnerId) return entry.ownerUserName ?? null;
+  return null;
 }
 
 function label(entry) {
@@ -77,11 +147,17 @@ function label(entry) {
 // Sort so a screen reads the same way every time: teams, then roles, then
 // named people, alphabetically within each. Nobody should have to wonder why
 // the order changed.
-const RANK = { team: 0, role: 1, person: 2 };
+// Teams, then roles, then positions, then system owners, then named
+// people. Durability order: a team outlasts a role, a role outlasts
+// whoever holds a slot today, and a named person is the most fragile of
+// the lot.
+const RANK = {
+  team: 0, role: 1, position: 2, system: 3, person: 4,
+};
 
 function order(a, b) {
-  const aRank = RANK[whoKind(a)] ?? 3;
-  const bRank = RANK[whoKind(b)] ?? 3;
+  const aRank = RANK[whoKind(a)] ?? 9;
+  const bRank = RANK[whoKind(b)] ?? 9;
   return aRank - bRank || label(a).localeCompare(label(b));
 }
 
@@ -177,12 +253,14 @@ export function summarise(bySubject = new Map()) {
 // one. Saying so before the change beats discovering it after.
 export function accountableChange(entries = [], next) {
   const { accountable } = resolve(entries);
-  const nextLabel = next?.userName ?? next?.roleName ?? next?.teamName ?? 'nobody';
+  const nextLabel = next && whoKind(next) ? nameOf(next) : 'nobody';
 
   if (!accountable) return { replaces: null, text: `${nextLabel} becomes accountable.` };
   if (String(accountable.teamId ?? '') === String(next?.teamId ?? '')
       && String(accountable.roleId ?? '') === String(next?.roleId ?? '')
-      && String(accountable.userId ?? '') === String(next?.userId ?? '')) {
+      && String(accountable.userId ?? '') === String(next?.userId ?? '')
+      && String(accountable.relation ?? '') === String(next?.relation ?? '')
+      && String(accountable.systemOwnerId ?? '') === String(next?.systemOwnerId ?? '')) {
     return { replaces: null, text: `${nextLabel} is already accountable.` };
   }
   return {

@@ -20,18 +20,52 @@ const ROLE_COLUMNS = `
 
 const SYSTEM_COLUMNS = `
   id, tenant_id, key, name, vendor, purpose, url, category, team_id,
-  position, retired_at,
+  owner_user_id, position, retired_at,
   version, created_at, updated_at, deleted_at
 `;
 
 const RESPONSIBILITY_COLUMNS = `
   id, tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id,
+  relation, system_owner_id,
   note, created_by, version, created_at, updated_at, deleted_at
 `;
 
 function prefixed(columns, alias) {
   return columns.trim().split(/\s*,\s*/).map((c) => `${alias}.${c}`).join(', ');
 }
+
+// Every way a responsibility names somebody, resolved to a name, in one
+// fragment so the three queries that read responsibilities cannot drift
+// into resolving four of the five.
+//
+// The last two are the ones worth reading twice. A position names a slot
+// on a client, so it only resolves where the subject is a client: on a
+// standard or a plan inclusion "the account manager" is a standing answer
+// with no single occupant, and the screen says so rather than inventing
+// one. A system owner resolves wherever it is named, because a system has
+// exactly one owner whatever the work is.
+const RESPONSIBILITY_NAMES = `
+            t.name AS team_name, t.key AS team_key,
+            ro.name AS role_name, ro.key AS role_key,
+            u.name AS user_name,
+            sy.name AS system_name, sy.retired_at AS system_retired_at,
+            so.id AS owner_user_id, so.name AS owner_user_name,
+            ru.id AS relation_user_id, ru.name AS relation_user_name
+`;
+
+const RESPONSIBILITY_JOINS = `
+       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
+       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
+       LEFT JOIN users u ON u.id = r.user_id
+       LEFT JOIN systems sy ON sy.id = r.system_owner_id AND sy.deleted_at IS NULL
+       LEFT JOIN users so ON so.id = sy.owner_user_id
+       LEFT JOIN clients rc ON r.subject_type = 'client' AND rc.id = r.subject_id
+                           AND rc.deleted_at IS NULL
+       LEFT JOIN users ru ON ru.id = CASE r.relation
+                                       WHEN 'tam' THEN rc.tam_user_id
+                                       WHEN 'account_manager' THEN rc.account_manager_user_id
+                                     END
+`;
 
 // --- teams ------------------------------------------------------------------
 
@@ -343,6 +377,12 @@ export async function listSystems(tenantId, { includeRetired = true } = {}) {
   const { rows } = await query(
     `SELECT ${prefixed(SYSTEM_COLUMNS, 's')},
             t.name AS team_name,
+            o.name AS owner_name,
+            -- What a person would have to move before this system could
+            -- be deleted, counted beside the links so the message can
+            -- name both.
+            (SELECT count(*)::integer FROM responsibilities rr
+              WHERE rr.system_owner_id = s.id AND rr.deleted_at IS NULL) AS owner_named_count,
             (SELECT count(*)::integer FROM subject_systems x
               WHERE x.system_id = s.id AND x.deleted_at IS NULL) AS link_count,
             -- Where the how-to lives, which is a different question from
@@ -366,6 +406,7 @@ export async function listSystems(tenantId, { includeRetired = true } = {}) {
                 AND l.deleted_at IS NULL AND d.scope = 'client') AS client_document_count
        FROM systems s
        LEFT JOIN teams t ON t.id = s.team_id AND t.deleted_at IS NULL
+       LEFT JOIN users o ON o.id = s.owner_user_id AND o.deleted_at IS NULL
       WHERE s.tenant_id = $1 AND s.deleted_at IS NULL
         AND ($2::boolean OR s.retired_at IS NULL)
       ORDER BY lower(s.name)`,
@@ -398,15 +439,16 @@ export async function systemDocuments(tenantId, systemId) {
 export async function createSystem(tenantId, data) {
   const { rows } = await query(
     `INSERT INTO systems (tenant_id, key, name, vendor, purpose, url,
-                          category, team_id, position)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-             COALESCE($9, (SELECT COALESCE(max(position), 0) + 10
-                             FROM systems WHERE tenant_id = $1 AND deleted_at IS NULL)))
+                          category, team_id, owner_user_id, position)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+             COALESCE($10, (SELECT COALESCE(max(position), 0) + 10
+                              FROM systems WHERE tenant_id = $1 AND deleted_at IS NULL)))
      RETURNING ${SYSTEM_COLUMNS}`,
     [
       tenantId, data.key, data.name, data.vendor ?? null,
       data.purpose ?? null, data.url ?? null,
-      blankToNull(data.category ?? null), data.teamId ?? null,
+      blankToNull(data.category ?? null), blankToNull(data.teamId ?? null),
+      blankToNull(data.ownerUserId ?? null),
       data.position ?? null,
     ],
   );
@@ -433,6 +475,12 @@ export async function updateSystem(tenantId, id, data, version) {
             -- the three above and for the same reason.
             category = CASE WHEN $11::boolean THEN $12 ELSE category END,
             team_id = CASE WHEN $13::boolean THEN $14::uuid ELSE team_id END,
+            -- The owner can be emptied back to "nobody has said" too.
+            -- Glyn, 09/12/2026: "I also need a field called system owner
+            -- on the systems." Nobody has said for any of the fourteen,
+            -- and a screen that cannot take the answer back is a screen
+            -- people will not put a first answer into.
+            owner_user_id = CASE WHEN $17::boolean THEN $18::uuid ELSE owner_user_id END,
             position = COALESCE($15, position),
             retired_at = CASE WHEN $16::boolean IS NULL THEN retired_at
                               WHEN $16::boolean THEN COALESCE(retired_at, now())
@@ -449,6 +497,7 @@ export async function updateSystem(tenantId, id, data, version) {
       said(data, 'teamId'), blankToNull(data.teamId ?? null),
       data.position ?? null,
       data.retired === undefined ? null : Boolean(data.retired),
+      said(data, 'ownerUserId'), blankToNull(data.ownerUserId ?? null),
     ],
   );
   if (!rows[0]) {
@@ -497,13 +546,28 @@ export async function systemUsage(tenantId, systemId) {
 export async function deleteSystem(tenantId, id) {
   return tx(async (client) => {
     const { rows: used } = await client.query(
-      `SELECT count(*)::integer AS n FROM subject_systems
-        WHERE tenant_id = $1 AND system_id = $2 AND deleted_at IS NULL`,
+      `SELECT (SELECT count(*)::integer FROM subject_systems
+                WHERE tenant_id = $1 AND system_id = $2 AND deleted_at IS NULL) AS n,
+              -- Its owner named on the RACI counts too. Deleting the
+              -- system would leave those rows naming the owner of
+              -- nothing, which reads as a party that no longer exists
+              -- when what actually happened is that somebody deleted a
+              -- system out from under them.
+              (SELECT count(*)::integer FROM responsibilities
+                WHERE tenant_id = $1 AND system_owner_id = $2
+                  AND deleted_at IS NULL) AS owner_named`,
       [tenantId, id],
     );
-    if (used[0].n > 0) {
+    if (used[0].n > 0 || used[0].owner_named > 0) {
+      const parts = [];
+      if (used[0].n > 0) {
+        parts.push(`named on ${used[0].n} thing${used[0].n === 1 ? '' : 's'}`);
+      }
+      if (used[0].owner_named > 0) {
+        parts.push(`its owner is on ${used[0].owner_named} RACI row${used[0].owner_named === 1 ? '' : 's'}`);
+      }
       throw new ConflictError(
-        `That system is named on ${used[0].n} thing${used[0].n === 1 ? '' : 's'}. Move those to another system first, or retire it instead.`,
+        `That system is ${parts.join(', and ')}. Move those first, or retire it instead.`,
       );
     }
     const { rows } = await client.query(
@@ -521,13 +585,9 @@ export async function deleteSystem(tenantId, id) {
 export async function listFor(tenantId, subjectType, subjectId) {
   const { rows } = await query(
     `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
-            t.name AS team_name, t.key AS team_key,
-            ro.name AS role_name, ro.key AS role_key,
-            u.name AS user_name
+            ${RESPONSIBILITY_NAMES}
        FROM responsibilities r
-       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
-       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
-       LEFT JOIN users u ON u.id = r.user_id
+       ${RESPONSIBILITY_JOINS}
       WHERE r.tenant_id = $1 AND r.subject_type = $2 AND r.subject_id = $3
         AND r.deleted_at IS NULL`,
     [tenantId, subjectType, subjectId],
@@ -541,13 +601,9 @@ export async function listForMany(tenantId, subjectType, subjectIds = []) {
   if (!subjectIds.length) return new Map();
   const { rows } = await query(
     `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
-            t.name AS team_name, t.key AS team_key,
-            ro.name AS role_name, ro.key AS role_key,
-            u.name AS user_name
+            ${RESPONSIBILITY_NAMES}
        FROM responsibilities r
-       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
-       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
-       LEFT JOIN users u ON u.id = r.user_id
+       ${RESPONSIBILITY_JOINS}
       WHERE r.tenant_id = $1 AND r.subject_type = $2
         AND r.subject_id = ANY($3::uuid[]) AND r.deleted_at IS NULL`,
     [tenantId, subjectType, subjectIds],
@@ -564,7 +620,8 @@ export async function listForMany(tenantId, subjectType, subjectIds = []) {
 // Setting accountable replaces whoever held it, in one transaction, because
 // there is only ever one. Responsible is added alongside the others.
 export async function set(tenantId, {
-  subjectType, subjectId, kind, teamId, roleId, userId, note, createdBy,
+  subjectType, subjectId, kind, teamId, roleId, userId,
+  relation, systemOwnerId, note, createdBy,
 }) {
   return tx(async (client) => {
     let replaced = null;
@@ -573,20 +630,26 @@ export async function set(tenantId, {
         `UPDATE responsibilities SET deleted_at = now(), updated_at = now()
           WHERE tenant_id = $1 AND subject_type = $2 AND subject_id = $3
             AND kind = 'accountable' AND deleted_at IS NULL
-          RETURNING team_id, role_id, user_id`,
+          RETURNING team_id, role_id, user_id, relation, system_owner_id`,
         [tenantId, subjectType, subjectId],
       );
       replaced = rows[0] ? camelKeys(rows[0]) : null;
     }
 
+    // Naming the same party twice in the same column is the screen asking
+    // again rather than a mistake, so the note is taken as the newer
+    // answer and nothing fails. The unique indexes still refuse two rows.
     const { rows } = await client.query(
       `INSERT INTO responsibilities
-         (tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id, note, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         (tenant_id, subject_type, subject_id, kind, team_id, role_id, user_id,
+          relation, system_owner_id, note, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        RETURNING ${RESPONSIBILITY_COLUMNS}`,
       [
         tenantId, subjectType, subjectId, kind,
-        teamId ?? null, roleId ?? null, userId ?? null, note ?? null, createdBy ?? null,
+        teamId ?? null, roleId ?? null, userId ?? null,
+        relation ?? null, systemOwnerId ?? null,
+        note ?? null, createdBy ?? null,
       ],
     );
     return { entry: camelKeys(rows[0]), replaced };
@@ -725,17 +788,45 @@ export async function listRegisterItems(tenantId, { includeClients = false } = {
 export async function listAllResponsibilities(tenantId) {
   const { rows } = await query(
     `SELECT ${prefixed(RESPONSIBILITY_COLUMNS, 'r')},
-            t.name AS team_name, t.key AS team_key,
-            ro.name AS role_name, ro.key AS role_key,
-            u.name AS user_name
+            ${RESPONSIBILITY_NAMES}
        FROM responsibilities r
-       LEFT JOIN teams t ON t.id = r.team_id AND t.deleted_at IS NULL
-       LEFT JOIN roles ro ON ro.id = r.role_id AND ro.deleted_at IS NULL
-       LEFT JOIN users u ON u.id = r.user_id
+       ${RESPONSIBILITY_JOINS}
       WHERE r.tenant_id = $1 AND r.deleted_at IS NULL`,
     [tenantId],
   );
   return rows.map(camelKeys);
+}
+
+// The clients one person is the account manager or the TAM of, and the
+// systems they own, so "mine" can reach a row that named the position
+// rather than the person. Three small lists rather than three booleans,
+// because a row about one client is only that person's when it is their
+// client, and a flag cannot tell the register which.
+export async function positionsHeldBy(tenantId, userId) {
+  const [clients, systems] = await Promise.all([
+    query(
+      `SELECT id, account_manager_user_id, tam_user_id
+         FROM clients
+        WHERE tenant_id = $1 AND deleted_at IS NULL
+          AND (account_manager_user_id = $2 OR tam_user_id = $2)`,
+      [tenantId, userId],
+    ),
+    query(
+      `SELECT id FROM systems
+        WHERE tenant_id = $1 AND owner_user_id = $2 AND deleted_at IS NULL`,
+      [tenantId, userId],
+    ),
+  ]);
+
+  return {
+    managesClients: clients.rows
+      .filter((r) => String(r.account_manager_user_id ?? '') === String(userId))
+      .map((r) => r.id),
+    tamClients: clients.rows
+      .filter((r) => String(r.tam_user_id ?? '') === String(userId))
+      .map((r) => r.id),
+    ownsSystems: systems.rows.map((r) => r.id),
+  };
 }
 
 // The roles one person holds, so "mine" can reach a row that named the

@@ -8,6 +8,7 @@
 import { getHaloConnector } from '../connectors/index.js';
 import { topLevelsFromClients, withCounts } from '../connectors/halo/haloConnector.js';
 import * as clientStore from '../stores/clientStore.js';
+import * as userStore from '../stores/userStore.js';
 import * as siteStore from '../stores/siteStore.js';
 import * as syncRunStore from '../stores/syncRunStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
@@ -17,6 +18,7 @@ import {
   DEFAULT_FILTER,
   excludedSummary,
   normaliseFilter,
+  normaliseHaloClient,
   planImport,
 } from '../domain/clientImport.js';
 import { Actions } from '../audit/auditService.js';
@@ -361,6 +363,16 @@ async function applyInner(req, tenantId, { filter = null } = {}) {
 
   const sitesApplied = await siteStore.applyImportPlan(tenantId, resolvedSitePlan);
 
+  // Who Halo says the account manager is, written after the clients land
+  // so a client created by this very run gets one too.
+  //
+  // Its own step rather than a field on the import plan, because it obeys
+  // a different rule: the plan's fields are the import's to own, and this
+  // one is not. What Halo says is always recorded; it only becomes the
+  // live answer while nobody here has typed one. See
+  // clientStore.setHaloAccountManagers.
+  const accountManagers = await applyAccountManagers(tenantId, built.fetched.clients, nowByHaloId);
+
   await req.audit({
     tenantId,
     action: Actions.CLIENT_IMPORT_APPLIED,
@@ -384,6 +396,10 @@ async function applyInner(req, tenantId, { filter = null } = {}) {
       sitesWithDetail: built.detailFetched,
       siteDetailFailures: built.detailFailures.length,
       sitesOrphaned: orphaned,
+      accountManagersSeen: accountManagers.seen,
+      accountManagersAdopted: accountManagers.adopted,
+      accountManagersConflicting: accountManagers.conflicts,
+      accountManagersUnmatchedAgents: accountManagers.unmatchedAgents,
     },
   });
 
@@ -395,6 +411,7 @@ async function applyInner(req, tenantId, { filter = null } = {}) {
       sitesCreated: sitesApplied.created,
       sitesUpdated: sitesApplied.updated,
       syncedAt: applied.syncedAt,
+      accountManagers,
       // Said plainly, because a run that reports only creates and updates
       // reads as though these were handled.
       notTouched: {
@@ -416,3 +433,44 @@ export async function listFilterOptions(tenantId) {
 // Test connection used to live here, Halo shaped, and so every other
 // connector answered 404. It is in connectors/connectorTestService.js now,
 // where the catalogue decides rather than a provider name in an if.
+
+// --- who Halo says looks after each client ----------------------------------
+//
+// Halo's accountmanagertech is an agent id. Our users carry the same id
+// from the agents import, so this is an exact join and never a name match:
+// two people called Chris is the normal case at an MSP and a name match
+// would file half the client list under the wrong one.
+//
+// Three things can be absent and they are three different facts, so none
+// of them is treated as "nobody":
+//
+//   Halo named no account manager      the client is left alone entirely
+//   Halo named an agent we have no
+//     user for                          counted and reported, not written
+//   Somebody here typed one             Halo's answer is recorded beside
+//                                       it and the typed one still wins
+export async function applyAccountManagers(tenantId, haloClients = [], clientsByHaloId = new Map()) {
+  const byAgentId = await userStore.byHaloAgentId(tenantId);
+
+  const pairs = [];
+  let unmatchedAgents = 0;
+  const unmatched = new Set();
+
+  for (const raw of haloClients) {
+    const client = normaliseHaloClient(raw);
+    if (!client?.accountManagerAgentId) continue;
+    const ours = clientsByHaloId.get(client.haloId);
+    if (!ours) continue;
+
+    const userId = byAgentId.get(client.accountManagerAgentId);
+    if (!userId) {
+      unmatchedAgents += 1;
+      unmatched.add(client.accountManagerAgentId);
+      continue;
+    }
+    pairs.push({ clientId: ours.id, userId });
+  }
+
+  const written = await clientStore.setHaloAccountManagers(tenantId, pairs);
+  return { ...written, unmatchedAgents, unmatchedAgentIds: [...unmatched] };
+}

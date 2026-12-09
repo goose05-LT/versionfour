@@ -12,6 +12,7 @@ const COLUMNS = `
   itglue_id, xero_id, xero_tenant_id, accounts_id,
   customer_type, customer_type_name,
   team_id, account_manager_user_id, tam_user_id,
+  account_manager_source, halo_account_manager_user_id, halo_account_manager_at,
   body, source, last_synced_at,
   version, created_at, updated_at, deleted_at
 `;
@@ -130,11 +131,17 @@ export async function list(tenantId, filters = {}) {
     `SELECT ${COLUMNS.trim().split(/\s*,\s*/).map((c) => `c.${c}`).join(', ')},
             t.name AS team_name,
             am.name AS account_manager_name,
-            tam.name AS tam_name
+            tam.name AS tam_name,
+            -- What Halo says, always, beside what is actually set. They
+            -- are the same on every client nobody has typed over, and
+            -- where they differ that is a conflict for a person rather
+            -- than a thing the import gets to settle by being newer.
+            ham.name AS halo_account_manager_name
        FROM clients c
        LEFT JOIN teams t ON t.id = c.team_id AND t.deleted_at IS NULL
        LEFT JOIN users am ON am.id = c.account_manager_user_id
        LEFT JOIN users tam ON tam.id = c.tam_user_id
+       LEFT JOIN users ham ON ham.id = c.halo_account_manager_user_id
       WHERE ${where.join(' AND ')}
       ORDER BY c.status, lower(c.name)
       LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -197,13 +204,23 @@ export async function ownershipOptions(tenantId, access = null) {
   };
 }
 
-// Who looks after this client. Separate from the import, which must never
-// overwrite it: Halo does not know about Lindentech's teams.
+// Who looks after this client. The team and the TAM are ours alone: Halo
+// does not know about Lindentech's teams and has no field for a TAM.
+//
+// The account manager is the one Halo does carry, so typing one here also
+// records that a person typed it. From then on the import writes what Halo
+// says to its own column and leaves this one alone, which is the house
+// rule in the one place it can be enforced. Clearing it back to nobody
+// hands it back: source goes null and the next import may fill it again.
 export async function setOwnership(tenantId, id, data, version) {
   const { rows } = await query(
     `UPDATE clients
         SET team_id = CASE WHEN $4::boolean THEN $5::uuid ELSE team_id END,
             account_manager_user_id = CASE WHEN $6::boolean THEN $7::uuid ELSE account_manager_user_id END,
+            account_manager_source = CASE
+              WHEN NOT $6::boolean THEN account_manager_source
+              WHEN $7::uuid IS NULL THEN NULL
+              ELSE 'hand' END,
             tam_user_id = CASE WHEN $8::boolean THEN $9::uuid ELSE tam_user_id END,
             version = version + 1,
             updated_at = now()
@@ -222,6 +239,55 @@ export async function setOwnership(tenantId, id, data, version) {
     });
   }
   return camelKeys(rows[0]);
+}
+
+// What Halo says the account manager is, for every client it named one
+// on. Written in one statement rather than per client, because this runs
+// inside the client import and sixty round trips for sixty clients is the
+// import getting slower every time a client is added.
+//
+// Two columns move and one may. halo_account_manager_user_id and
+// halo_account_manager_at always take what Halo said, so the screen can
+// show a disagreement. The live column only moves where nobody has typed
+// over it, which is what account_manager_source is for.
+//
+// Pairs is [{ clientId, userId }], userId already resolved from the Halo
+// agent id by the caller. A client Halo named nobody on is not in the
+// list and is not touched: absent is not empty, and "Halo did not say"
+// must never clear an answer somebody has.
+export async function setHaloAccountManagers(tenantId, pairs = []) {
+  if (!pairs.length) return { seen: 0, adopted: 0, conflicts: 0 };
+
+  const clientIds = pairs.map((p) => p.clientId);
+  const userIds = pairs.map((p) => p.userId);
+
+  const { rows } = await query(
+    `UPDATE clients c
+        SET halo_account_manager_user_id = v.user_id,
+            halo_account_manager_at = now(),
+            account_manager_user_id = CASE
+              WHEN c.account_manager_source = 'hand' THEN c.account_manager_user_id
+              ELSE v.user_id END,
+            account_manager_source = CASE
+              WHEN c.account_manager_source = 'hand' THEN 'hand'
+              ELSE 'halo' END,
+            updated_at = now()
+       FROM (SELECT unnest($2::uuid[]) AS client_id,
+                    unnest($3::uuid[]) AS user_id) v
+      WHERE c.tenant_id = $1 AND c.id = v.client_id AND c.deleted_at IS NULL
+      RETURNING c.id, c.account_manager_source,
+                c.account_manager_user_id, c.halo_account_manager_user_id`,
+    [tenantId, clientIds, userIds],
+  );
+
+  let adopted = 0;
+  let conflicts = 0;
+  for (const row of rows) {
+    if (row.account_manager_source === 'halo') adopted += 1;
+    else if (String(row.account_manager_user_id ?? '')
+             !== String(row.halo_account_manager_user_id ?? '')) conflicts += 1;
+  }
+  return { seen: rows.length, adopted, conflicts };
 }
 
 // The chips above the client list. Entitlement applies here too: a
@@ -271,7 +337,22 @@ export async function existingIds(tenantId, ids) {
 
 export async function findById(tenantId, id) {
   const { rows } = await query(
-    `SELECT ${COLUMNS} FROM clients WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL`,
+    // The four names the list already resolves, resolved here too. The
+    // client page was drawing "Account manager: nobody" on clients that
+    // had one, because this query returned the id and the screen reads
+    // the name. Halo's answer comes with them, so the page can say when
+    // the two disagree rather than only showing whichever won.
+    `SELECT ${COLUMNS.trim().split(/\s*,\s*/).map((c) => `c.${c}`).join(', ')},
+            t.name AS team_name,
+            am.name AS account_manager_name,
+            tam.name AS tam_name,
+            ham.name AS halo_account_manager_name
+       FROM clients c
+       LEFT JOIN teams t ON t.id = c.team_id AND t.deleted_at IS NULL
+       LEFT JOIN users am ON am.id = c.account_manager_user_id
+       LEFT JOIN users tam ON tam.id = c.tam_user_id
+       LEFT JOIN users ham ON ham.id = c.halo_account_manager_user_id
+      WHERE c.tenant_id = $1 AND c.id = $2 AND c.deleted_at IS NULL`,
     [tenantId, id],
   );
   return camelKeys(rows[0]) ?? null;

@@ -10,18 +10,24 @@ import {
   buildRegister, filterRegister, registerSummary, whoDirectory, forWho,
   identityOf, SUBJECT_KINDS,
 } from '../domain/raci.js';
-import { KINDS, KIND_MEANING, KIND_LETTER } from '../domain/accountability.js';
+import {
+  KINDS, KIND_MEANING, KIND_LETTER, RELATIONS,
+} from '../domain/accountability.js';
 
 export async function register(tenantId, user, { includeClients = false } = {}) {
-  const [items, entries, roles, teams, allRoles] = await Promise.all([
+  const [items, entries, roles, teams, allRoles, systems, positions] = await Promise.all([
     store.listRegisterItems(tenantId, { includeClients }),
     store.listAllResponsibilities(tenantId),
     user ? store.rolesHeldBy(tenantId, user.id) : [],
     store.listTeams(tenantId),
     store.listRoles(tenantId),
+    store.listSystems(tenantId, { includeRetired: false }),
+    user
+      ? store.positionsHeldBy(tenantId, user.id)
+      : { managesClients: [], tamClients: [], ownsSystems: [] },
   ]);
 
-  const identity = identityOf(user, { roles });
+  const identity = identityOf(user, { roles, ...positions });
   const rows = buildRegister({ items, entries, identity });
 
   return {
@@ -35,6 +41,13 @@ export async function register(tenantId, user, { includeClients = false } = {}) 
       teamId: identity.teamId,
       roles: roles.map((r) => ({ id: r.roleId, name: r.roleName })),
       teamName: teams.find((t) => String(t.id) === identity.teamId)?.name ?? null,
+      // The other two ways a row can be this person's. Counts rather
+      // than the client names, because the sentence above the table is
+      // "you manage four clients", and which four is the client list's
+      // question and is narrowed by entitlement there.
+      managesClients: positions.managesClients.length,
+      tamClients: positions.tamClients.length,
+      ownsSystems: positions.ownsSystems.length,
     },
     kinds: KINDS.map((key) => ({
       key, letter: KIND_LETTER[key], meaning: KIND_MEANING[key],
@@ -46,7 +59,19 @@ export async function register(tenantId, user, { includeClients = false } = {}) 
     parties: [
       ...teams.map((t) => ({ who: `team:${t.id}`, name: t.name, whoKind: 'team' })),
       ...allRoles.map((r) => ({ who: `role:${r.id}`, name: r.name, whoKind: 'role' })),
+      ...RELATIONS.map((r) => ({
+        who: `relation:${r.key}`, name: r.name, whoKind: 'position',
+      })),
+      // Retired systems are left out of the filter rather than hidden
+      // from the table: an old row that still names one keeps saying so,
+      // and only the menu of things to pick stops offering it.
+      ...systems.map((s) => ({
+        who: `system:${s.id}`, name: `Owner of ${s.name}`, whoKind: 'system',
+      })),
     ],
+    // What a position actually resolves to, so the screen can explain
+    // itself rather than printing a slot name nobody recognises.
+    relations: RELATIONS,
     includeClients,
   };
 }

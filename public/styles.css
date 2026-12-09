@@ -4859,11 +4859,43 @@ table.banded td .row-open + .row-open { margin-left: 10px; }
   margin: 0 0.25rem 0.25rem 0;
 }
 
-/* The three ways a row can name somebody, told apart without colour:
+/* The five ways a row can name somebody, told apart without colour:
  * a team is plain, a role is outlined in the action colour, a person is
- * in the monospace face, the same way an id is everywhere else. */
+ * in the monospace face, the same way an id is everywhere else. A
+ * position and a system owner are slots rather than names, so they are
+ * drawn in italics: the reader is looking at a job, not a person, and
+ * the person is on the line underneath. */
 .chip.who-role { border-color: var(--accent-line); }
 .chip.who-person { font-family: var(--mono); font-size: 0.85em; }
+.chip.who-position,
+.chip.who-system { font-style: italic; border-style: dashed; }
+
+/* A slot and whoever is in it, kept together. Three chips and two loose
+ * lines under them read as a list followed by some remarks, and which
+ * line belongs to which slot becomes a guess. */
+.raci-slot { display: block; margin-bottom: 0.3rem; }
+.raci-slot .muted.small { margin-top: 0.1rem; }
+
+/* The picker that takes several at once. The generic .check-row has its
+ * own border, which inside a bordered, scrolling box is a box drawn in
+ * a box, so in here the rows are separated by a line instead. */
+.pick-list .check-row {
+  border: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 7px 2px;
+}
+
+.pick-list .check-row:last-child { border-bottom: none; }
+.pick-list .check-row:hover { background: var(--surface-sunk); }
+
+.pick-list > .muted.small {
+  margin: 10px 0 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.pick-list > .muted.small:first-child { margin-top: 0; }
 
 /* A name that reaches the reader. Not a colour: the whole row is already
  * marked, and two signals saying the same thing is noise. */

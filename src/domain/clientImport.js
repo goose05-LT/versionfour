@@ -90,6 +90,20 @@ export function normaliseHaloClient(raw) {
     xeroId: textOrNull(raw.xeroid),
     xeroTenantId: textOrNull(raw.xero_tenant_id),
     accountsId: textOrNull(raw.accountsid),
+    // Who Halo says the account manager is, as an agent id. Users carry
+    // halo_agent_id from the agents import, so this joins exactly rather
+    // than matching on a name, and a client Halo names nobody on comes
+    // through as null rather than as a guess.
+    //
+    // Halo writes 0 rather than leaving it empty, and 0 is not an agent.
+    // Read off a live client record on 09/12/2026: Bourkes carries
+    // accountmanagertech 119 and the field exists on every client.
+    //
+    // Not a header column on clients and not in changesBetween, because
+    // this is not the import's to decide: a person may have typed one,
+    // and the house rule is that hand written beats imported. It is
+    // written separately, by setHaloAccountManagers, which knows that.
+    accountManagerAgentId: intOrNull(raw.accountmanagertech) || null,
     // A non-zero turned up: 25 distinct values across the 1,501, named by
     // Halo's lookup table 33. Filterable, so it is a header field.
     customerType: intOrNull(raw.customertype),

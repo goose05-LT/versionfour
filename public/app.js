@@ -8833,7 +8833,18 @@ async function managePlanGroups() {
 
 state.raci = {
   teams: null, roles: null, systems: null, systemTypes: null, systemTeams: null,
+  systemUsers: null,
 };
+
+// The positions a client has, drawn as parties on the RACI. Typed here as
+// well as in src/domain/accountability.js, which is two lists that could
+// drift, so the editor takes them from the server where it has them and
+// only falls back to these when it is drawing before the first answer has
+// arrived.
+const RACI_POSITIONS = [
+  { key: 'account_manager', name: 'Account manager', meaning: "Whoever manages that client. From Halo where Halo names one." },
+  { key: 'tam', name: 'TAM', meaning: 'Whoever owns the technical outcome for that client. Typed here.' },
+];
 
 async function teamOptions() {
   if (state.raci.teams) return state.raci.teams;
@@ -8860,16 +8871,19 @@ async function systemCatalogue() {
       state.raci.systems = got.systems ?? [];
       state.raci.systemTypes = got.types ?? [];
       state.raci.systemTeams = got.teams ?? [];
+      state.raci.systemUsers = got.users ?? [];
     } catch {
       state.raci.systems = [];
       state.raci.systemTypes = [];
       state.raci.systemTeams = [];
+      state.raci.systemUsers = [];
     }
   }
   return {
     systems: state.raci.systems,
     types: state.raci.systemTypes ?? [],
     teams: state.raci.systemTeams ?? [],
+    users: state.raci.systemUsers ?? [],
   };
 }
 
@@ -8887,9 +8901,35 @@ async function roleOptions() {
   return state.raci.roles;
 }
 
+function positionName(key) {
+  return RACI_POSITIONS.find((r) => r.key === key)?.name ?? key;
+}
+
 function whoLabel(entry) {
-  return entry.userName ?? entry.roleName ?? entry.teamName
-    ?? 'somebody who no longer exists';
+  if (entry.userName) return entry.userName;
+  if (entry.roleName) return entry.roleName;
+  if (entry.teamName) return entry.teamName;
+  if (entry.relation) return positionName(entry.relation);
+  if (entry.systemOwnerId) {
+    return entry.systemName ? `Owner of ${entry.systemName}` : 'Owner of a system that no longer exists';
+  }
+  return 'somebody who no longer exists';
+}
+
+// Who holds that slot right now, as a sentence rather than a blank. Three
+// different facts and three different sentences: a position on a tenant
+// wide thing has no single occupant, a position on a client either has
+// one or nobody does, and a system owner either has one or nobody has
+// said. None of them is a name missing from the screen.
+function whoHolder(entry, { resolves = true } = {}) {
+  if (entry.relation) {
+    if (!resolves) return 'whoever that is for the client in hand';
+    return entry.relationUserName ?? 'nobody holds it for this client';
+  }
+  if (entry.systemOwnerId) {
+    return entry.ownerUserName ?? 'nobody owns that system yet';
+  }
+  return null;
 }
 
 // A team, a role and a person are three different answers, so the screen
@@ -8899,6 +8939,8 @@ function whoChip(entry) {
   if (entry.userId) return text('span', 'person', 'chip');
   if (entry.roleId) return text('span', 'role', 'chip');
   if (entry.teamId) return text('span', 'team', 'chip');
+  if (entry.relation) return text('span', 'position', 'chip');
+  if (entry.systemOwnerId) return text('span', 'system owner', 'chip');
   return text('span', 'gone', 'chip warn');
 }
 
@@ -8974,8 +9016,13 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
     for (const entry of entries) {
       const row = document.createElement('div');
       row.className = 'link-row';
-      row.append(text('span', entry.userId ? 'person' : (entry.roleId ? 'role' : 'team'), 'kind'));
+      row.append(text('span', whoKindWord(entry), 'kind'));
       row.append(text('span', whoLabel(entry)));
+      // A position names a slot. Who is in it today goes beside it, and
+      // where nobody is, the screen says that rather than showing the
+      // slot name alone and letting the reader assume it is covered.
+      const holder = whoHolder(entry, { resolves: result.resolvesPositions !== false });
+      if (holder) row.append(text('span', holder, 'muted'));
       if (entry.note) row.append(text('span', entry.note, 'muted'));
       if (admin) {
         const remove = text('button', 'Remove');
@@ -9018,6 +9065,27 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
     set.className = 'small';
     set.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'accountable', result, onChange, reopen));
     head.append(set);
+
+    // The way back to nobody. The register counts things nobody is
+    // accountable for and says so in red, which means that is a real
+    // state and somebody has to be able to reach it again: naming the
+    // wrong person was otherwise permanent, and the next person to open
+    // this reads a name that was never true.
+    if (result.accountable) {
+      const clear = text('button', 'Clear it');
+      clear.type = 'button';
+      clear.className = 'small';
+      clear.addEventListener('click', async () => {
+        try {
+          await api(`/api/accountability/entries/${result.accountable.id}`, { method: 'DELETE' });
+          await redraw();
+          if (onChange) onChange();
+        } catch (err) {
+          toast(err.message, 'bad');
+        }
+      });
+      head.append(clear);
+    }
   }
   block.append(head);
 
@@ -9025,6 +9093,10 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
     const named = document.createElement('div');
     named.className = 'intro who-line';
     named.append(text('span', whoLabel(result.accountable)), whoChip(result.accountable));
+    const heldBy = whoHolder(result.accountable, {
+      resolves: result.resolvesPositions !== false,
+    });
+    if (heldBy) named.append(text('span', heldBy, 'muted'));
     block.append(named);
     if (result.accountable.note) block.append(text('div', result.accountable.note, 'muted'));
   } else {
@@ -9116,52 +9188,156 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
   holder.append(sBlock);
 }
 
+// What kind of answer a row is, in one word, so the editor and the
+// register say the same thing about the same row.
+function whoKindWord(entry) {
+  if (entry.userId) return 'person';
+  if (entry.roleId) return 'role';
+  if (entry.teamId) return 'team';
+  if (entry.relation) return 'position';
+  if (entry.systemOwnerId) return 'system owner';
+  return 'gone';
+}
+
+// A scrollable list of things to tick, in groups, with a box that narrows
+// it. Used by both pickers below, because "pick several of a long list"
+// is one problem and two of them would drift.
+//
+// `single` is not a styling choice. Accountable is exactly one, which is
+// RACI's own rule and the reason the model is worth having, so there the
+// list behaves like a set of radios and says why.
+function tickList(groups, { single = false, chosen = new Set() } = {}) {
+  const holder = document.createElement('div');
+
+  const find = document.createElement('input');
+  find.type = 'search';
+  find.placeholder = 'Narrow the list';
+  holder.append(find);
+
+  const box = document.createElement('div');
+  box.className = 'pick-list';
+  holder.append(box);
+
+  const boxes = [];
+  for (const group of groups) {
+    if (!group.rows.length) continue;
+    const head = text('div', group.name, 'muted small');
+    head.dataset.group = group.key;
+    box.append(head);
+    for (const row of group.rows) {
+      const label = document.createElement('label');
+      label.className = 'check-row';
+      const tick = document.createElement('input');
+      tick.type = 'checkbox';
+      tick.checked = chosen.has(row.value);
+      tick.addEventListener('change', () => {
+        if (single && tick.checked) {
+          for (const other of boxes) {
+            if (other.tick !== tick) other.tick.checked = false;
+          }
+        }
+      });
+      label.append(tick);
+      const words = document.createElement('span');
+      words.append(text('strong', row.name));
+      if (row.hint) words.append(text('span', row.hint, 'muted'));
+      label.append(words);
+      box.append(label);
+      boxes.push({
+        tick, value: row.value, label, head,
+        hay: `${group.name} ${row.name} ${row.hint ?? ''}`.toLowerCase(),
+      });
+    }
+  }
+
+  find.addEventListener('input', () => {
+    const needle = find.value.trim().toLowerCase();
+    const shown = new Set();
+    for (const entry of boxes) {
+      const match = !needle || entry.hay.includes(needle);
+      entry.label.hidden = !match;
+      if (match) shown.add(entry.head);
+    }
+    for (const entry of boxes) entry.head.hidden = !shown.has(entry.head);
+  });
+
+  return { holder, picked: () => boxes.filter((b) => b.tick.checked).map((b) => b.value) };
+}
+
+// Several at once. Glyn, 09/12/2026: "I need ability to select multiple
+// teams, roles etc as it could be leader of a team."
+//
+// Five groups, in the order of how durable the answer is. A team outlasts
+// a role, a role outlasts whoever holds a slot today, and a named person
+// is the most fragile of the lot: people change and the work does not.
 async function nameSomebody(subjectType, subjectId, kind, current, onChange, reopen = true) {
-  const [teams, roles, users] = await Promise.all([
+  const [teams, roles, users, systems] = await Promise.all([
     teamOptions(),
     roleOptions(),
     api('/api/users').then((r) => r.users ?? []).catch(() => []),
+    systemOptions(),
   ]);
+
+  const one = kind === 'accountable';
+  const positions = current.relations ?? RACI_POSITIONS;
+  const resolves = current.resolvesPositions !== false;
 
   const body = document.createElement('div');
   body.className = 'form';
 
-  if (kind === 'accountable' && current.accountable) {
+  if (one) {
     const note = document.createElement('div');
     note.className = 'notice warn';
-    note.textContent = `${whoLabel(current.accountable)} is accountable now. Only one can be, so this replaces them.`;
+    note.textContent = current.accountable
+      ? `${whoLabel(current.accountable)} is accountable now. Only one can be, so this replaces them.`
+      : 'Exactly one can be accountable. If two are, nobody is.';
     body.append(note);
   }
 
-  const wrap = document.createElement('label');
-  wrap.append(text('span', 'A team, a role, or a named person'));
-  const select = document.createElement('select');
-  const none = text('option', 'Choose');
-  none.value = '';
-  select.append(none);
-
-  // Three groups, in the order of how durable the answer is. A team outlasts
-  // a role and a role outlasts the person holding it.
   const groups = [
-    ['Teams', 'team', teams, (t) => t.name],
-    ['Roles', 'role', roles, (r) => (r.holders?.length
-      ? `${r.name} (${r.holders.map((h) => h.name).join(', ')})`
-      : `${r.name} (nobody holds it)`)],
-    ['People', 'user', users, (u) => u.name],
+    {
+      key: 'team',
+      name: 'Teams',
+      rows: teams.map((t) => ({ value: `team:${t.id}`, name: t.name })),
+    },
+    {
+      key: 'role',
+      name: 'Roles',
+      rows: roles.map((r) => ({
+        value: `role:${r.id}`,
+        name: r.name,
+        hint: r.holders?.length ? r.holders.map((h) => h.name).join(', ') : 'nobody holds it',
+      })),
+    },
+    {
+      key: 'relation',
+      name: 'Positions on the client',
+      rows: positions.map((r) => ({
+        value: `relation:${r.key}`,
+        name: r.name,
+        hint: resolves ? (r.meaning ?? null) : 'whoever that is for the client in hand',
+      })),
+    },
+    {
+      key: 'system',
+      name: 'System owners',
+      rows: systems
+        .filter((sys) => !sys.retiredAt)
+        .map((sys) => ({
+          value: `system:${sys.id}`,
+          name: `Owner of ${sys.name}`,
+          hint: sys.ownerName ?? 'nobody owns it yet',
+        })),
+    },
+    {
+      key: 'user',
+      name: 'People',
+      rows: users.map((u) => ({ value: `user:${u.id}`, name: u.name })),
+    },
   ];
-  for (const [label, prefix, rows, naming] of groups) {
-    if (!rows.length) continue;
-    const group = document.createElement('optgroup');
-    group.label = label;
-    for (const row of rows) {
-      const option = document.createElement('option');
-      option.value = `${prefix}:${row.id}`;
-      option.textContent = naming(row);
-      group.append(option);
-    }
-    select.append(group);
-  }
-  wrap.append(select);
+
+  const list = tickList(groups, { single: one });
+  body.append(list.holder);
 
   if (!teams.length && !roles.length) {
     body.append(text('p',
@@ -9170,13 +9346,15 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange, reo
   }
 
   const noteWrap = document.createElement('label');
-  noteWrap.append(text('span', 'Why them, if it is not obvious'));
+  noteWrap.append(text('span', one ? 'Why them, if it is not obvious' : 'Why them, if it is not obvious. Goes on each one.'));
   const note = document.createElement('input');
   noteWrap.append(note);
+  body.append(noteWrap);
 
-  body.append(wrap, noteWrap);
   body.append(text('p',
-    'A team is whose area it is, a role is whose job it is, a person is this one by name. The first two outlast the third: people change and the work does not.',
+    'A team is whose area it is, a role is whose job it is, a person is this one by name. '
+    + 'A position and a system owner name the slot rather than today\'s occupant, so they '
+    + 'stay right when somebody hands over.',
     'muted'));
 
   const actions = document.createElement('div');
@@ -9185,22 +9363,29 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange, reo
   save.type = 'button';
   save.className = 'primary';
   save.addEventListener('click', async () => {
-    if (!select.value) return toast('Choose a team, a role or a person', 'bad');
-    const [what, id] = select.value.split(':');
+    const picked = list.picked();
+    if (!picked.length) return toast('Tick at least one', 'bad');
+    if (one && picked.length > 1) return toast('Only one can be accountable', 'bad');
+
+    const parties = picked.map((value) => {
+      const [what, id] = value.split(':');
+      return {
+        teamId: what === 'team' ? id : null,
+        roleId: what === 'role' ? id : null,
+        userId: what === 'user' ? id : null,
+        relation: what === 'relation' ? id : null,
+        systemOwnerId: what === 'system' ? id : null,
+      };
+    });
+
     try {
       const result = await api(`/api/accountability/${subjectType}/${subjectId}`, {
         method: 'POST',
-        body: {
-          kind,
-          teamId: what === 'team' ? id : null,
-          roleId: what === 'role' ? id : null,
-          userId: what === 'user' ? id : null,
-          note: note.value.trim() || null,
-        },
+        body: { kind, parties, note: note.value.trim() || null },
       });
       closeModal();
       if (result.change?.replaces) toast(result.change.text, 'warn');
-      else toast('Saved', 'ok');
+      else toast(parties.length === 1 ? 'Saved' : `${parties.length} saved`, 'ok');
       if (onChange) onChange();
       // The register opens this editor in its own modal and redraws
       // itself, so reopening the subject there would swap one modal for
@@ -9221,43 +9406,47 @@ async function nameSomebody(subjectType, subjectId, kind, current, onChange, reo
   }[kind] ?? 'Who', body);
 }
 
+// Several systems at once. Glyn, 09/12/2026: "we might have multiple
+// systems added to say patch management which could be Intune and Ninja."
 async function nameSystem(subjectType, subjectId, onChange) {
   const systems = await systemOptions();
   const body = document.createElement('div');
   body.className = 'form';
 
-  const wrap = document.createElement('label');
-  wrap.append(text('span', 'System'));
-  const select = document.createElement('select');
-  for (const system of systems) {
-    const option = document.createElement('option');
-    option.value = system.id;
-    option.textContent = system.retiredAt ? `${system.name} (retired)` : system.name;
-    select.append(option);
-  }
-  wrap.append(select);
+  const list = tickList([{
+    key: 'system',
+    name: 'Systems',
+    rows: systems.map((system) => ({
+      value: system.id,
+      name: system.retiredAt ? `${system.name} (retired)` : system.name,
+      hint: system.purpose ?? null,
+    })),
+  }]);
+  body.append(list.holder);
 
   const purposeWrap = document.createElement('label');
-  purposeWrap.append(text('span', 'What it is used for here'));
+  purposeWrap.append(text('span', 'What they are used for here'));
   const purpose = document.createElement('input');
   purpose.placeholder = 'Where EDR is implemented, where the report comes from';
   purposeWrap.append(purpose);
 
-  body.append(wrap, purposeWrap);
+  body.append(purposeWrap);
   body.append(text('p',
-    'Left blank, the system\'s own purpose is shown and the screen says it is the general one.',
+    'One sentence across all of them. Left blank, each system\'s own purpose is shown and the screen says it is the general one.',
     'muted'));
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
-  const save = text('button', 'Name it');
+  const save = text('button', 'Name them');
   save.type = 'button';
   save.className = 'primary';
   save.addEventListener('click', async () => {
+    const picked = list.picked();
+    if (!picked.length) return toast('Tick at least one system', 'bad');
     try {
       await api(`/api/accountability/${subjectType}/${subjectId}/systems`, {
         method: 'POST',
-        body: { systemId: select.value, purpose: purpose.value.trim() || null },
+        body: { systemIds: picked, purpose: purpose.value.trim() || null },
       });
       closeModal();
       if (onChange) onChange();
@@ -9317,7 +9506,8 @@ async function editClientOwnership(client, onSaved = loadClients) {
   const body = document.createElement('div');
   body.className = 'form';
   body.append(text('p',
-    'Halo does not know about Lindentech\'s teams, so a sync never touches any of this.',
+    'The team and the TAM are ours alone: Halo does not know about Lindentech\'s teams '
+    + 'and has no field for a TAM, so a sync never touches either.',
     'muted'));
 
   function picker(label, options, selected, { blank }) {
@@ -9342,6 +9532,44 @@ async function editClientOwnership(client, onSaved = loadClients) {
   const team = picker('Team', teams, client.teamId, { blank: 'No team' });
   const manager = picker('Account manager', users, client.accountManagerUserId,
     { blank: 'Nobody' });
+
+  // Where this one came from, and what Halo says if that is not it.
+  //
+  // The account manager is the one field on this screen Halo does carry,
+  // as an agent id on the client record. The import writes it only while
+  // nobody here has typed one, so this says which of the two is on the
+  // screen rather than leaving the reader to guess why it changed
+  // overnight. Hand written beats imported, and a disagreement is a
+  // conflict for a person rather than a thing the newer answer settles.
+  const haloName = client.haloAccountManagerName ?? null;
+  const source = client.accountManagerSource ?? null;
+  const disagrees = source === 'hand' && haloName
+    && String(client.haloAccountManagerUserId ?? '') !== String(client.accountManagerUserId ?? '');
+
+  if (disagrees) {
+    const clash = document.createElement('div');
+    clash.className = 'notice warn';
+    clash.append(text('div', `Halo says ${haloName}.`));
+    clash.append(text('div',
+      'What is above was typed here, so it wins and the import leaves it alone. '
+      + 'Clearing it back to nobody hands the field back to Halo.',
+      'muted'));
+    body.append(clash);
+  } else if (source === 'halo' && haloName) {
+    body.append(text('p',
+      'From Halo. Typing somebody else here keeps the import off it from then on.',
+      'muted'));
+  } else if (source === 'hand') {
+    body.append(text('p',
+      haloName
+        ? 'Typed here, and Halo agrees.'
+        : 'Typed here. Halo names nobody on this client, so there is nothing to disagree with.',
+      'muted'));
+  } else {
+    body.append(text('p',
+      'Nobody has said, here or in Halo. The next client import fills it in if Halo names one.',
+      'muted'));
+  }
   const tam = picker('Technical Account Manager', users, client.tamUserId,
     { blank: 'Nobody' });
 
@@ -10167,7 +10395,7 @@ function systemsTable(groups, { admin, catalogue }) {
   table.className = 'banded';
   const thead = document.createElement('thead');
   const hr = document.createElement('tr');
-  const headings = ['System', 'Area', 'Vendor', 'Documents', 'Links', 'Named on', ''];
+  const headings = ['System', 'Area', 'Owner', 'Vendor', 'Documents', 'Links', 'Named on', ''];
   for (const heading of headings) hr.append(text('th', heading));
   thead.append(hr);
   table.append(thead);
@@ -10229,6 +10457,18 @@ function systemRow(system, { admin, catalogue }) {
   // Whose area it is. Nobody having said is a job, and it says so in
   // those words rather than leaving the cell blank.
   tr.append(text('td', system.teamName ?? 'not said', system.teamName ? '' : 'muted'));
+
+  // Who answers for the tool. Nobody having said is a job, in those
+  // words, and it matters more here than on area: a RACI row naming
+  // "Owner of NinjaRMM" resolves to nobody until somebody fills this in.
+  const ownerCell = document.createElement('td');
+  ownerCell.append(text('span', system.ownerName ?? 'not said', system.ownerName ? '' : 'muted'));
+  if (system.ownerNamedCount) {
+    ownerCell.append(text('div',
+      `on ${system.ownerNamedCount} RACI row${system.ownerNamedCount === 1 ? '' : 's'}`,
+      'muted small'));
+  }
+  tr.append(ownerCell);
 
   tr.append(text('td', system.vendor ?? 'none recorded', system.vendor ? '' : 'muted'));
 
@@ -10853,6 +11093,15 @@ async function editSystem(system, catalogue = null) {
     (known.teams ?? []).map((t) => ({ value: t.id, name: t.name })),
     system?.teamId,
     'Whose area it is. A team rather than a technology domain, because a quoting platform belongs to a part of the business and not to a layer of the stack.');
+  // Glyn, 09/12/2026: "I also need a field called system owner on the
+  // systems. and this should also be able to be selected as an option on
+  // our RACI." A person rather than a team, because area already answers
+  // whose part of the business it is and the owner is the one who
+  // answers for the tool itself.
+  const owner = pick('Owner',
+    (known.users ?? []).map((u) => ({ value: u.id, name: u.name })),
+    system?.ownerUserId,
+    'The one person who answers for this tool. Can be named on the RACI as "Owner of this system", which keeps pointing at the right person after a handover.');
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -10873,6 +11122,7 @@ async function editSystem(system, catalogue = null) {
       // is about.
       category: category.value || null,
       teamId: team.value || null,
+      ownerUserId: owner.value || null,
     };
     try {
       if (system) {
@@ -21056,6 +21306,8 @@ const RACI_LETTER = {
 const REACHED = {
   name: 'you, by name',
   role: 'a role you hold',
+  position: 'a client you look after',
+  system: 'a system you own',
   team: 'your team',
 };
 
@@ -21114,14 +21366,33 @@ function drawRaciLegend(data) {
   // where it is thin, because one person with no roles and no team is
   // what a new tenant looks like and pretending otherwise helps nobody.
   const me = data.me ?? {};
+  // Two different sentences, because there are two different ways a row
+  // reaches somebody and running them together produced "anything that
+  // names you own 1 system", which is not English. A team and a role
+  // are named on the row. A position is not: the row names the slot and
+  // you are the one standing in it.
   const bits = [];
   if (me.teamName) bits.push(`you are in ${me.teamName}`);
   if (me.roles?.length) bits.push(`you hold ${me.roles.map((r) => r.name).join(' and ')}`);
-  card.append(text('p',
-    bits.length
-      ? `Mine means anything that names you, ${bits.join(', and anything that names ')}.`
-      : 'Mine means anything that names you. You are in no team and hold no role, so nothing reaches you that way yet.',
-    'muted small'));
+
+  const holds = [];
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  if (me.managesClients) holds.push(`the ${plural(me.managesClients, 'client')} you manage`);
+  if (me.tamClients) holds.push(`the ${plural(me.tamClients, 'client')} you are the TAM for`);
+  if (me.ownsSystems) holds.push(`the ${plural(me.ownsSystems, 'system')} you own`);
+
+  let sentence = bits.length
+    ? `Mine means anything that names you, ${bits.join(', and anything that names ')}.`
+    : 'Mine means anything that names you.';
+  if (holds.length) {
+    const last = holds.pop();
+    const listed = holds.length ? `${holds.join(', ')} and ${last}` : last;
+    sentence += ` It also means anything filed against ${listed}.`;
+  } else if (!bits.length) {
+    sentence += ' You are in no team, hold no role, look after no client and own no system, '
+      + 'so nothing reaches you that way yet.';
+  }
+  card.append(text('p', sentence, 'muted small'));
   holder.append(card);
 }
 
@@ -21382,8 +21653,35 @@ function raciRow(row, data) {
       chip.title = who.reaches
         ? `${who.whoKind}, and it reaches ${REACHED[who.reaches] ?? 'you'}`
         : who.whoKind;
-      cell.append(chip);
-      if (who.note) cell.append(text('div', who.note, 'muted small'));
+
+      // A position and a system owner name a slot rather than a person,
+      // so each one gets its own block with the occupant under it.
+      // Loose in the cell, three chips and two lines read as a list and
+      // then some remarks, and the reader has to guess which line
+      // belongs to which slot.
+      const slot = who.whoKind === 'position' || who.whoKind === 'system';
+      const holder = slot ? document.createElement('div') : cell;
+      if (slot) {
+        holder.className = 'raci-slot';
+        cell.append(holder);
+      }
+      holder.append(chip);
+
+      // Who is in it, and where nobody is, that said out loud: a slot
+      // nobody fills reads as covered otherwise. A position on anything
+      // but a client has no one occupant, which is an answer rather
+      // than a gap, so it says which.
+      if (who.holder) holder.append(text('div', who.holder, 'muted small'));
+      else if (who.whoKind === 'position') {
+        holder.append(text('div',
+          row.subjectType === 'client'
+            ? 'nobody holds it for this client'
+            : 'whoever that is, per client',
+          'muted small'));
+      } else if (who.whoKind === 'system') {
+        holder.append(text('div', 'nobody owns it yet', 'muted small'));
+      }
+      if (who.note) holder.append(text('div', who.note, 'muted small'));
     }
     tr.append(cell);
   }

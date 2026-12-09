@@ -24,7 +24,9 @@
 //   team is a fact about forty things you have never read. So the register
 //   keeps them apart and lets the screen say which.
 
-import { KINDS, nameOf, whoKind } from './accountability.js';
+import {
+  KINDS, nameOf, whoKind, holderOf,
+} from './accountability.js';
 
 // What can be named against, and what to call it on a screen. The keys
 // match responsibilities.subject_type, which the database constrains.
@@ -54,34 +56,89 @@ export function whoKey(entry) {
   if (entry.userId) return `user:${entry.userId}`;
   if (entry.roleId) return `role:${entry.roleId}`;
   if (entry.teamId) return `team:${entry.teamId}`;
+  // A position is one party across every row that names it, which is what
+  // makes "the account manager is accountable for eleven things" a
+  // sentence the directory can say. The sixty people holding it on sixty
+  // clients are not sixty parties here.
+  if (entry.relation) return `relation:${entry.relation}`;
+  if (entry.systemOwnerId) return `system:${entry.systemOwnerId}`;
   return null;
 }
 
+function emptyIdentity() {
+  return {
+    userId: null,
+    teamId: null,
+    roleIds: [],
+    keys: new Set(),
+    managedClientIds: new Set(),
+    tamClientIds: new Set(),
+    ownedSystemIds: new Set(),
+  };
+}
+
 // Everything that counts as "me". A person is themself, every role they
-// hold, and the one team they are in. Passed in rather than read, so the
-// rules are testable and so a screen can ask the same question about
-// somebody else.
-export function identityOf(user, { roles = [] } = {}) {
-  if (!user) return { userId: null, keys: new Set(), roleIds: [], teamId: null };
+// hold, the one team they are in, the positions they hold on clients and
+// the systems they own. Passed in rather than read, so the rules are
+// testable and so a screen can ask the same question about somebody else.
+//
+// The client ids are kept rather than a plain "yes, I am an account
+// manager", because a row about one client should reach whoever manages
+// that client and nobody else. The bare fact is still needed for the
+// tenant wide rows, where "the account manager is accountable for the
+// monthly report" really does reach every account manager there is.
+export function identityOf(user, {
+  roles = [], managesClients = [], tamClients = [], ownsSystems = [],
+} = {}) {
+  if (!user) return emptyIdentity();
   const roleIds = roles.map((r) => String(r.roleId ?? r.id)).filter(Boolean);
   const keys = new Set([`user:${user.id}`]);
   for (const roleId of roleIds) keys.add(`role:${roleId}`);
   if (user.teamId) keys.add(`team:${user.teamId}`);
+
+  const managedClientIds = new Set(managesClients.map(String));
+  const tamClientIds = new Set(tamClients.map(String));
+  const ownedSystemIds = new Set(ownsSystems.map(String));
+  if (managedClientIds.size) keys.add('relation:account_manager');
+  if (tamClientIds.size) keys.add('relation:tam');
+  for (const systemId of ownedSystemIds) keys.add(`system:${systemId}`);
+
   return {
     userId: String(user.id),
     teamId: user.teamId ? String(user.teamId) : null,
     roleIds,
+    managedClientIds,
+    tamClientIds,
+    ownedSystemIds,
     keys,
   };
 }
 
-// How a row reached somebody, or null where it did not. Three separate
+// How a row reached somebody, or null where it did not. Five separate
 // facts rather than one boolean, because "I was named" and "my team was
 // named" are different news.
-export function reaches(entry, identity) {
+//
+// `item` is the thing the entry is against, and it only matters for a
+// position: a row about one client reaches whoever holds that position on
+// that client, and a tenant wide row reaches everybody who holds it
+// anywhere. Optional, so the old two argument call still answers the
+// three questions that never needed it.
+export function reaches(entry, identity, item = null) {
   if (!entry || !identity) return null;
   if (identity.userId && String(entry.userId ?? '') === identity.userId) return 'name';
   if (entry.roleId && identity.roleIds.includes(String(entry.roleId))) return 'role';
+
+  if (entry.relation) {
+    const held = entry.relation === 'tam' ? identity.tamClientIds : identity.managedClientIds;
+    if (!held?.size) return null;
+    if (item?.subjectType !== 'client') return 'position';
+    return held.has(String(item.subjectId)) ? 'position' : null;
+  }
+
+  if (entry.systemOwnerId) {
+    return identity.ownedSystemIds?.has(String(entry.systemOwnerId)) ? 'system' : null;
+  }
+
   if (entry.teamId && identity.teamId && String(entry.teamId) === identity.teamId) return 'team';
   return null;
 }
@@ -89,7 +146,9 @@ export function reaches(entry, identity) {
 // --- the register ------------------------------------------------------------
 
 function sortedEntries(entries) {
-  const RANK = { team: 0, role: 1, person: 2 };
+  const RANK = {
+    team: 0, role: 1, position: 2, system: 3, person: 4,
+  };
   return [...entries].sort((a, b) => (
     (RANK[whoKind(a)] ?? 3) - (RANK[whoKind(b)] ?? 3)
     || nameOf(a).localeCompare(nameOf(b))
@@ -119,8 +178,13 @@ export function buildRegister({ items = [], entries = [], identity = null } = {}
         who: whoKey(entry),
         name: nameOf(entry),
         whoKind: whoKind(entry),
+        // Who holds that slot right now, where it has an occupant. Null
+        // on a team, a role or a person, where the name is already the
+        // answer, and null on a position nobody has filled, which is a
+        // gap the screen says out loud rather than printing a blank.
+        holder: holderOf(entry),
         note: entry.note ?? null,
-        reaches: reaches(entry, identity),
+        reaches: reaches(entry, identity, item),
       }));
     }
 
@@ -135,7 +199,9 @@ export function buildRegister({ items = [], entries = [], identity = null } = {}
     const hits = KINDS.flatMap((kind) => columns[kind]
       .filter((c) => c.reaches)
       .map((c) => ({ kind, how: c.reaches })));
-    const strength = { name: 0, role: 1, team: 2 };
+    const strength = {
+      name: 0, role: 1, position: 2, system: 3, team: 4,
+    };
     hits.sort((a, b) => strength[a.how] - strength[b.how]);
 
     return {
@@ -254,7 +320,9 @@ export function whoDirectory(rows = []) {
     }
   }
 
-  const RANK = { team: 0, role: 1, person: 2 };
+  const RANK = {
+    team: 0, role: 1, position: 2, system: 3, person: 4,
+  };
   return [...people.values()].sort((a, b) => (
     (RANK[a.whoKind] ?? 3) - (RANK[b.whoKind] ?? 3)
     || b.accountable - a.accountable

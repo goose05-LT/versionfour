@@ -183,6 +183,19 @@ export async function update(tenantId, id, version, patch) {
 // The clients somebody has named. Read on every request made by a person
 // who is not on 'all', which is why it is this narrow: one index, one
 // column, no join.
+// Our people by the agent id Halo knows them as, so an import that reads
+// a Halo agent id can land on a person here without matching on a name.
+// Only the ones that have been matched: an agent nobody here corresponds
+// to is absent from the map and the caller leaves that client alone.
+export async function byHaloAgentId(tenantId) {
+  const { rows } = await query(
+    `SELECT id, halo_agent_id FROM users
+      WHERE tenant_id = $1 AND deleted_at IS NULL AND halo_agent_id IS NOT NULL`,
+    [tenantId],
+  );
+  return new Map(rows.map((r) => [r.halo_agent_id, r.id]));
+}
+
 export async function namedClients(tenantId, userId) {
   const { rows } = await query(
     `SELECT client_id FROM user_client_access

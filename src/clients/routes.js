@@ -118,6 +118,10 @@ router.patch('/:id/ownership', async (req, res, next) => {
       detail: {
         teamId: client.teamId ?? null,
         accountManagerUserId: client.accountManagerUserId ?? null,
+        // Which of the two answers is now live, so the trail says
+        // whether somebody took the field off the import or handed it
+        // back, and not only who they picked.
+        accountManagerSource: client.accountManagerSource ?? null,
         tamUserId: client.tamUserId ?? null,
       },
     });
