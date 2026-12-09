@@ -11,7 +11,7 @@ import * as standardStore from '../stores/standardStore.js';
 import * as settingsStore from '../stores/settingsStore.js';
 import * as documentReviewStore from '../stores/documentReviewStore.js';
 import * as accountabilityStore from '../stores/accountabilityStore.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can, holds } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
@@ -101,7 +101,7 @@ async function insteadOf(tenantId, body, { clientId, selfId = null } = {}) {
 //
 // Before /:id, or "kinds" is read as an id.
 
-router.get('/kinds', async (req, res, next) => {
+router.get('/kinds', can('documents:view'), async (req, res, next) => {
   try {
     const [inUse, tags] = await Promise.all([
       documentStore.kindsInUse(req.user.tenantId),
@@ -129,7 +129,7 @@ router.get('/kinds', async (req, res, next) => {
 //
 // Before /:id, or "universal" is read as an id.
 
-router.get('/universal', async (req, res, next) => {
+router.get('/universal', can('documents:view'), async (req, res, next) => {
   try {
     const [documents, domains, exceptions] = await Promise.all([
       documentStore.listUniversal(req.user.tenantId, {
@@ -169,7 +169,7 @@ router.get('/universal', async (req, res, next) => {
   }
 });
 
-router.post('/universal', async (req, res, next) => {
+router.post('/universal', can('documents:add'), async (req, res, next) => {
   try {
     const kind = req.body?.kind ?? KINDS[0].key;
     const named = titleForKind(kind, req.body?.title);
@@ -204,7 +204,7 @@ router.post('/universal', async (req, res, next) => {
 
 // --- a client's documentation ------------------------------------------------
 
-router.get('/clients/:clientId', async (req, res, next) => {
+router.get('/clients/:clientId', can('documents:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -290,8 +290,9 @@ async function tenantReviewMonths(tenantId) {
 
 // Who may say a document is still right.
 //
-// An administrator always may, because somebody has to be able to on the
-// morning the reviewer leaves. Beyond that it is the roles Admin has
+// Whoever may set the review rules up always may, because somebody has
+// to be able to on the morning the reviewer leaves. Beyond that it is the
+// roles Admin has
 // named, from the tenant's own list, rather than a role key hard coded
 // here: which jobs exist at Lindentech is Lindentech's to type.
 //
@@ -299,14 +300,14 @@ async function tenantReviewMonths(tenantId) {
 // empty one, and the Admin screen says so rather than leaving it blank.
 async function mayReview(tenantId, user) {
   if (!user) return false;
-  if (user.accessLevel === 'admin') return true;
+  if (holds(user, 'documents:setup')) return true;
   const { roleIds } = await reviewSettings(tenantId);
   if (!roleIds.length) return false;
   const held = await accountabilityStore.listRoleHolders(tenantId, { userId: user.id });
   return held.some((h) => roleIds.includes(h.roleId));
 }
 
-router.get('/settings/review', async (req, res, next) => {
+router.get('/settings/review', can('documents:view'), async (req, res, next) => {
   try {
     const { months, roleIds } = await reviewSettings(req.user.tenantId);
     return res.json({
@@ -323,7 +324,7 @@ router.get('/settings/review', async (req, res, next) => {
   }
 });
 
-router.put('/settings/review', requireAdmin, async (req, res, next) => {
+router.put('/settings/review', can('documents:setup'), async (req, res, next) => {
   try {
     const current = await reviewSettings(req.user.tenantId);
 
@@ -377,7 +378,7 @@ router.put('/settings/review', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/clients/:clientId', async (req, res, next) => {
+router.post('/clients/:clientId', can('documents:add'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -446,6 +447,7 @@ const MAX_IMAGE = 5 * 1024 * 1024;
 
 router.post(
   '/:id/images',
+  can('documents:add'),
   express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE }),
   async (req, res, next) => {
     try {
@@ -496,7 +498,7 @@ router.post(
 );
 
 // Before /:id, which would read "images" as an id.
-router.get('/images/:imageId', async (req, res, next) => {
+router.get('/images/:imageId', can('documents:view'), async (req, res, next) => {
   try {
     const image = await documentImageStore.findBytes(req.user.tenantId, req.params.imageId);
     // An image belonging to a document the user cannot see returns the
@@ -547,6 +549,7 @@ router.get('/images/:imageId', async (req, res, next) => {
 
 router.post(
   '/:id/attachments',
+  can('documents:add'),
   express.raw({ type: () => true, limit: MAX_ATTACHMENT }),
   // The body parser throws its own error before the handler below ever
   // runs, so a try/catch in there never sees it. Found by uploading a
@@ -600,7 +603,7 @@ router.post(
 );
 
 // Before /:id, which would read "attachments" as an id.
-router.get('/attachments/:attachmentId', async (req, res, next) => {
+router.get('/attachments/:attachmentId', can('documents:view'), async (req, res, next) => {
   try {
     const attachment = await documentAttachmentStore.findBytes(
       req.user.tenantId, req.params.attachmentId,
@@ -646,7 +649,7 @@ router.get('/attachments/:attachmentId', async (req, res, next) => {
   }
 });
 
-router.delete('/:id/attachments/:attachmentId', async (req, res, next) => {
+router.delete('/:id/attachments/:attachmentId', can('documents:delete'), async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
     if (!document) return undefined;
@@ -680,7 +683,7 @@ router.delete('/:id/attachments/:attachmentId', async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('documents:view'), async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
     if (!document) return undefined;
@@ -754,7 +757,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', can('documents:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -826,7 +829,7 @@ router.patch('/:id', async (req, res, next) => {
   }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', can('documents:delete'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -889,7 +892,7 @@ async function saveBody(req, res, nextBody) {
 }
 
 // How long it takes, typed by somebody who has done it.
-router.patch('/:id/minutes', async (req, res, next) => {
+router.patch('/:id/minutes', can('documents:edit'), async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => setMinutes(body, req.body?.minutes));
     return document ? res.json({ document }) : undefined;
@@ -898,7 +901,7 @@ router.patch('/:id/minutes', async (req, res, next) => {
   }
 });
 
-router.post('/:id/sections', async (req, res, next) => {
+router.post('/:id/sections', can('documents:add'), async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => addSection(body, req.body?.title));
     return document ? res.status(201).json({ document }) : undefined;
@@ -907,7 +910,7 @@ router.post('/:id/sections', async (req, res, next) => {
   }
 });
 
-router.patch('/:id/sections/:key', async (req, res, next) => {
+router.patch('/:id/sections/:key', can('documents:edit'), async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => setSection(body, req.params.key, {
       title: req.body?.title,
@@ -919,7 +922,7 @@ router.patch('/:id/sections/:key', async (req, res, next) => {
   }
 });
 
-router.delete('/:id/sections/:key', async (req, res, next) => {
+router.delete('/:id/sections/:key', can('documents:delete'), async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => removeSection(body, req.params.key));
     return document ? res.json({ document }) : undefined;
@@ -934,7 +937,7 @@ router.delete('/:id/sections/:key', async (req, res, next) => {
 // goes through the same optimistic concurrency check and lands in the
 // same version history.
 
-router.post('/:id/prerequisites', async (req, res, next) => {
+router.post('/:id/prerequisites', can('documents:add'), async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => addPrerequisite(body, req.body?.text));
     return document ? res.status(201).json({ document }) : undefined;
@@ -943,7 +946,7 @@ router.post('/:id/prerequisites', async (req, res, next) => {
   }
 });
 
-router.delete('/:id/prerequisites/:key', async (req, res, next) => {
+router.delete('/:id/prerequisites/:key', can('documents:delete'), async (req, res, next) => {
   try {
     const document = await saveBody(req, res, (body) => removePrerequisite(body, req.params.key));
     return document ? res.json({ document }) : undefined;
@@ -958,7 +961,7 @@ router.delete('/:id/prerequisites/:key', async (req, res, next) => {
 // was this last checked, and by whom" is part of knowing whether to trust
 // it at 2am. Writing one is the restricted act.
 
-router.get('/:id/reviews', async (req, res, next) => {
+router.get('/:id/reviews', can('documents:view'), async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
     if (!document) return undefined;
@@ -979,7 +982,7 @@ router.get('/:id/reviews', async (req, res, next) => {
   }
 });
 
-router.post('/:id/reviews', async (req, res, next) => {
+router.post('/:id/reviews', can('documents:add'), async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
     if (!document) return undefined;
@@ -1053,7 +1056,7 @@ router.post('/:id/reviews', async (req, res, next) => {
 
 // --- history -----------------------------------------------------------------
 
-router.get('/:id/versions', async (req, res, next) => {
+router.get('/:id/versions', can('documents:view'), async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
     if (!document) return undefined;
@@ -1070,7 +1073,7 @@ router.get('/:id/versions', async (req, res, next) => {
   }
 });
 
-router.get('/:id/versions/:version', async (req, res, next) => {
+router.get('/:id/versions/:version', can('documents:view'), async (req, res, next) => {
   try {
     const document = await loadDocument(req, res);
     if (!document) return undefined;
@@ -1094,7 +1097,7 @@ router.get('/:id/versions/:version', async (req, res, next) => {
 // Putting an old version back is an ordinary edit, which is the point: it
 // writes a version row of its own, so going back is as visible as the change
 // that caused it.
-router.post('/:id/versions/:version/restore', async (req, res, next) => {
+router.post('/:id/versions/:version/restore', can('documents:add'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');

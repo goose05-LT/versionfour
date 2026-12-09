@@ -2,10 +2,12 @@
 // calls one function and shapes the answer.
 
 import express from 'express';
+import { anyone } from './guards.js';
 
 import config from '../config.js';
 import * as signIn from './signIn.js';
 import { publicUser } from '../stores/userStore.js';
+import * as accessLevelStore from '../stores/accessLevelStore.js';
 import * as userStore from '../stores/userStore.js';
 import { safeRedirect } from '../domain/oidcClaims.js';
 
@@ -19,7 +21,7 @@ function signInProblemPage(res, message, status = 401) {
 }
 
 // Where the browser is sent to start an Entra sign in.
-router.get('/signin', async (req, res, next) => {
+router.get('/signin', anyone(), async (req, res, next) => {
   try {
     if (req.user) return res.redirect(safeRedirect(req.query.next, '/'));
     const { url } = await signIn.beginEntraSignIn(req, {
@@ -35,7 +37,7 @@ router.get('/signin', async (req, res, next) => {
   }
 });
 
-router.get('/callback', async (req, res, next) => {
+router.get('/callback', anyone(), async (req, res, next) => {
   try {
     if (req.query.error) {
       // Entra said no before we ever saw a code.
@@ -60,7 +62,7 @@ router.get('/callback', async (req, res, next) => {
 });
 
 // The break-glass path. Password, then a code, always.
-router.post('/password', async (req, res, next) => {
+router.post('/password', anyone(), async (req, res, next) => {
   try {
     const result = await signIn.beginPasswordSignIn(req, {
       tenantId: req.tenantId,
@@ -80,7 +82,7 @@ router.post('/password', async (req, res, next) => {
   }
 });
 
-router.post('/totp', async (req, res, next) => {
+router.post('/totp', anyone(), async (req, res, next) => {
   try {
     const { user } = await signIn.completeTotp(req, res, {
       challengeId: req.body?.challengeId,
@@ -95,7 +97,7 @@ router.post('/totp', async (req, res, next) => {
   }
 });
 
-router.post('/signout', async (req, res, next) => {
+router.post('/signout', anyone(), async (req, res, next) => {
   try {
     await signIn.signOut(req, res);
     return res.json({ ok: true });
@@ -105,7 +107,7 @@ router.post('/signout', async (req, res, next) => {
 });
 
 // Who the browser is talking as, and what the sign in screen may offer.
-router.get('/me', async (req, res, next) => {
+router.get('/me', anyone(), async (req, res, next) => {
   try {
     if (!req.user) {
       return res.status(401).json({
@@ -116,8 +118,18 @@ router.get('/me', async (req, res, next) => {
       });
     }
     const full = await userStore.findById(req.user.tenantId, req.user.id);
+    const level = await accessLevelStore.findByKey(req.user.tenantId, req.user.accessLevel);
     return res.json({
-      user: publicUser(full),
+      user: {
+        ...publicUser(full),
+        accessLevelName: level?.name ?? req.user.accessLevel,
+        // What this account may do, so the screen draws the buttons
+        // that will actually work. Hiding is not access control and
+        // this is not pretending to be: every one of these is checked
+        // again at the route. It is here so somebody is not offered a
+        // button that answers 404.
+        permissions: level?.permissions ?? [],
+      },
       session: {
         authMethod: req.session.authMethod,
         expiresAt: req.session.expiresAt,

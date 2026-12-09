@@ -14,11 +14,13 @@ import config, { validate } from './config.js';
 import { closePool, ping } from './db.js';
 import { migrate } from './migrate.js';
 import { attachSession } from './auth/sessions.js';
+import { anyone } from './auth/guards.js';
 import { attachEntitlement } from './auth/entitlement.js';
 import { attachAuditor } from './audit/auditService.js';
 import authRoutes from './auth/routes.js';
 import auditRoutes from './audit/routes.js';
 import userRoutes from './users/routes.js';
+import accessLevelRoutes from './users/accessLevelRoutes.js';
 import clientRoutes from './clients/routes.js';
 import connectorRoutes from './connectors/routes.js';
 import registrarRoutes from './registrar/routes.js';
@@ -192,7 +194,7 @@ export function createApp({ tenant = currentTenant } = {}) {
 
   // No database, no session, no audit. It answers what this process knows
   // about itself and nothing about anybody's data.
-  app.get('/healthz', async (_req, res) => {
+  app.get('/healthz', anyone(), async (_req, res) => {
     const health = {
       ok: true,
       service: 'versionfour',
@@ -220,6 +222,7 @@ export function createApp({ tenant = currentTenant } = {}) {
   app.use('/auth', authRoutes);
   app.use('/api/audit', auditRoutes);
   app.use('/api/users', userRoutes);
+  app.use('/api/access-levels', accessLevelRoutes);
   app.use('/api/clients', clientRoutes);
   app.use('/api/connectors', connectorRoutes);
   app.use('/api/registrar', registrarRoutes);
@@ -264,7 +267,7 @@ export function createApp({ tenant = currentTenant } = {}) {
 
   // Anything not an API path falls through to the single page app, which
   // decides whether to show the sign in screen.
-  app.get(/^(?!\/api\/).*/, (req, res, next) => {
+  app.get(/^(?!\/api\/).*/, anyone(), (req, res, next) => {
     if (req.method !== 'GET') return next();
     // A file that is not there is not the app. See below.
     if (req.path.startsWith('/logos/')) return res.status(404).end();

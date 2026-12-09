@@ -6,7 +6,7 @@ import express from 'express';
 import * as linkStore from '../stores/linkStore.js';
 import * as documentStore from '../stores/documentStore.js';
 import { validateLink, SUBJECTS, KINDS } from '../domain/links.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse, unrestricted } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -37,7 +37,7 @@ function handle(err, res, next) {
 
 // What a link can be, so the picker is drawn from the rules rather than a
 // second list in the browser that has to be kept in step.
-router.get('/kinds', async (req, res) => res.json({ kinds: KINDS, subjects: SUBJECTS }));
+router.get('/kinds', can('links:view'), async (req, res) => res.json({ kinds: KINDS, subjects: SUBJECTS }));
 
 // Every link of one kind of subject, in one call.
 //
@@ -49,7 +49,7 @@ router.get('/kinds', async (req, res) => res.json({ kinds: KINDS, subjects: SUBJ
 // Before /:subjectType/:subjectId, which is two segments, so there is
 // no clash. Declared here because the next person will add a one
 // segment route and wonder.
-router.get('/:subjectType', async (req, res, next) => {
+router.get('/:subjectType', can('links:view'), async (req, res, next) => {
   try {
     const { subjectType } = req.params;
     if (!SUBJECT_SET.has(subjectType)) {
@@ -72,7 +72,7 @@ router.get('/:subjectType', async (req, res, next) => {
   }
 });
 
-router.get('/:subjectType/:subjectId', async (req, res, next) => {
+router.get('/:subjectType/:subjectId', can('links:view'), async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) {
@@ -88,7 +88,7 @@ router.get('/:subjectType/:subjectId', async (req, res, next) => {
   }
 });
 
-router.post('/:subjectType/:subjectId', requireAdmin, async (req, res, next) => {
+router.post('/:subjectType/:subjectId', can('links:add'), async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
     // Never trust a computed value from the client: the shape that gets
@@ -117,7 +117,7 @@ router.post('/:subjectType/:subjectId', requireAdmin, async (req, res, next) => 
   }
 });
 
-router.delete('/:id', requireAdmin, async (req, res, next) => {
+router.delete('/:id', can('links:delete'), async (req, res, next) => {
   try {
     await linkStore.remove(req.user.tenantId, req.params.id);
     await req.audit({

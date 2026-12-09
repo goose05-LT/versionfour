@@ -24,7 +24,7 @@ import {
 } from '../domain/assetFields.js';
 import { RELATIONS, validateRelationship, describeFor } from '../domain/assetLinks.js';
 import { resolveFieldValue } from '../domain/assetFieldSources.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -46,7 +46,7 @@ function handle(err, res, next) {
   return next(err);
 }
 
-router.get('/types', async (req, res, next) => {
+router.get('/types', can('assets:view'), async (req, res, next) => {
   try {
     return res.json({ types: await assetService.listTypes(req.user.tenantId) });
   } catch (err) {
@@ -66,7 +66,7 @@ async function sectionIdFrom(req) {
   return section ? section.id : false;
 }
 
-router.post('/types', requireAdmin, async (req, res, next) => {
+router.post('/types', can('assets:setup'), async (req, res, next) => {
   try {
     const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
     if (name === '') return res.status(400).json({ error: 'A type needs a name' });
@@ -110,7 +110,7 @@ router.post('/types', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/types/:id', requireAdmin, async (req, res, next) => {
+router.patch('/types/:id', can('assets:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -142,7 +142,7 @@ router.patch('/types/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/types/:id', requireAdmin, async (req, res, next) => {
+router.delete('/types/:id', can('assets:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -167,7 +167,7 @@ router.delete('/types/:id', requireAdmin, async (req, res, next) => {
 // Writable by an administrator, because it changes the shape of the page
 // for every client at once.
 
-router.get('/sections', async (req, res, next) => {
+router.get('/sections', can('assets:view'), async (req, res, next) => {
   try {
     return res.json({
       sections: await assetTypeStore.listSections(req.user.tenantId),
@@ -178,7 +178,7 @@ router.get('/sections', async (req, res, next) => {
   }
 });
 
-router.post('/sections', requireAdmin, async (req, res, next) => {
+router.post('/sections', can('assets:setup'), async (req, res, next) => {
   try {
     const name = String(req.body?.name ?? '').replace(/\s+/g, ' ').trim();
     if (name === '') return res.status(400).json({ error: 'A section needs a name' });
@@ -218,7 +218,7 @@ router.post('/sections', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/sections/:id', requireAdmin, async (req, res, next) => {
+router.patch('/sections/:id', can('assets:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -248,7 +248,7 @@ router.patch('/sections/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/sections/:id', requireAdmin, async (req, res, next) => {
+router.delete('/sections/:id', can('assets:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -267,7 +267,7 @@ router.delete('/sections/:id', requireAdmin, async (req, res, next) => {
 });
 
 // The mapping worklist, and confirming one.
-router.get('/mappings', requireAdmin, async (req, res, next) => {
+router.get('/mappings', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.mappingView(req.user.tenantId));
   } catch (err) {
@@ -275,7 +275,7 @@ router.get('/mappings', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/mappings/:sourceId', requireAdmin, async (req, res, next) => {
+router.put('/mappings/:sourceId', can('assets:setup'), async (req, res, next) => {
   try {
     // null is a legitimate decision: back to unmapped.
     const assetTypeId = req.body?.assetTypeId ?? null;
@@ -292,7 +292,7 @@ router.put('/mappings/:sourceId', requireAdmin, async (req, res, next) => {
 // screen first, so this is a person deciding, not the rules deciding.
 // Excluding a type: a decision that it does not belong here. Different
 // from not having decided, and recorded as such.
-router.put('/mappings/:sourceId/exclude', requireAdmin, async (req, res, next) => {
+router.put('/mappings/:sourceId/exclude', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.excludeType(req, req.user.tenantId, {
       sourceId: req.params.sourceId,
@@ -304,7 +304,7 @@ router.put('/mappings/:sourceId/exclude', requireAdmin, async (req, res, next) =
   }
 });
 
-router.post('/mappings/accept-suggestions', requireAdmin, async (req, res, next) => {
+router.post('/mappings/accept-suggestions', can('assets:setup'), async (req, res, next) => {
   try {
     const only = Array.isArray(req.body?.only) ? req.body.only.map(String) : null;
     return res.json(await assetService.acceptSuggestions(req, req.user.tenantId, { only }));
@@ -313,7 +313,7 @@ router.post('/mappings/accept-suggestions', requireAdmin, async (req, res, next)
   }
 });
 
-router.get('/import/filter', requireAdmin, async (req, res, next) => {
+router.get('/import/filter', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.getFilter(req.user.tenantId));
   } catch (err) {
@@ -321,7 +321,7 @@ router.get('/import/filter', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/import/filter', requireAdmin, async (req, res, next) => {
+router.put('/import/filter', can('assets:setup'), async (req, res, next) => {
   try {
     const saved = await assetService.saveFilter(req.user.tenantId, req.body?.filter, {
       version: req.body?.version ?? null,
@@ -337,7 +337,7 @@ router.put('/import/filter', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/import/preview', requireAdmin, async (req, res, next) => {
+router.post('/import/preview', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.preview(req, req.user.tenantId));
   } catch (err) {
@@ -345,7 +345,7 @@ router.post('/import/preview', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/import/apply', requireAdmin, async (req, res, next) => {
+router.post('/import/apply', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.apply(req, req.user.tenantId));
   } catch (err) {
@@ -353,7 +353,7 @@ router.post('/import/apply', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.get('/summary', async (req, res, next) => {
+router.get('/summary', can('assets:view'), async (req, res, next) => {
   try {
     const [byType, totals, fields] = await Promise.all([
       assetStore.countsByType(req.user.tenantId, accessOf(req)),
@@ -378,7 +378,7 @@ router.get('/summary', async (req, res, next) => {
 // form from them. Changing them is an administrator's job: a field list
 // is a decision about what the whole tenant documents.
 
-router.get('/types/:id/fields', async (req, res, next) => {
+router.get('/types/:id/fields', can('assets:view'), async (req, res, next) => {
   try {
     return res.json({
       fields: await assetFieldStore.listForType(req.user.tenantId, req.params.id),
@@ -389,7 +389,7 @@ router.get('/types/:id/fields', async (req, res, next) => {
   }
 });
 
-router.post('/types/:id/fields', requireAdmin, async (req, res, next) => {
+router.post('/types/:id/fields', can('assets:setup'), async (req, res, next) => {
   try {
     const existing = await assetFieldStore.listForType(req.user.tenantId, req.params.id);
     const checked = validateField(req.body ?? {}, {
@@ -417,7 +417,7 @@ router.post('/types/:id/fields', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/fields/:id', requireAdmin, async (req, res, next) => {
+router.patch('/fields/:id', can('assets:setup'), async (req, res, next) => {
   try {
     // The key is never changed: it is what every value already typed is
     // stored under. Carried through from the body rather than taken from
@@ -440,7 +440,7 @@ router.patch('/fields/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/fields/:id', requireAdmin, async (req, res, next) => {
+router.delete('/fields/:id', can('assets:setup'), async (req, res, next) => {
   try {
     const removed = await assetFieldStore.remove(req.user.tenantId, req.params.id);
     await req.audit({
@@ -456,7 +456,7 @@ router.delete('/fields/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/types/:id/fields/order', requireAdmin, async (req, res, next) => {
+router.put('/types/:id/fields/order', can('assets:setup'), async (req, res, next) => {
   try {
     const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
     const moved = await assetFieldStore.reorder(req.user.tenantId, req.params.id, ids);
@@ -468,7 +468,7 @@ router.put('/types/:id/fields/order', requireAdmin, async (req, res, next) => {
 
 // --- one asset ---------------------------------------------------------------
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('assets:view'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     // A record belonging to a client the user cannot see returns the same
@@ -562,7 +562,7 @@ router.get('/:id', async (req, res, next) => {
 // The fields come next, through the editor that already exists, because
 // a creation form that asks for everything is a creation form nobody
 // finishes.
-router.post('/', async (req, res, next) => {
+router.post('/', can('assets:add'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
 
@@ -618,7 +618,7 @@ router.post('/', async (req, res, next) => {
   }
 });
 
-router.put('/:id/fields', async (req, res, next) => {
+router.put('/:id/fields', can('assets:edit'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
@@ -659,7 +659,7 @@ router.put('/:id/fields', async (req, res, next) => {
 
 // --- how one asset relates to another ---------------------------------------
 
-router.post('/:id/links', async (req, res, next) => {
+router.post('/:id/links', can('assets:add'), async (req, res, next) => {
   try {
     const from = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!from) return res.status(404).json({ error: 'not found' });
@@ -702,7 +702,7 @@ router.post('/:id/links', async (req, res, next) => {
   }
 });
 
-router.delete('/:id/links/:linkId', async (req, res, next) => {
+router.delete('/:id/links/:linkId', can('assets:delete'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
@@ -737,7 +737,7 @@ router.delete('/:id/links/:linkId', async (req, res, next) => {
 
 // Everything a person needs to fill the form in: the client's own assets
 // to point at, and the systems list.
-router.get('/:id/installations/options', async (req, res, next) => {
+router.get('/:id/installations/options', can('assets:view'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
@@ -764,7 +764,7 @@ router.get('/:id/installations/options', async (req, res, next) => {
   }
 });
 
-router.post('/:id/installations', async (req, res, next) => {
+router.post('/:id/installations', can('assets:add'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
@@ -819,7 +819,7 @@ router.post('/:id/installations', async (req, res, next) => {
 // Confirming is its own act and its own audit line. A correction to the
 // wording is not somebody having gone and checked, and the store keeps
 // those apart; this keeps the trail apart too.
-router.put('/:id/installations/:installationId', async (req, res, next) => {
+router.put('/:id/installations/:installationId', can('assets:edit'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
@@ -859,7 +859,7 @@ router.put('/:id/installations/:installationId', async (req, res, next) => {
   }
 });
 
-router.delete('/:id/installations/:installationId', async (req, res, next) => {
+router.delete('/:id/installations/:installationId', can('assets:delete'), async (req, res, next) => {
   try {
     const asset = await assetStore.findForDetail(req.user.tenantId, req.params.id);
     if (!asset) return res.status(404).json({ error: 'not found' });
@@ -900,7 +900,7 @@ async function installationsFor(req, asset) {
 // Serial Number fills ours is a decision about what the whole tenant
 // documents, not a preference.
 
-router.get('/types/:id/sources', requireAdmin, async (req, res, next) => {
+router.get('/types/:id/sources', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.fieldSourceView(req.user.tenantId, req.params.id));
   } catch (err) {
@@ -908,7 +908,7 @@ router.get('/types/:id/sources', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/sources/read', requireAdmin, async (req, res, next) => {
+router.post('/sources/read', can('assets:setup'), async (req, res, next) => {
   try {
     return res.json(await assetService.readFieldCatalogue(req, req.user.tenantId));
   } catch (err) {
@@ -916,7 +916,7 @@ router.post('/sources/read', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/fields/:id/source', requireAdmin, async (req, res, next) => {
+router.put('/fields/:id/source', can('assets:setup'), async (req, res, next) => {
   try {
     const sourceFieldId = String(req.body?.sourceFieldId ?? '').trim();
     if (sourceFieldId === '') {
@@ -932,7 +932,7 @@ router.put('/fields/:id/source', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/fields/:id/source', requireAdmin, async (req, res, next) => {
+router.delete('/fields/:id/source', can('assets:setup'), async (req, res, next) => {
   try {
     await assetService.unmapField(req, req.user.tenantId, req.params.id);
     return res.json({ ok: true });
@@ -942,7 +942,7 @@ router.delete('/fields/:id/source', requireAdmin, async (req, res, next) => {
 });
 
 // Add a field and map it in one step.
-router.post('/types/:id/fields/from-source', requireAdmin, async (req, res, next) => {
+router.post('/types/:id/fields/from-source', can('assets:setup'), async (req, res, next) => {
   try {
     const sourceFieldId = String(req.body?.sourceFieldId ?? '').trim();
     if (sourceFieldId === '') {

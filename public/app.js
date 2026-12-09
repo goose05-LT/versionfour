@@ -37,6 +37,11 @@ const state = {
   filterVersion: null,
   scheduleVersion: null,
   assetTypes: [],
+  // The levels this tenant has. Null rather than a list, because until
+  // the People screen has been opened we have not asked, and a picker
+  // falling back to the two built in levels is a different thing from a
+  // tenant that only has two.
+  accessLevels: null,
   // Null rather than an empty list, so "not fetched" and "this tenant
   // has none" are different states. See ensureSections.
   clientSections: null,
@@ -510,16 +515,56 @@ for (const link of document.querySelectorAll('header nav a[data-view]')) {
 // 09/12/2026: "there are roles that relate to what people hold versus the
 // versionfour role, which might need to be a different name."
 //
-// Two levels today. They are about to become several, assigned from the
-// Entra enterprise app, so every screen asks this one function rather
-// than writing the words out again.
+// The levels are rows now, not two words in this file, so they arrive
+// with the account. ACCESS_LEVELS is kept only as the fallback for a
+// screen drawn before /api/auth/me has answered.
 const ACCESS_LEVELS = [
   { key: 'admin', name: 'Administrator', blurb: 'Can set this platform up and change anything in it.' },
   { key: 'member', name: 'Member', blurb: 'Can read and write documentation, but not set the platform up.' },
 ];
 
 function accessLevelName(key) {
-  return ACCESS_LEVELS.find((level) => level.key === key)?.name ?? key ?? 'none';
+  if (key && key === state.user?.accessLevel && state.user?.accessLevelName) {
+    return state.user.accessLevelName;
+  }
+  return state.accessLevels?.find((level) => level.key === key)?.name
+    ?? ACCESS_LEVELS.find((level) => level.key === key)?.name
+    ?? key ?? 'none';
+}
+
+// What this account may do, asked the same way the server asks it.
+//
+// Glyn, 09/12/2026: "I think we will have other roles that determine
+// permissions around what they can add, edit or view or delete in this
+// platform."
+//
+// This draws buttons and nothing else. Every one of them is checked
+// again at the route, which answers 404 to somebody who may not: hiding
+// is not access control, and this is not pretending to be. It is here so
+// that a button somebody is offered is a button that works.
+function can(permission) {
+  const user = state.user;
+  if (!user) return false;
+  // The administrator level holds everything, including whatever is
+  // added after today, and holds it in code at both ends.
+  if (user.accessLevel === 'admin') return true;
+  return Array.isArray(user.permissions) && user.permissions.includes(permission);
+}
+
+// Is there anything behind the Admin link for this account?
+//
+// Drawing it for somebody who would find every screen behind it empty
+// is worse than not drawing it: they go looking for the thing they
+// were told to do and cannot tell whether it is missing or refused.
+// Anything that sets a kind of thing up, plus the two screens that
+// live only there.
+function canReachAdmin() {
+  if (state.user?.accessLevel === 'admin') return true;
+  const held = state.user?.permissions ?? [];
+  return held.some((key) => key.endsWith(':setup'))
+    || held.includes('people:view')
+    || held.includes('platform:view')
+    || held.includes('integrations:view');
 }
 
 // --- our own company --------------------------------------------------------
@@ -547,7 +592,7 @@ async function loadSelf() {
 
   // Absent is not empty. Nobody has created it, which is a different
   // fact from us having nothing documented, and the screen says which.
-  $('self-missing-detail').textContent = state.user?.accessLevel === 'admin'
+  $('self-missing-detail').textContent = can('clients:add')
     ? 'Nobody has created our own company yet. It is named after this tenant and can be renamed afterwards.'
     : 'Nobody has created our own company yet. An administrator can set it up.';
   missing.hidden = false;
@@ -702,7 +747,7 @@ async function loadClients() {
     } else {
       owner.append(text('span', 'nobody', 'muted'));
     }
-    if (state.user.accessLevel === 'admin') {
+    if (can('clients:edit')) {
       owner.classList.add('clickable');
       owner.addEventListener('click', () => editClientOwnership(client));
     }
@@ -721,7 +766,7 @@ async function loadClients() {
     tr.append(text('td', client.haloId ? `Halo ${client.haloId}` : 'hand entered', 'mono muted'));
 
     const actions = document.createElement('td');
-    if (state.user.accessLevel === 'admin') {
+    if (can('clients:delete')) {
       if (client.status === 'archived') {
         const restore = document.createElement('button');
         restore.className = 'small';
@@ -1244,7 +1289,7 @@ async function openTemplate(id) {
     ?? 'The Lindentech standard. Editing a step reaches every client who has not decided otherwise.';
   $('pd-start-run').hidden = true;
   const add = $('pd-add-step');
-  add.hidden = state.user.accessLevel !== 'admin';
+  add.hidden = !can('processes:setup');
   add.textContent = 'Add a standard step';
   add.onclick = () => addTemplateStep(id);
 
@@ -1313,7 +1358,7 @@ async function openClientProcess(id) {
     : `Following the standard "${result.process.templateName}". Only the differences are stored here.`;
 
   const add = $('pd-add-step');
-  add.hidden = state.user.accessLevel !== 'admin';
+  add.hidden = !can('processes:setup');
   add.textContent = 'Add a step for this client';
   add.onclick = () => addClientStep(id);
 
@@ -1327,7 +1372,7 @@ async function openClientProcess(id) {
   for (const step of result.steps) {
     if (step.origin !== 'removed') n += 1;
     host.append(stepCard(step, n, {
-      editable: state.user.accessLevel === 'admin',
+      editable: can('processes:setup'),
       onDecide: (s, action) => decideStep(id, s, action),
       onClear: (s) => clearDecision(id, s),
     }));
@@ -1689,7 +1734,7 @@ async function loadAssets() {
 
   const body = $('asset-type-rows');
   body.replaceChildren();
-  $('asset-type-add').hidden = state.user.accessLevel !== 'admin';
+  $('asset-type-add').hidden = !can('assets:setup');
 
   for (const type of state.assetTypes ?? []) {
     const tr = document.createElement('tr');
@@ -1704,7 +1749,7 @@ async function loadAssets() {
       fieldCount === 0 ? 'muted' : 'mono'));
 
     const actions = document.createElement('td');
-    if (state.user.accessLevel === 'admin') {
+    if (can('assets:setup')) {
       actions.append(cpButton('Fields', () => openTypeFields(type)));
       // Not "Rename" any more: the same dialog now says which section of
       // a client page the type appears in, which is a larger thing than
@@ -2798,7 +2843,7 @@ async function drawHaloMapping(card) {
       tr.append(synced);
 
       const action = document.createElement('td');
-      if (state.user?.accessLevel === 'admin') {
+      if (can('clients:setup')) {
         action.append(cpButton(row.haloId ? 'Change' : 'Join',
           () => openHaloLinkPicker(row, row.haloId, redraw)));
         if (row.haloId) {
@@ -4098,11 +4143,17 @@ $('audit-more').addEventListener('click', () => loadAudit());
 async function loadUsers() {
   if (!state.usersWired) {
     $('agents-sync-open').addEventListener('click', toggleAgentSync);
+    $('access-levels-open').addEventListener('click', openAccessLevels);
     state.usersWired = true;
   }
   const body = $('user-rows');
   let result;
   try {
+    // The levels come with the page rather than being written into the
+    // markup, so a level somebody invented this morning is in the
+    // picker this afternoon.
+    if (can('people:view')) await loadAccessLevels().catch(() => {});
+    fillAccessLevelPicker();
     result = await api('/api/users');
   } catch (err) {
     toast(err.message, 'bad');
@@ -4215,14 +4266,281 @@ async function loadUsers() {
 // two are deliberately edited in different places: a promotion at work
 // and a decision to trust somebody with the delete button are different
 // decisions, made by different people, on different days.
+// --- access levels ----------------------------------------------------------
+//
+// Glyn, 09/12/2026: "I think we will have other roles that determine
+// permissions around what they can add, edit or view or delete in this
+// platform."
+//
+// The catalogue of areas and verbs comes from the server with the levels,
+// so this file never holds a list of what the permissions are. A new area
+// appears here the day it appears in domain/permissions.js.
+
+// The picker on the create form. Falls back to the two levels that have
+// always existed, so the form is never a select with nothing in it.
+function fillAccessLevelPicker() {
+  const select = $('new-role');
+  if (!select) return;
+  const levels = state.accessLevels ?? ACCESS_LEVELS;
+  select.replaceChildren();
+  for (const level of levels) {
+    const option = document.createElement('option');
+    option.value = level.key;
+    option.textContent = level.name;
+    if (level.key === 'member') option.selected = true;
+    select.append(option);
+  }
+}
+
+async function loadAccessLevels() {
+  const result = await api('/api/access-levels');
+  state.accessLevels = result.levels;
+  return result;
+}
+
+async function openAccessLevels() {
+  let result;
+  try {
+    result = await loadAccessLevels();
+  } catch (err) {
+    toast(err.message, 'bad');
+    return;
+  }
+
+  const body = document.createElement('div');
+  body.append(text('p',
+    'What an account may do here. Not the roles somebody holds: those are a '
+    + 'job, they are set further down the People page, and they are what the '
+    + 'RACI names.', 'muted'));
+
+  const mayEdit = can('people:setup');
+
+  for (const level of result.levels) {
+    const card = document.createElement('div');
+    card.className = 'card';
+
+    const head = document.createElement('div');
+    head.className = 'page-head';
+    head.append(text('h3', level.name));
+
+    // How many people are on it, said before anybody changes it. The
+    // question asked halfway through narrowing a level is always "who is
+    // this about to affect", and by then the screen has moved on.
+    head.append(text('span',
+      level.held === 0
+        ? 'nobody is on this level'
+        : `${level.held} account${level.held === 1 ? '' : 's'}`,
+      level.held === 0 ? 'chip muted' : 'chip'));
+    if (level.builtIn) head.append(text('span', 'built in', 'chip muted'));
+    card.append(head);
+
+    card.append(text('p', level.key, 'mono muted small'));
+    // The level that holds everything says so in its own words below.
+    // Printing the stored description as well said it twice, in two
+    // slightly different ways, which reads as two facts.
+    if (level.description && !level.holdsEverything) {
+      card.append(text('p', level.description, 'muted'));
+    }
+
+    if (level.holdsEverything) {
+      // Absent is not empty. This level has no permission rows at all,
+      // and here that means everything rather than nothing, which is
+      // exactly the kind of thing a screen must not leave to a guess.
+      card.append(text('p',
+        'Everything, including anything added to VersionFour later. That is '
+        + 'held in code rather than as a list of ticks, so a new area is never '
+        + 'missing from it, and it cannot be narrowed.', 'muted'));
+    } else {
+      card.append(text('p',
+        `${level.summary.held} of ${level.summary.total} permissions.`, 'muted small'));
+      card.append(permissionGrid(result.catalogue, level.permissions, false));
+      if (mayEdit) {
+        const bar = document.createElement('div');
+        bar.className = 'toolbar';
+        bar.append(cpButton('Change what it may do',
+          () => editLevelPermissions(level, result.catalogue)));
+        if (!level.builtIn) bar.append(cpButton('Remove', () => removeLevel(level)));
+        card.append(bar);
+      }
+    }
+    body.append(card);
+  }
+
+  if (mayEdit) {
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const add = text('button', 'New level', 'primary');
+    add.type = 'button';
+    add.addEventListener('click', () => newLevel(result.catalogue));
+    actions.append(add);
+    body.append(actions);
+  }
+
+  openModal('Access levels', body);
+}
+
+// The ticks. Read only when `editable` is false, which is how a level
+// looks to somebody who may see it and not change it.
+function permissionGrid(catalogue, held, editable) {
+  const have = new Set(held ?? []);
+  const wrap = document.createElement('div');
+  wrap.className = 'permission-grid';
+
+  let group = null;
+  for (const area of catalogue.areas) {
+    if (area.group !== group) {
+      group = area.group;
+      wrap.append(text('h4', group, 'permission-group'));
+    }
+    const row = document.createElement('div');
+    row.className = 'permission-area';
+    row.append(text('strong', area.name));
+    if (area.blurb) row.append(text('p', area.blurb, 'muted small'));
+
+    const ticks = document.createElement('div');
+    ticks.className = 'permission-verbs';
+    for (const verb of area.verbs) {
+      const key = `${area.key}:${verb}`;
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = have.has(key);
+      box.disabled = !editable;
+      box.dataset.permission = key;
+      label.append(box, text('span', catalogue.verbWords[verb] ?? verb));
+      ticks.append(label);
+    }
+    row.append(ticks);
+    wrap.append(row);
+  }
+  return wrap;
+}
+
+function ticked(grid) {
+  return [...grid.querySelectorAll('input[type="checkbox"]')]
+    .filter((box) => box.checked)
+    .map((box) => box.dataset.permission);
+}
+
+function editLevelPermissions(level, catalogue) {
+  const body = document.createElement('div');
+  body.append(text('p',
+    `What an account on ${level.name} may do. Every one of these is checked `
+    + 'again on the server, so a box left unticked is a 404 and not only a '
+    + 'hidden button.', 'muted'));
+
+  const grid = permissionGrid(catalogue, level.permissions, true);
+  body.append(grid);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      await api(`/api/access-levels/${level.id}`, {
+        method: 'PATCH',
+        body: { version: level.version, permissions: ticked(grid) },
+      });
+      closeModal();
+      toast(`${level.name} saved`, 'good');
+      await openAccessLevels();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(level.name, body);
+}
+
+function newLevel(catalogue) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const nameWrap = document.createElement('label');
+  nameWrap.append(text('span', 'Name'));
+  const name = document.createElement('input');
+  name.type = 'text';
+  name.placeholder = 'Service desk';
+  nameWrap.append(name);
+  body.append(nameWrap);
+
+  const keyWrap = document.createElement('label');
+  keyWrap.append(text('span', 'Key'));
+  const key = document.createElement('input');
+  key.type = 'text';
+  key.placeholder = 'service_desk';
+  keyWrap.append(key);
+  body.append(keyWrap);
+  // Said before it is typed, not after it is wrong. The key is matched
+  // against the enterprise app role in Entra, so it is an interface, and
+  // changing it later is a migration rather than a rename.
+  body.append(text('p',
+    'The key is what an Entra enterprise app role is matched against, so it is '
+    + 'worth settling now: it cannot be changed afterwards.', 'muted small'));
+
+  const descWrap = document.createElement('label');
+  descWrap.append(text('span', 'What it is for'));
+  const desc = document.createElement('input');
+  desc.type = 'text';
+  descWrap.append(desc);
+  body.append(descWrap);
+
+  const grid = permissionGrid(catalogue, [], true);
+  body.append(grid);
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Create', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    try {
+      await api('/api/access-levels', {
+        method: 'POST',
+        body: {
+          name: name.value.trim(),
+          key: key.value.trim().toLowerCase(),
+          description: desc.value.trim() || null,
+          permissions: ticked(grid),
+        },
+      });
+      closeModal();
+      toast('Level created', 'good');
+      await openAccessLevels();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal('New access level', body);
+}
+
+async function removeLevel(level) {
+  const sure = window.confirm(
+    `Remove ${level.name}? Any account still on it would have nowhere to be, `
+    + 'so this is refused while anybody holds it.',
+  );
+  if (!sure) return;
+  try {
+    await api(`/api/access-levels/${level.id}?version=${level.version}`, { method: 'DELETE' });
+    toast(`${level.name} removed`, 'good');
+    await openAccessLevels();
+  } catch (err) {
+    toast(err.message, 'bad');
+  }
+}
+
 function editAccessLevel(user) {
   const body = document.createElement('div');
   body.className = 'form';
 
+  const levels = state.accessLevels ?? ACCESS_LEVELS;
   const wrap = document.createElement('label');
   wrap.append(text('span', 'Access level'));
   const select = document.createElement('select');
-  for (const level of ACCESS_LEVELS) {
+  for (const level of levels) {
     const option = document.createElement('option');
     option.value = level.key;
     option.textContent = level.name;
@@ -4232,8 +4550,17 @@ function editAccessLevel(user) {
   wrap.append(select);
   body.append(wrap);
 
-  for (const level of ACCESS_LEVELS) {
-    body.append(text('p', `${level.name}: ${level.blurb}`, 'muted small'));
+  // What each one actually means, beside the picker rather than behind
+  // another screen. Somebody choosing a level is deciding what a
+  // colleague can delete, and the words for that should be in front of
+  // them while they decide.
+  for (const level of levels) {
+    const summary = level.holdsEverything
+      ? 'everything, including anything added later'
+      : level.description
+        ?? level.blurb
+        ?? `${level.summary?.held ?? 0} of ${level.summary?.total ?? 0} permissions`;
+    body.append(text('p', `${level.name}: ${summary}`, 'muted small'));
   }
   body.append(text('p',
     user.roles?.length
@@ -4692,12 +5019,15 @@ async function start() {
 
   await checkBuild();
 
-  const isAdmin = payload.user.accessLevel === 'admin';
-  // Every admin-only control, not just the nav ones. Scoping this to the nav
-  // meant the New standard process button was never drawn for anybody, so
-  // the screen looked finished while the only way in was missing.
-  for (const button of document.querySelectorAll('[data-admin]')) {
-    button.hidden = !isAdmin;
+  // Every permission-gated control, not just the nav ones. Scoping this
+  // to the nav meant the New standard process button was never drawn for
+  // anybody, so the screen looked finished while the only way in was
+  // missing. Each one names the permission its route checks, so a level
+  // somebody invents next month draws the right buttons without this
+  // file being touched.
+  for (const el of document.querySelectorAll('[data-can]')) {
+    const wanted = el.dataset.can;
+    el.hidden = wanted === 'the-admin-section' ? !canReachAdmin() : !can(wanted);
   }
 
   renderAccount(payload);
@@ -5019,7 +5349,7 @@ async function openStandard(id) {
   const body = document.createElement('div');
   body.className = 'form';
 
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('standards:edit');
 
   const rows = [
     ['Why we hold it', 'why', standard.why],
@@ -5863,7 +6193,7 @@ async function loadPlans() {
           td.append(text('span', cadenceWord(cell.cadence), 'detail cadence'));
         }
         if (cell.decided && cell.detail) td.append(text('span', cell.detail, 'detail'));
-        if (state.user?.accessLevel === 'admin') {
+        if (can('plans:edit')) {
           td.classList.add('clickable');
           td.addEventListener('click', () => editCell(cell.planId, row, cell));
         }
@@ -6794,7 +7124,7 @@ async function openOnboardingTemplate(id) {
     body.append(card);
   }
 
-  if (state.user?.accessLevel === 'admin') {
+  if (can('onboarding:setup')) {
     const actions = document.createElement('div');
     actions.className = 'modal-actions';
     const add = text('button', 'Add a step');
@@ -7157,7 +7487,7 @@ async function openInclusion(featureId) {
 
   const { content, described, links, plans } = result;
   const feature = { ...result.feature, planGroups: result.planGroups ?? [] };
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('plans:edit');
   const body = document.createElement('div');
 
   if (feature.description) body.append(text('p', feature.description, 'muted'));
@@ -9053,7 +9383,7 @@ function reopenSubject(subjectType, subjectId) {
 // asking again here would be two places to keep in step.
 async function renderAccountability(holder, subjectType, subjectId, { onChange, hide = [], instead = null, reopen = true } = {}) {
   holder.replaceChildren();
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('responsibilities:setup');
   const hidden = new Set(hide);
 
   let result;
@@ -9949,7 +10279,7 @@ async function renderRoles() {
     return toast(err.message, 'bad');
   }
 
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('responsibilities:setup');
   const body = document.createElement('div');
   body.append(text('h2', 'Roles'));
   body.append(text('p',
@@ -10163,7 +10493,7 @@ async function renderTeams() {
     return;
   }
 
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('responsibilities:setup');
   const body = document.createElement('div');
   body.append(text('h2', 'Teams'));
   body.append(text('p',
@@ -10363,7 +10693,7 @@ async function renderSystems() {
   const catalogue = await systemCatalogue();
   const { systems, types, teams } = catalogue;
 
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('responsibilities:setup');
   const mine = state.systemsFilter;
   const body = document.createElement('div');
   body.append(text('h2', 'Systems'));
@@ -10777,7 +11107,7 @@ async function drawLinks(holder, subjectType, subjectId, {
   intro = null, onChange = null, empty = null,
 } = {}) {
   holder.replaceChildren();
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('links:add');
 
   let links;
   try {
@@ -12116,7 +12446,7 @@ async function renderClientOverview(pane, data) {
     ['Technical Account Manager', client.tamName ?? 'nobody',
       client.tamName ? '' : 'muted'],
   ]));
-  if (state.user.accessLevel === 'admin') {
+  if (can('clients:edit')) {
     const actions = document.createElement('div');
     actions.className = 'toolbar';
     actions.append(cpButton('Change', () => editClientOwnership(
@@ -12152,7 +12482,7 @@ async function renderClientOverview(pane, data) {
   // not access control either way: the server decides, and the screen
   // says which answer it gave.
   const halo = (data.integrations?.rows ?? []).find((row) => row.provider === 'halo');
-  const admin = state.user?.accessLevel === 'admin';
+  const admin = can('clients:setup');
   if (!halo) {
     from.append(text('p',
       'This screen could not work out whether Halo is connected, so it is not offering to join this client to anything.',
@@ -14615,7 +14945,7 @@ async function documentRelated(rail, doc, editing) {
         if (link.systemRetiredAt) row.append(text('span', 'retired', 'chip'));
       }
 
-      if (editing && state.user?.accessLevel === 'admin') {
+      if (editing && can('responsibilities:setup')) {
         row.append(cpButton('Remove', async () => {
           try {
             await api(`/api/links/${link.id}`, { method: 'DELETE' });
@@ -14630,7 +14960,7 @@ async function documentRelated(rail, doc, editing) {
     holder.append(card);
   }
 
-  if (editing && state.user?.accessLevel === 'admin') {
+  if (editing && can('responsibilities:setup')) {
     const bar = document.createElement('div');
     bar.className = 'toolbar';
     bar.append(cpButton('Link this to something', () => {
@@ -16544,7 +16874,7 @@ function renderClientIntegrations(pane, data) {
   // Read here, not in the loop: the loop has a local `state` of its own
   // for the chip, which shadows the application's. That cost a round of
   // "why is the button not drawn", so it is worth the line.
-  const isAdmin = state.user?.accessLevel === 'admin';
+  const isAdmin = can('clients:setup');
   const self = data.client?.isSelf === true;
 
   const head = cpCard(null);
@@ -19791,7 +20121,7 @@ async function openClientSecurity(clientId, pane, areaKey = null) {
   const title = document.createElement('div');
   title.className = 'page-head';
   title.append(text('h2', only ? only.name : 'Security'));
-  if (state.user?.accessLevel === 'admin') {
+  if (can('security:setup')) {
     title.append(cpButton('Edit the headings', () => editSecurityShape(again), 'small'));
   }
   head.append(title);

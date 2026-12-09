@@ -6,7 +6,7 @@ import * as standardStore from '../stores/standardStore.js';
 import * as standardSignalStore from '../stores/standardSignalStore.js';
 import * as standardService from './standardService.js';
 import { SIGNALS, signalFor, validateRule } from '../domain/standardSignals.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
@@ -28,7 +28,7 @@ const RATINGS = new Set(['satisfactory', 'needs_attention', 'at_risk', 'not_appl
 
 // --- technology domains -----------------------------------------------------
 
-router.get('/domains', async (req, res, next) => {
+router.get('/domains', can('standards:view'), async (req, res, next) => {
   try {
     const domains = await standardStore.listDomains(req.user.tenantId);
     await req.audit({ action: Actions.DOMAINS_READ, outcome: 'ok', detail: { count: domains.length } });
@@ -38,7 +38,7 @@ router.get('/domains', async (req, res, next) => {
   }
 });
 
-router.post('/domains', requireAdmin, async (req, res, next) => {
+router.post('/domains', can('standards:add'), async (req, res, next) => {
   try {
     const { key, name } = req.body ?? {};
     if (!key || !name) return bad(res, 'key and name are required');
@@ -54,7 +54,7 @@ router.post('/domains', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/domains/:id', requireAdmin, async (req, res, next) => {
+router.patch('/domains/:id', can('standards:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -69,7 +69,7 @@ router.patch('/domains/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/domains/:id', requireAdmin, async (req, res, next) => {
+router.delete('/domains/:id', can('standards:delete'), async (req, res, next) => {
   try {
     await standardStore.deleteDomain(req.user.tenantId, req.params.id);
     await req.audit({
@@ -84,7 +84,7 @@ router.delete('/domains/:id', requireAdmin, async (req, res, next) => {
 
 // --- the standards library --------------------------------------------------
 
-router.get('/', async (req, res, next) => {
+router.get('/', can('standards:view'), async (req, res, next) => {
   try {
     const standards = await standardStore.listStandards(req.user.tenantId, {
       domainId: req.query.domainId ?? null,
@@ -96,7 +96,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('standards:view'), async (req, res, next) => {
   try {
     const standard = await standardStore.findStandard(req.user.tenantId, req.params.id);
     if (!standard) return res.status(404).json({ error: 'not found' });
@@ -111,7 +111,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.post('/', requireAdmin, async (req, res, next) => {
+router.post('/', can('standards:add'), async (req, res, next) => {
   try {
     const { domainId, key, title } = req.body ?? {};
     if (!domainId || !key || !title) return bad(res, 'domainId, key and title are required');
@@ -127,7 +127,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/:id', requireAdmin, async (req, res, next) => {
+router.patch('/:id', can('standards:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -148,7 +148,7 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/:id', requireAdmin, async (req, res, next) => {
+router.delete('/:id', can('standards:delete'), async (req, res, next) => {
   try {
     await standardStore.deleteStandard(req.user.tenantId, req.params.id);
     await req.audit({
@@ -164,7 +164,7 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
 // What each system has declared it can measure, and which standard
 // each one is already answering. Read by the screen that maps them,
 // so the catalogue is never typed twice.
-router.get('/signals/catalogue', async (req, res, next) => {
+router.get('/signals/catalogue', can('standards:view'), async (req, res, next) => {
   try {
     return res.json({
       signals: SIGNALS.map((signal) => ({
@@ -184,7 +184,7 @@ router.get('/signals/catalogue', async (req, res, next) => {
 });
 
 // Which measurement answers this standard, and what counts as met.
-router.put('/:id/signal', requireAdmin, async (req, res, next) => {
+router.put('/:id/signal', can('standards:edit'), async (req, res, next) => {
   try {
     const { source, signalKey, rule } = req.body ?? {};
     const signal = signalFor(source, signalKey);
@@ -214,7 +214,7 @@ router.put('/:id/signal', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/:id/signal', requireAdmin, async (req, res, next) => {
+router.delete('/:id/signal', can('standards:delete'), async (req, res, next) => {
   try {
     const removed = await standardSignalStore.clearForStandard(req.user.tenantId, req.params.id);
     await req.audit({
@@ -230,7 +230,7 @@ router.delete('/:id/signal', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/:id/links', requireAdmin, async (req, res, next) => {
+router.post('/:id/links', can('standards:add'), async (req, res, next) => {
   try {
     const { kind, label } = req.body ?? {};
     if (!kind || !label) return bad(res, 'kind and label are required');
@@ -250,7 +250,7 @@ router.post('/:id/links', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/links/:id', requireAdmin, async (req, res, next) => {
+router.delete('/links/:id', can('standards:delete'), async (req, res, next) => {
   try {
     await standardStore.removeLink(req.user.tenantId, req.params.id);
     return res.json({ ok: true });

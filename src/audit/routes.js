@@ -5,12 +5,12 @@
 import express from 'express';
 
 import * as auditStore from '../stores/auditStore.js';
-import { requireAdmin } from '../auth/guards.js';
+import { can } from '../auth/guards.js';
 import { Actions } from './auditService.js';
 
 const router = express.Router();
 
-router.get('/', requireAdmin, async (req, res, next) => {
+router.get('/', can('platform:view'), async (req, res, next) => {
   try {
     const filters = {
       limit: Number.parseInt(req.query.limit ?? '100', 10),

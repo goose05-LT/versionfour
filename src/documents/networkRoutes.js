@@ -6,7 +6,7 @@ import express from 'express';
 import * as networkStore from '../stores/networkStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import * as siteStore from '../stores/siteStore.js';
-import { requireAuth } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import { KINDS, validate, describe, conflicts, coverage, groupBySite } from '../domain/networks.js';
@@ -22,9 +22,9 @@ function handle(err, res, next) {
   return next(err);
 }
 
-router.get('/kinds', (req, res) => res.json({ kinds: KINDS }));
+router.get('/kinds', can('networks:view'), (req, res) => res.json({ kinds: KINDS }));
 
-router.get('/clients/:clientId', async (req, res, next) => {
+router.get('/clients/:clientId', can('networks:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -66,7 +66,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
   }
 });
 
-router.post('/clients/:clientId', async (req, res, next) => {
+router.post('/clients/:clientId', can('networks:add'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -92,7 +92,7 @@ router.post('/clients/:clientId', async (req, res, next) => {
   }
 });
 
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', can('networks:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });
@@ -118,7 +118,7 @@ router.patch('/:id', async (req, res, next) => {
   }
 });
 
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', can('networks:delete'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });

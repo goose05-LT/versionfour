@@ -13,17 +13,17 @@
 import express from 'express';
 
 import * as hostingService from './hostingService.js';
-import { requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf } from '../auth/entitlement.js';
 
 const router = express.Router();
 
-router.use(requireAdmin);
+router.use(requireAuth);
 
 // Served from the snapshot. The join against what we document is redone
 // every time, because that side changes the moment somebody writes a
 // domain down; only the server's own answer is held.
-router.get('/whm/preview', async (req, res, next) => {
+router.get('/whm/preview', can('domains:view'), async (req, res, next) => {
   try {
     const result = await hostingService.preview(req, req.user.tenantId, {
       access: accessOf(req),
@@ -44,7 +44,7 @@ router.get('/whm/preview', async (req, res, next) => {
 // it parses every zone file on it. A read that costs that should be
 // something a person chose, visible in the audit log as its own act, and
 // never something a refresh of the browser does forty times a day.
-router.post('/whm/read-again', async (req, res, next) => {
+router.post('/whm/read-again', can('domains:edit'), async (req, res, next) => {
   try {
     const result = await hostingService.preview(req, req.user.tenantId, {
       access: accessOf(req),
@@ -62,7 +62,7 @@ router.post('/whm/read-again', async (req, res, next) => {
 // on the same records are untouched, and so is anything a person typed:
 // a hand-written value still wins on screen and raises a conflict rather
 // than being overwritten.
-router.post('/whm/refresh', async (req, res, next) => {
+router.post('/whm/refresh', can('domains:edit'), async (req, res, next) => {
   try {
     const result = await hostingService.refreshDomains(req, req.user.tenantId, {
       access: accessOf(req),

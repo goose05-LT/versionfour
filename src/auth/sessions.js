@@ -95,6 +95,11 @@ export async function attachSession(req, res, next) {
     email: row.userEmail,
     name: row.userName,
     accessLevel: row.userAccessLevel,
+    // What that level lets them do, read with the session so no route
+    // has to go and ask. The administrator level stores nothing and is
+    // answered in code, which is why this can be empty and still mean
+    // everything. Ask through can() rather than reading it here.
+    permissions: row.userPermissions ?? [],
     status: row.userStatus,
     // The mode travels with the session. The clients it names are
     // fetched by attachEntitlement, and only when the mode is not

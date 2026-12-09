@@ -13,12 +13,12 @@ import { INTEGRATIONS, IMPORTS, IMPORTS_BY_KEY, importsFor, connectorFor, enable
 import * as settingsStore from '../stores/settingsStore.js';
 import { readiness, enabledImports, describeSetup } from '../domain/importReadiness.js';
 import { describeNext } from '../domain/syncSchedule.js';
-import { requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
 
-router.use(requireAdmin);
+router.use(requireAuth);
 
 // Has this import's own configuration been saved? One row per import,
 // looked up by the key that import's service uses, so there is no second
@@ -85,7 +85,7 @@ async function describeImport(tenantId, importRow) {
 }
 
 // The side nav: which integrations are configured, and what each one reads.
-router.get('/', async (req, res, next) => {
+router.get('/', can('integrations:view'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const configured = await connectorStore.listForDisplay(tenantId);
@@ -138,7 +138,7 @@ router.get('/', async (req, res, next) => {
 // up, because credentials and what to read are two different decisions and
 // squashing them into one form is how somebody ends up importing 29,878
 // contacts they never asked for.
-router.put('/integrations/:key/imports', async (req, res, next) => {
+router.put('/integrations/:key/imports', can('integrations:setup'), async (req, res, next) => {
   try {
     const integration = INTEGRATIONS.find((row) => row.key === req.params.key);
     if (!integration) return res.status(404).json({ error: 'not an integration' });
@@ -165,7 +165,7 @@ router.put('/integrations/:key/imports', async (req, res, next) => {
   }
 });
 
-router.get('/imports/:key', async (req, res, next) => {
+router.get('/imports/:key', can('integrations:view'), async (req, res, next) => {
   try {
     const importRow = IMPORTS_BY_KEY.get(req.params.key);
     if (!importRow) return res.status(404).json({ error: 'not an import' });
@@ -175,7 +175,7 @@ router.get('/imports/:key', async (req, res, next) => {
   }
 });
 
-router.put('/imports/:key/schedule', async (req, res, next) => {
+router.put('/imports/:key/schedule', can('integrations:edit'), async (req, res, next) => {
   try {
     const importRow = IMPORTS_BY_KEY.get(req.params.key);
     if (!importRow) return res.status(404).json({ error: 'not an import' });
@@ -200,7 +200,7 @@ router.put('/imports/:key/schedule', async (req, res, next) => {
 // A manual run, recorded the same way a scheduled one is. It is never
 // blocked by the day's claim: somebody pressing the button is not what the
 // once-per-day rule protects against.
-router.post('/imports/:key/run', async (req, res, next) => {
+router.post('/imports/:key/run', can('integrations:edit'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const importRow = IMPORTS_BY_KEY.get(req.params.key);

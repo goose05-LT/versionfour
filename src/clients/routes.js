@@ -18,7 +18,7 @@ import { describeClientIntegrations } from '../domain/clientIntegrations.js';
 import { CATALOGUE, getHaloConnector } from '../connectors/index.js';
 import * as importService from './clientImportService.js';
 import { ensureSelf } from '../provisioning/provisionService.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import { formatAddress } from '../domain/siteImport.js';
@@ -41,7 +41,7 @@ function handle(err, res, next) {
   return next(err);
 }
 
-router.get('/', async (req, res, next) => {
+router.get('/', can('clients:view'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const filters = {
@@ -101,7 +101,7 @@ router.get('/', async (req, res, next) => {
 
 // Who looks after a client. Kept apart from the Halo import on purpose: Halo
 // does not know about Lindentech's teams, so a sync must never clear this.
-router.patch('/:id/ownership', async (req, res, next) => {
+router.patch('/:id/ownership', can('clients:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });
@@ -141,7 +141,7 @@ router.patch('/:id/ownership', async (req, res, next) => {
 // Above /:id deliberately. These two must be matched before a single
 // segment is taken for an id.
 
-router.get('/self', async (req, res, next) => {
+router.get('/self', can('clients:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findSelf(req.user.tenantId);
     await req.audit({
@@ -159,7 +159,7 @@ router.get('/self', async (req, res, next) => {
   }
 });
 
-router.post('/self', requireAdmin, async (req, res, next) => {
+router.post('/self', can('clients:add'), async (req, res, next) => {
   try {
     const existing = await clientStore.findSelf(req.user.tenantId);
     if (existing) return res.json({ client: existing, created: false });
@@ -198,7 +198,7 @@ router.post('/self', requireAdmin, async (req, res, next) => {
 // Not under /:id: the search is the same search whoever is asking, and
 // it is the one place that reaches past the import filter, because the
 // record somebody is looking for is often outside it.
-router.get('/halo/candidates', requireAdmin, async (req, res, next) => {
+router.get('/halo/candidates', can('clients:setup'), async (req, res, next) => {
   try {
     const term = String(req.query.q ?? '').trim();
     if (term.length < 2) return res.json({ candidates: [], searched: false });
@@ -226,7 +226,7 @@ router.get('/halo/candidates', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/:id/halo', requireAdmin, async (req, res, next) => {
+router.put('/:id/halo', can('clients:setup'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -282,7 +282,7 @@ router.put('/:id/halo', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/:id/halo', requireAdmin, async (req, res, next) => {
+router.delete('/:id/halo', can('clients:setup'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -307,7 +307,7 @@ router.delete('/:id/halo', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('clients:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     // A record belonging to a client the user cannot see returns the same
@@ -405,7 +405,7 @@ router.get('/:id', async (req, res, next) => {
 
 // --- import ----------------------------------------------------------------
 
-router.get('/import/filter', requireAdmin, async (req, res, next) => {
+router.get('/import/filter', can('clients:setup'), async (req, res, next) => {
   try {
     return res.json(await importService.getFilter(req.user.tenantId));
   } catch (err) {
@@ -413,7 +413,7 @@ router.get('/import/filter', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/import/filter', requireAdmin, async (req, res, next) => {
+router.put('/import/filter', can('clients:setup'), async (req, res, next) => {
   try {
     const saved = await importService.saveFilter(req.user.tenantId, req.body?.filter, {
       version: req.body?.version ?? null,
@@ -432,7 +432,7 @@ router.put('/import/filter', requireAdmin, async (req, res, next) => {
 
 // The ten top levels, read live from Halo, so the filter editor shows names
 // rather than bare ids and cannot drift from what Halo actually has.
-router.get('/import/options', requireAdmin, async (req, res, next) => {
+router.get('/import/options', can('clients:setup'), async (req, res, next) => {
   try {
     // The source matters: derived from clients means only top levels that
     // have at least one client, which the screen says rather than implying
@@ -444,7 +444,7 @@ router.get('/import/options', requireAdmin, async (req, res, next) => {
 });
 
 // Writes nothing. This is what a person looks at before anything happens.
-router.post('/import/preview', requireAdmin, async (req, res, next) => {
+router.post('/import/preview', can('clients:setup'), async (req, res, next) => {
   try {
     return res.json(await importService.preview(req, req.user.tenantId, {
       filter: req.body?.filter ?? null,
@@ -454,7 +454,7 @@ router.post('/import/preview', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/import/apply', requireAdmin, async (req, res, next) => {
+router.post('/import/apply', can('clients:setup'), async (req, res, next) => {
   try {
     return res.json(await importService.apply(req, req.user.tenantId, {
       filter: req.body?.filter ?? null,
@@ -468,7 +468,7 @@ router.post('/import/apply', requireAdmin, async (req, res, next) => {
 // --- lifecycle -------------------------------------------------------------
 
 // Archive is a human action. A sync never does this.
-router.post('/:id/archive', requireAdmin, async (req, res, next) => {
+router.post('/:id/archive', can('clients:delete'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -489,7 +489,7 @@ router.post('/:id/archive', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/:id/unarchive', requireAdmin, async (req, res, next) => {
+router.post('/:id/unarchive', can('clients:delete'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -512,7 +512,7 @@ router.post('/:id/unarchive', requireAdmin, async (req, res, next) => {
 
 // Separate, explicitly confirmed, and only once a client is archived. Still
 // not a hard delete: deleted_at, so the trail survives.
-router.delete('/:id', requireAdmin, async (req, res, next) => {
+router.delete('/:id', can('clients:delete'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const version = Number.parseInt(req.body?.version, 10);

@@ -4,7 +4,7 @@ import express from 'express';
 
 import * as onboardingStore from '../stores/onboardingStore.js';
 import * as onboardingService from './onboardingService.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
@@ -32,7 +32,7 @@ const STATES = new Set(['pending', 'done', 'skipped', 'blocked']);
 // because plans, standards and processes name the same list and onboarding
 // does not own it. Kept here so a screen that only knows about onboarding
 // still has somewhere to ask.
-router.get('/teams', async (req, res, next) => {
+router.get('/teams', can('onboarding:view'), async (req, res, next) => {
   try {
     return res.json({ teams: await onboardingStore.listTeams(req.user.tenantId) });
   } catch (err) {
@@ -42,7 +42,7 @@ router.get('/teams', async (req, res, next) => {
 
 // --- the template -----------------------------------------------------------
 
-router.get('/templates', async (req, res, next) => {
+router.get('/templates', can('onboarding:view'), async (req, res, next) => {
   try {
     const templates = await onboardingStore.listTemplates(req.user.tenantId);
     await req.audit({ action: Actions.ONBOARDING_READ, outcome: 'ok', detail: { count: templates.length } });
@@ -52,7 +52,7 @@ router.get('/templates', async (req, res, next) => {
   }
 });
 
-router.post('/templates', requireAdmin, async (req, res, next) => {
+router.post('/templates', can('onboarding:setup'), async (req, res, next) => {
   try {
     const { key, name } = req.body ?? {};
     if (!key || !name) return bad(res, 'key and name are required');
@@ -68,7 +68,7 @@ router.post('/templates', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.get('/templates/:id', async (req, res, next) => {
+router.get('/templates/:id', can('onboarding:view'), async (req, res, next) => {
   try {
     const result = await onboardingService.templateWithSteps(req.user.tenantId, req.params.id);
     if (!result) return res.status(404).json({ error: 'not found' });
@@ -83,7 +83,7 @@ router.get('/templates/:id', async (req, res, next) => {
   }
 });
 
-router.post('/templates/:id/steps', requireAdmin, async (req, res, next) => {
+router.post('/templates/:id/steps', can('onboarding:setup'), async (req, res, next) => {
   try {
     if (!req.body?.title) return bad(res, 'title is required');
     const step = await onboardingStore.addTemplateStep(req.user.tenantId, req.params.id, req.body);
@@ -98,7 +98,7 @@ router.post('/templates/:id/steps', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/template-steps/:id', requireAdmin, async (req, res, next) => {
+router.patch('/template-steps/:id', can('onboarding:setup'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -115,7 +115,7 @@ router.patch('/template-steps/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/template-steps/:id', requireAdmin, async (req, res, next) => {
+router.delete('/template-steps/:id', can('onboarding:setup'), async (req, res, next) => {
   try {
     await onboardingStore.removeTemplateStep(req.user.tenantId, req.params.id);
     return res.json({ ok: true });
@@ -147,7 +147,7 @@ async function refuseForStep(req, res, stepId) {
     { objectType: 'client_onboarding_step', objectId: stepId });
 }
 
-router.get('/runs', async (req, res, next) => {
+router.get('/runs', can('onboarding:view'), async (req, res, next) => {
   try {
     // Every run belongs to a client, so the list is narrowed the same
     // way the client list is.
@@ -163,7 +163,7 @@ router.get('/runs', async (req, res, next) => {
   }
 });
 
-router.post('/runs', async (req, res, next) => {
+router.post('/runs', can('onboarding:add'), async (req, res, next) => {
   try {
     const { clientId, name } = req.body ?? {};
     if (!clientId || !name) return bad(res, 'clientId and name are required');
@@ -182,7 +182,7 @@ router.post('/runs', async (req, res, next) => {
   }
 });
 
-router.get('/runs/:id', async (req, res, next) => {
+router.get('/runs/:id', can('onboarding:view'), async (req, res, next) => {
   try {
     if (await refuseForRun(req, res, req.params.id)) return undefined;
     const result = await onboardingService.runWithProgress(req.user.tenantId, req.params.id);
@@ -202,7 +202,7 @@ router.get('/runs/:id', async (req, res, next) => {
   }
 });
 
-router.post('/runs/:id/steps', async (req, res, next) => {
+router.post('/runs/:id/steps', can('onboarding:add'), async (req, res, next) => {
   try {
     if (!req.body?.title) return bad(res, 'title is required');
     if (await refuseForRun(req, res, req.params.id)) return undefined;
@@ -214,7 +214,7 @@ router.post('/runs/:id/steps', async (req, res, next) => {
 });
 
 // Skipping and blocking both need a reason, the same rule as an override.
-router.patch('/steps/:id', async (req, res, next) => {
+router.patch('/steps/:id', can('onboarding:edit'), async (req, res, next) => {
   try {
     const { state, version, note } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -240,7 +240,7 @@ router.patch('/steps/:id', async (req, res, next) => {
   }
 });
 
-router.get('/runs/:id/report', async (req, res, next) => {
+router.get('/runs/:id/report', can('onboarding:view'), async (req, res, next) => {
   try {
     if (await refuseForRun(req, res, req.params.id)) return undefined;
     const report = await onboardingService.report(req.user.tenantId, req.params.id);
@@ -257,7 +257,7 @@ router.get('/runs/:id/report', async (req, res, next) => {
 });
 
 // Finishing is a person's statement, not a side effect of the last tick.
-router.post('/runs/:id/finish', async (req, res, next) => {
+router.post('/runs/:id/finish', can('onboarding:add'), async (req, res, next) => {
   try {
     const { version, status } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');

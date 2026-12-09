@@ -8,7 +8,7 @@
 import express from 'express';
 
 import * as searchStore from '../stores/searchStore.js';
-import { requireAuth } from '../auth/guards.js';
+import { requireAuth, signedIn } from '../auth/guards.js';
 import { accessOf } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 // A site address is stored as jsonb. One formatter, the one the import
@@ -21,7 +21,7 @@ router.use(requireAuth);
 
 const MIN_TERM = 2;
 
-router.get('/', async (req, res, next) => {
+router.get('/', signedIn(), async (req, res, next) => {
   try {
     const term = String(req.query.q ?? '').trim();
     if (term.length < MIN_TERM) {

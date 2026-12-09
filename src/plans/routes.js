@@ -8,7 +8,7 @@ import * as planService from './planService.js';
 import * as commitmentService from './commitmentService.js';
 import { addSection, removeSection, setSection } from '../domain/planContent.js';
 import { CADENCES, isCadence } from '../domain/cadences.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
@@ -38,7 +38,7 @@ function blankOf(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
 
-router.get('/', async (req, res, next) => {
+router.get('/', can('plans:view'), async (req, res, next) => {
   try {
     const scope = SCOPES.has(req.query.scope) ? req.query.scope : 'all';
     const plans = await planStore.listPlans(req.user.tenantId, { scope });
@@ -49,7 +49,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.get('/matrix', async (req, res, next) => {
+router.get('/matrix', can('plans:view'), async (req, res, next) => {
   try {
     const scope = SCOPES.has(req.query.scope) ? req.query.scope : 'current';
     const sort = req.query.sort === 'entered' ? 'entered' : 'staircase';
@@ -73,7 +73,7 @@ router.get('/matrix', async (req, res, next) => {
 
 // --- importing a matrix from a csv ------------------------------------------
 
-router.post('/import/preview', requireAdmin, async (req, res, next) => {
+router.post('/import/preview', can('plans:add'), async (req, res, next) => {
   try {
     const { csv } = req.body ?? {};
     if (typeof csv !== 'string' || !csv.trim()) return bad(res, 'send the file contents as csv');
@@ -98,7 +98,7 @@ router.post('/import/preview', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/import/apply', requireAdmin, async (req, res, next) => {
+router.post('/import/apply', can('plans:add'), async (req, res, next) => {
   try {
     const { csv } = req.body ?? {};
     if (typeof csv !== 'string' || !csv.trim()) return bad(res, 'send the file contents as csv');
@@ -117,7 +117,7 @@ router.post('/import/apply', requireAdmin, async (req, res, next) => {
 
 // --- Halo agreements --------------------------------------------------------
 
-router.get('/agreements', requireAdmin, async (req, res, next) => {
+router.get('/agreements', can('plans:setup'), async (req, res, next) => {
   try {
     const result = await planService.agreementOptions(req.user.tenantId);
     await req.audit({
@@ -130,7 +130,7 @@ router.get('/agreements', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/agreements', requireAdmin, async (req, res, next) => {
+router.put('/agreements', can('plans:edit'), async (req, res, next) => {
   try {
     const { planId, typeKey, typeName, subtypeKey, subtypeName, label, autoApply } = req.body ?? {};
     if (!planId) return bad(res, 'planId is required');
@@ -161,7 +161,7 @@ router.put('/agreements', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/agreements/:id', requireAdmin, async (req, res, next) => {
+router.delete('/agreements/:id', can('plans:delete'), async (req, res, next) => {
   try {
     await planStore.removeAgreementMapping(req.user.tenantId, req.params.id);
     await req.audit({
@@ -176,7 +176,7 @@ router.delete('/agreements/:id', requireAdmin, async (req, res, next) => {
 
 // Preview by default. Nothing is written unless apply is asked for, the same
 // rule as every other import in this product.
-router.post('/agreements/apply', requireAdmin, async (req, res, next) => {
+router.post('/agreements/apply', can('plans:add'), async (req, res, next) => {
   try {
     const apply = req.body?.apply === true;
     const result = await planService.applyFromAgreements(req.user.tenantId, { apply });
@@ -193,7 +193,7 @@ router.post('/agreements/apply', requireAdmin, async (req, res, next) => {
 
 // --- bulk apply a plan to clients -------------------------------------------
 
-router.post('/:id/clients', requireAdmin, async (req, res, next) => {
+router.post('/:id/clients', can('plans:add'), async (req, res, next) => {
   try {
     const clientIds = Array.isArray(req.body?.clientIds) ? req.body.clientIds : null;
     if (!clientIds || !clientIds.length) return bad(res, 'clientIds is required');
@@ -218,7 +218,7 @@ router.post('/:id/clients', requireAdmin, async (req, res, next) => {
 
 // --- plan groups: current plans, legacy plans ------------------------------
 
-router.get('/plan-groups', async (req, res, next) => {
+router.get('/plan-groups', can('plans:view'), async (req, res, next) => {
   try {
     return res.json({ planGroups: await planStore.listPlanGroups(req.user.tenantId) });
   } catch (err) {
@@ -226,7 +226,7 @@ router.get('/plan-groups', async (req, res, next) => {
   }
 });
 
-router.post('/plan-groups', requireAdmin, async (req, res, next) => {
+router.post('/plan-groups', can('plans:add'), async (req, res, next) => {
   try {
     if (!req.body?.name) return bad(res, 'name is required');
     const key = String(req.body.key ?? req.body.name).toLowerCase()
@@ -243,7 +243,7 @@ router.post('/plan-groups', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/plan-groups/:id', requireAdmin, async (req, res, next) => {
+router.patch('/plan-groups/:id', can('plans:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -260,7 +260,7 @@ router.patch('/plan-groups/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/plan-groups/:id', requireAdmin, async (req, res, next) => {
+router.delete('/plan-groups/:id', can('plans:delete'), async (req, res, next) => {
   try {
     const result = await planStore.deletePlanGroup(req.user.tenantId, req.params.id);
     await req.audit({
@@ -274,7 +274,7 @@ router.delete('/plan-groups/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.get('/groups', async (req, res, next) => {
+router.get('/groups', can('plans:view'), async (req, res, next) => {
   try {
     return res.json({ groups: await planStore.listGroups(req.user.tenantId) });
   } catch (err) {
@@ -282,7 +282,7 @@ router.get('/groups', async (req, res, next) => {
   }
 });
 
-router.post('/groups', requireAdmin, async (req, res, next) => {
+router.post('/groups', can('plans:add'), async (req, res, next) => {
   try {
     if (!req.body?.name) return bad(res, 'name is required');
     const group = await planStore.createGroup(req.user.tenantId, req.body);
@@ -296,7 +296,7 @@ router.post('/groups', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/groups/:id', requireAdmin, async (req, res, next) => {
+router.patch('/groups/:id', can('plans:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -311,7 +311,7 @@ router.patch('/groups/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/groups/:id', requireAdmin, async (req, res, next) => {
+router.delete('/groups/:id', can('plans:delete'), async (req, res, next) => {
   try {
     const result = await planStore.deleteGroup(req.user.tenantId, req.params.id);
     await req.audit({
@@ -325,7 +325,7 @@ router.delete('/groups/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.get('/features', async (req, res, next) => {
+router.get('/features', can('plans:view'), async (req, res, next) => {
   try {
     return res.json({ features: await planStore.listFeatures(req.user.tenantId) });
   } catch (err) {
@@ -333,7 +333,7 @@ router.get('/features', async (req, res, next) => {
   }
 });
 
-router.put('/features/:id/plan-groups', requireAdmin, async (req, res, next) => {
+router.put('/features/:id/plan-groups', can('plans:edit'), async (req, res, next) => {
   try {
     const ids = Array.isArray(req.body?.planGroupIds) ? req.body.planGroupIds : null;
     if (!ids) return bad(res, 'planGroupIds is required, and may be empty');
@@ -349,7 +349,7 @@ router.put('/features/:id/plan-groups', requireAdmin, async (req, res, next) => 
   }
 });
 
-router.post('/features', requireAdmin, async (req, res, next) => {
+router.post('/features', can('plans:add'), async (req, res, next) => {
   try {
     const { key, name } = req.body ?? {};
     if (!key || !name) return bad(res, 'key and name are required');
@@ -369,7 +369,7 @@ router.post('/features', requireAdmin, async (req, res, next) => {
 });
 
 // One inclusion, in full. This is the pop-out behind a row name.
-router.get('/features/:id', async (req, res, next) => {
+router.get('/features/:id', can('plans:view'), async (req, res, next) => {
   try {
     const found = await planService.inclusionDetail(req.user.tenantId, req.params.id);
     if (!found) return res.status(404).json({ error: 'not found' });
@@ -406,7 +406,7 @@ async function withBody(req, res, fn) {
   return res.json({ feature: updated });
 }
 
-router.put('/features/:id/sections/:key', requireAdmin, async (req, res, next) => {
+router.put('/features/:id/sections/:key', can('plans:edit'), async (req, res, next) => {
   try {
     return await withBody(req, res, (body) => setSection(body, req.params.key, {
       title: req.body.title,
@@ -419,7 +419,7 @@ router.put('/features/:id/sections/:key', requireAdmin, async (req, res, next) =
   }
 });
 
-router.post('/features/:id/sections', requireAdmin, async (req, res, next) => {
+router.post('/features/:id/sections', can('plans:add'), async (req, res, next) => {
   try {
     return await withBody(req, res, (body) => addSection(body, req.body.title));
   } catch (err) {
@@ -427,7 +427,7 @@ router.post('/features/:id/sections', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/features/:id/sections/:key', requireAdmin, async (req, res, next) => {
+router.delete('/features/:id/sections/:key', can('plans:delete'), async (req, res, next) => {
   try {
     const feature = await planStore.findFeature(req.user.tenantId, req.params.id);
     if (!feature) return res.status(404).json({ error: 'not found' });
@@ -442,7 +442,7 @@ router.delete('/features/:id/sections/:key', requireAdmin, async (req, res, next
   }
 });
 
-router.patch('/features/:id', requireAdmin, async (req, res, next) => {
+router.patch('/features/:id', can('plans:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -457,7 +457,7 @@ router.patch('/features/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/features/:id', requireAdmin, async (req, res, next) => {
+router.delete('/features/:id', can('plans:delete'), async (req, res, next) => {
   try {
     await planStore.deleteFeature(req.user.tenantId, req.params.id);
     await req.audit({
@@ -470,7 +470,7 @@ router.delete('/features/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/features/:id/links', requireAdmin, async (req, res, next) => {
+router.post('/features/:id/links', can('plans:add'), async (req, res, next) => {
   try {
     const { kind, label } = req.body ?? {};
     if (!kind || !label) return bad(res, 'kind and label are required');
@@ -495,7 +495,7 @@ router.post('/features/:id/links', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/feature-links/:id', requireAdmin, async (req, res, next) => {
+router.delete('/feature-links/:id', can('plans:delete'), async (req, res, next) => {
   try {
     await planStore.removeFeatureLink(req.user.tenantId, req.params.id);
     return res.json({ ok: true });
@@ -506,7 +506,7 @@ router.delete('/feature-links/:id', requireAdmin, async (req, res, next) => {
 
 // One cell of the grid. Sending no inclusion clears it back to undecided,
 // which is deliberately not the same as a cross.
-router.put('/:planId/features/:featureId', requireAdmin, async (req, res, next) => {
+router.put('/:planId/features/:featureId', can('plans:edit'), async (req, res, next) => {
   try {
     const { included, cadence, graceDays } = req.body ?? {};
     if (included && !INCLUSION.has(included)) {
@@ -540,7 +540,7 @@ router.put('/:planId/features/:featureId', requireAdmin, async (req, res, next) 
   }
 });
 
-router.post('/', requireAdmin, async (req, res, next) => {
+router.post('/', can('plans:add'), async (req, res, next) => {
   try {
     const { key, name } = req.body ?? {};
     if (!key || !name) return bad(res, 'key and name are required');
@@ -555,7 +555,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('plans:view'), async (req, res, next) => {
   try {
     const found = await planService.planDetail(req.user.tenantId, req.params.id);
     if (!found) return res.status(404).json({ error: 'not found' });
@@ -572,7 +572,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.patch('/:id', requireAdmin, async (req, res, next) => {
+router.patch('/:id', can('plans:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -587,7 +587,7 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/:id', requireAdmin, async (req, res, next) => {
+router.delete('/:id', can('plans:delete'), async (req, res, next) => {
   try {
     await planStore.deletePlan(req.user.tenantId, req.params.id);
     return res.json({ ok: true });
@@ -598,7 +598,7 @@ router.delete('/:id', requireAdmin, async (req, res, next) => {
 
 // --- what a client is on ----------------------------------------------------
 
-router.get('/clients/:clientId/plan', async (req, res, next) => {
+router.get('/clients/:clientId/plan', can('clientplans:view'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const result = await planService.forClient(req.user.tenantId, req.params.clientId);
@@ -613,7 +613,7 @@ router.get('/clients/:clientId/plan', async (req, res, next) => {
   }
 });
 
-router.post('/clients/:clientId/plan', async (req, res, next) => {
+router.post('/clients/:clientId/plan', can('clientplans:add'), async (req, res, next) => {
   try {
     if (!req.body?.planId) return bad(res, 'planId is required');
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
@@ -634,7 +634,7 @@ router.post('/clients/:clientId/plan', async (req, res, next) => {
 // What a client gets on top of their plan. Never accepted without a reason:
 // an add-on nobody can explain later is a billing argument waiting to happen,
 // and an inclusion somebody quietly removed is worse.
-router.put('/clients/:clientId/inclusions/:featureId', async (req, res, next) => {
+router.put('/clients/:clientId/inclusions/:featureId', can('clientplans:edit'), async (req, res, next) => {
   try {
     const { included, reason } = req.body ?? {};
     if (!INCLUSION.has(included)) {
@@ -665,7 +665,7 @@ router.put('/clients/:clientId/inclusions/:featureId', async (req, res, next) =>
   }
 });
 
-router.delete('/clients/:clientId/inclusions/:featureId', async (req, res, next) => {
+router.delete('/clients/:clientId/inclusions/:featureId', can('clientplans:delete'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     await planStore.clearClientInclusion(
@@ -687,7 +687,7 @@ router.delete('/clients/:clientId/inclusions/:featureId', async (req, res, next)
 // The matrix says what we sold them. This says whether it happened. The
 // two are never merged into one tick, because they are different facts.
 
-router.get('/clients/:clientId/commitments', async (req, res, next) => {
+router.get('/clients/:clientId/commitments', can('clientplans:view'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const sheet = await commitmentService.forClient(req.user.tenantId, req.params.clientId);
@@ -708,7 +708,7 @@ router.get('/clients/:clientId/commitments', async (req, res, next) => {
 // Record that a commitment was met. The period comes from the server, not
 // the form: a review held three days late still belongs to the period it
 // was owed in, and letting a browser choose would hide every slip.
-router.post('/clients/:clientId/commitments/:featureId', async (req, res, next) => {
+router.post('/clients/:clientId/commitments/:featureId', can('clientplans:add'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
 
@@ -759,7 +759,7 @@ router.post('/clients/:clientId/commitments/:featureId', async (req, res, next) 
   }
 });
 
-router.delete('/clients/:clientId/commitments/:eventId', async (req, res, next) => {
+router.delete('/clients/:clientId/commitments/:eventId', can('clientplans:delete'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     await commitmentStore.remove(req.user.tenantId, req.params.eventId);
@@ -774,7 +774,7 @@ router.delete('/clients/:clientId/commitments/:eventId', async (req, res, next) 
   }
 });
 
-router.post('/client-plans/:id/end', async (req, res, next) => {
+router.post('/client-plans/:id/end', can('clientplans:add'), async (req, res, next) => {
   try {
     // Read before the write: which client this belongs to is the thing
     // being checked, and checking it afterwards is not a check.

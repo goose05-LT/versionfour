@@ -9,7 +9,7 @@
 import express from 'express';
 
 import * as securityService from './securityService.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 import * as clientStore from '../stores/clientStore.js';
@@ -33,7 +33,7 @@ function handle(err, res, next) {
 
 // --- the client Security section ----------------------------------------
 
-router.get('/clients/:id', async (req, res, next) => {
+router.get('/clients/:id', can('security:view'), async (req, res, next) => {
   try {
     // Entitlement is checked against the client, on the server, before
     // any of this leaves. A client the user cannot see returns the same
@@ -69,7 +69,7 @@ router.get('/clients/:id', async (req, res, next) => {
 
 // The machines we have documented, against the machines Huntress is
 // protecting. A read of client data, checked and logged like one.
-router.get('/clients/:id/agents', async (req, res, next) => {
+router.get('/clients/:id/agents', can('security:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -91,7 +91,7 @@ router.get('/clients/:id/agents', async (req, res, next) => {
   }
 });
 
-router.get('/clients/:id/domains', async (req, res, next) => {
+router.get('/clients/:id/domains', can('security:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -117,7 +117,7 @@ router.get('/clients/:id/domains', async (req, res, next) => {
 // client is what a technician does here, so this is not an
 // administrator action, but it does create a record and is audited as
 // one.
-router.post('/clients/:id/domains/adopt', async (req, res, next) => {
+router.post('/clients/:id/domains/adopt', can('security:add'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -137,11 +137,11 @@ router.post('/clients/:id/domains/adopt', async (req, res, next) => {
 // Administrators only. Joining a client to an organisation decides
 // whose security posture appears on whose page.
 
-router.use(requireAdmin);
+router.use(requireAuth);
 
-router.get('/sources', (req, res) => res.json({ sources: securityService.SOURCE_KEYS }));
+router.get('/sources', can('security:setup'), (req, res) => res.json({ sources: securityService.SOURCE_KEYS }));
 
-router.get('/sources/:source/organisations', async (req, res, next) => {
+router.get('/sources/:source/organisations', can('security:setup'), async (req, res, next) => {
   try {
     return res.json(await securityService.matchingView(
       req.audit, req.user.tenantId, req.params.source,
@@ -151,7 +151,7 @@ router.get('/sources/:source/organisations', async (req, res, next) => {
   }
 });
 
-router.post('/sources/:source/organisations/accept', async (req, res, next) => {
+router.post('/sources/:source/organisations/accept', can('security:setup'), async (req, res, next) => {
   try {
     return res.json(await securityService.acceptProposals(
       req.audit, req.user.tenantId, req.params.source,
@@ -161,7 +161,7 @@ router.post('/sources/:source/organisations/accept', async (req, res, next) => {
   }
 });
 
-router.put('/sources/:source/clients/:id/link', async (req, res, next) => {
+router.put('/sources/:source/clients/:id/link', can('security:edit'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -183,7 +183,7 @@ router.put('/sources/:source/clients/:id/link', async (req, res, next) => {
 // Several at once. Confirming is a person saying they have looked at
 // the list, and looking at a list is one act rather than sixty.
 // An empty clientIds means every one still matched by name.
-router.post('/sources/:source/clients/confirm', async (req, res, next) => {
+router.post('/sources/:source/clients/confirm', can('security:setup'), async (req, res, next) => {
   try {
     // Named clients only, and only the ones this person may see. An
     // empty list still means "every one still matched by name", which
@@ -202,7 +202,7 @@ router.post('/sources/:source/clients/confirm', async (req, res, next) => {
   }
 });
 
-router.post('/sources/:source/clients/:id/confirm', async (req, res, next) => {
+router.post('/sources/:source/clients/:id/confirm', can('security:setup'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
     return res.json(await securityService.confirmLink(
@@ -213,7 +213,7 @@ router.post('/sources/:source/clients/:id/confirm', async (req, res, next) => {
   }
 });
 
-router.delete('/sources/:source/clients/:id/link', async (req, res, next) => {
+router.delete('/sources/:source/clients/:id/link', can('security:setup'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.id, { objectType: 'client' })) return undefined;
     return res.json(await securityService.unlinkClient(
@@ -224,7 +224,7 @@ router.delete('/sources/:source/clients/:id/link', async (req, res, next) => {
   }
 });
 
-router.get('/mapping', async (req, res, next) => {
+router.get('/mapping', can('security:setup'), async (req, res, next) => {
   try {
     return res.json(await securityService.mappingView(req.user.tenantId));
   } catch (err) {
@@ -232,7 +232,7 @@ router.get('/mapping', async (req, res, next) => {
   }
 });
 
-router.put('/mapping/:source/:productKey', async (req, res, next) => {
+router.put('/mapping/:source/:productKey', can('security:edit'), async (req, res, next) => {
   try {
     return res.json(await securityService.setFeatureSource(req.audit, req.user.tenantId, {
       source: req.params.source,
@@ -245,7 +245,7 @@ router.put('/mapping/:source/:productKey', async (req, res, next) => {
   }
 });
 
-router.delete('/mapping/feature/:featureId', async (req, res, next) => {
+router.delete('/mapping/feature/:featureId', can('security:setup'), async (req, res, next) => {
   try {
     return res.json(await securityService.clearFeatureSource(
       req.audit, req.user.tenantId, req.params.featureId,
@@ -260,7 +260,7 @@ router.delete('/mapping/feature/:featureId', async (req, res, next) => {
 // Checked against the client before anything is written, the same as a
 // read. Somebody who cannot see a client cannot record against them.
 
-router.put('/clients/:id/items/:itemId', async (req, res, next) => {
+router.put('/clients/:id/items/:itemId', can('security:edit'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -295,7 +295,7 @@ router.put('/clients/:id/items/:itemId', async (req, res, next) => {
   }
 });
 
-router.delete('/clients/:id/items/:itemId', async (req, res, next) => {
+router.delete('/clients/:id/items/:itemId', can('security:delete'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.id);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -323,7 +323,7 @@ router.delete('/clients/:id/items/:itemId', async (req, res, next) => {
 // client id. Changing one changes every client's Security section at
 // once, which is the point and is also why it is not on a client page.
 
-router.get('/shape', async (req, res, next) => {
+router.get('/shape', can('security:setup'), async (req, res, next) => {
   try {
     return res.json(await securityService.shape(req.user.tenantId));
   } catch (err) {
@@ -347,27 +347,27 @@ const shaped = async (req, res, next, run, what) => {
   }
 };
 
-router.post('/areas', requireAdmin, (req, res, next) => shaped(req, res, next,
+router.post('/areas', can('security:setup'), (req, res, next) => shaped(req, res, next,
   () => securityService.createArea(req.user.tenantId, req.body ?? {}, req.user.id),
   { objectType: 'security_area', detail: { created: req.body?.name ?? null } }));
 
-router.patch('/areas/:areaId', requireAdmin, (req, res, next) => shaped(req, res, next,
+router.patch('/areas/:areaId', can('security:edit'), (req, res, next) => shaped(req, res, next,
   () => securityService.updateArea(req.user.tenantId, req.params.areaId, req.body ?? {}),
   { objectType: 'security_area', objectId: req.params.areaId, detail: { changed: true } }));
 
-router.delete('/areas/:areaId', requireAdmin, (req, res, next) => shaped(req, res, next,
+router.delete('/areas/:areaId', can('security:delete'), (req, res, next) => shaped(req, res, next,
   () => securityService.removeArea(req.user.tenantId, req.params.areaId),
   { objectType: 'security_area', objectId: req.params.areaId, detail: { removed: true } }));
 
-router.post('/items', requireAdmin, (req, res, next) => shaped(req, res, next,
+router.post('/items', can('security:setup'), (req, res, next) => shaped(req, res, next,
   () => securityService.createItem(req.user.tenantId, req.body ?? {}, req.user.id),
   { objectType: 'security_item', detail: { created: req.body?.name ?? req.body?.featureId ?? null } }));
 
-router.patch('/items/:itemId', requireAdmin, (req, res, next) => shaped(req, res, next,
+router.patch('/items/:itemId', can('security:edit'), (req, res, next) => shaped(req, res, next,
   () => securityService.updateItem(req.user.tenantId, req.params.itemId, req.body ?? {}),
   { objectType: 'security_item', objectId: req.params.itemId, detail: { changed: true } }));
 
-router.delete('/items/:itemId', requireAdmin, (req, res, next) => shaped(req, res, next,
+router.delete('/items/:itemId', can('security:delete'), (req, res, next) => shaped(req, res, next,
   () => securityService.removeItem(req.user.tenantId, req.params.itemId),
   { objectType: 'security_item', objectId: req.params.itemId, detail: { removed: true } }));
 

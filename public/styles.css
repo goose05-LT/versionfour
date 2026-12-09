@@ -4933,3 +4933,37 @@ table.banded td .row-open + .row-open { margin-left: 10px; }
 .days .day-row { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; }
 .days .day-row label.inline { margin-bottom: 0; align-items: center; }
 .days .day-row input { width: auto; margin: 0; }
+
+/* The permission grid on the access levels screen.
+ *
+ * Eighty ticks in one list is a wall, and a wall is not read. Grouped by
+ * area with the verbs on one line each, so the shape of a level can be
+ * taken in at a glance and the one unticked box in a row is visible
+ * rather than counted. */
+.permission-grid { display: flex; flex-direction: column; gap: 0.5rem; }
+.permission-group {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.permission-area {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.6rem 0.75rem;
+}
+.permission-area p { margin: 0.15rem 0 0.4rem; }
+.permission-verbs { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; }
+.permission-verbs label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+/* A tick nobody may change still has to be readable. The browser default
+ * greys a disabled checkbox to the point where ticked and unticked are
+ * hard to tell apart, which is the one thing this screen must never be. */
+.permission-verbs input:disabled { opacity: 1; }
+.permission-verbs input:disabled + span { color: var(--muted); }

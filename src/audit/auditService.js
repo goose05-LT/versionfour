@@ -29,6 +29,10 @@ export const Actions = {
   // client gets the same 404 as a client that does not exist, so the
   // only place the attempt is visible at all is here.
   USER_ACCESS_CHANGED: 'user.client.access.changed',
+  // What a level lets an account do, recorded with both sides of the
+  // change. The useful question a year from now is not what a level
+  // holds, it is what it held in March, and a count never answers that.
+  ACCESS_LEVEL_CHANGED: 'access.level.changed',
   CLIENT_ACCESS_DENIED: 'client.access.denied',
   AGENT_SYNC_PREVIEW: 'user.agent.sync.preview',
   AGENT_SYNC_APPLIED: 'user.agent.sync.applied',

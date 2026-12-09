@@ -11,19 +11,19 @@
 import express from 'express';
 
 import * as registrarService from './registrarService.js';
-import { requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 
 const router = express.Router();
 
-router.use(requireAdmin);
+router.use(requireAuth);
 
 // Read only, and nothing is created from it. The import is a separate
 // decision and will be a separate route.
 // Served from the snapshot. The join against what we document is redone
 // every time, because that side changes the moment somebody writes a
 // domain down; only Synergy's own answer is held.
-router.get('/synergy/preview', async (req, res, next) => {
+router.get('/synergy/preview', can('domains:view'), async (req, res, next) => {
   try {
     const result = await registrarService.preview(req, req.user.tenantId, {
       access: accessOf(req),
@@ -44,7 +44,7 @@ router.get('/synergy/preview', async (req, res, next) => {
 // read that costs ten seconds of a vendor's time should be something a
 // person chose, visible in the audit log as its own act, and never
 // something a refresh of the browser does forty times a day.
-router.post('/synergy/read-again', async (req, res, next) => {
+router.post('/synergy/read-again', can('domains:edit'), async (req, res, next) => {
   try {
     const result = await registrarService.preview(req, req.user.tenantId, {
       access: accessOf(req),
@@ -64,7 +64,7 @@ router.post('/synergy/read-again', async (req, res, next) => {
 // and a client id and nothing else. Which domains Synergy actually
 // holds, what each is called, and whether one is already documented are
 // all decided on the server.
-router.post('/synergy/domains', async (req, res, next) => {
+router.post('/synergy/domains', can('domains:add'), async (req, res, next) => {
   try {
     const { clientId, names } = req.body ?? {};
     // A client this person may not see returns the same 404 as one that
@@ -89,7 +89,7 @@ router.post('/synergy/domains', async (req, res, next) => {
 // omission. A certificate reaches a client through its domain and
 // through nothing else, so letting the browser name one would be a way
 // to put a client's certificate on another client's page.
-router.post('/synergy/certificates', async (req, res, next) => {
+router.post('/synergy/certificates', can('domains:add'), async (req, res, next) => {
   try {
     const { names } = req.body ?? {};
     const result = await registrarService.adoptCertificates(req, req.user.tenantId, {
@@ -109,7 +109,7 @@ router.post('/synergy/certificates', async (req, res, next) => {
 // goes to Synergy but a read: connectors are read-only by default, and a
 // write path into a registrar is a separate decision, separately
 // approved, and never a convenience added while building a read.
-router.post('/synergy/refresh', async (req, res, next) => {
+router.post('/synergy/refresh', can('domains:edit'), async (req, res, next) => {
   try {
     const result = await registrarService.refreshDomains(req, req.user.tenantId, {
       access: accessOf(req),

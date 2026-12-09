@@ -4,7 +4,7 @@ import express from 'express';
 
 import * as standardStore from '../stores/standardStore.js';
 import * as standardService from './standardService.js';
-import { requireAuth } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { accessOf, refuse } from '../auth/entitlement.js';
 import { visibleRows } from '../domain/entitlement.js';
 import { Actions } from '../audit/auditService.js';
@@ -49,7 +49,7 @@ async function refuseForItem(req, res, itemId) {
 // --- how one client stands --------------------------------------------------
 
 // The standards this client is held to, and what they do differently.
-router.get('/clients/:clientId/standards', async (req, res, next) => {
+router.get('/clients/:clientId/standards', can('assessments:view'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const result = await standardService.standardsForClient(req.user.tenantId, req.params.clientId);
@@ -65,7 +65,7 @@ router.get('/clients/:clientId/standards', async (req, res, next) => {
 });
 
 // The flag. What this client is short on, and what they are excused from.
-router.get('/clients/:clientId/alignment', async (req, res, next) => {
+router.get('/clients/:clientId/alignment', can('assessments:view'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const result = await standardService.alignmentForClient(req.user.tenantId, req.params.clientId);
@@ -81,7 +81,7 @@ router.get('/clients/:clientId/alignment', async (req, res, next) => {
 });
 
 // An exception. Never accepted without a reason.
-router.put('/clients/:clientId/standards/:standardId', async (req, res, next) => {
+router.put('/clients/:clientId/standards/:standardId', can('assessments:edit'), async (req, res, next) => {
   try {
     const { action, reason } = req.body ?? {};
     if (action !== 'exclude' && action !== 'override') {
@@ -111,7 +111,7 @@ router.put('/clients/:clientId/standards/:standardId', async (req, res, next) =>
   }
 });
 
-router.delete('/clients/:clientId/standards/:standardId', async (req, res, next) => {
+router.delete('/clients/:clientId/standards/:standardId', can('assessments:delete'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     await standardStore.clearClientStandard(
@@ -130,7 +130,7 @@ router.delete('/clients/:clientId/standards/:standardId', async (req, res, next)
 
 // --- assessments ------------------------------------------------------------
 
-router.get('/', async (req, res, next) => {
+router.get('/', can('assessments:view'), async (req, res, next) => {
   try {
     // Every assessment belongs to a client, so the list is narrowed
     // the same way the client list is.
@@ -148,7 +148,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.post('/', async (req, res, next) => {
+router.post('/', can('assessments:add'), async (req, res, next) => {
   try {
     const { clientId, title } = req.body ?? {};
     if (!clientId || !title) return bad(res, 'clientId and title are required');
@@ -172,7 +172,7 @@ router.post('/', async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('assessments:view'), async (req, res, next) => {
   try {
     const result = await standardService.assessmentWithScore(req.user.tenantId, req.params.id);
     if (!result) return res.status(404).json({ error: 'not found' });
@@ -193,7 +193,7 @@ router.get('/:id', async (req, res, next) => {
   }
 });
 
-router.patch('/items/:id', async (req, res, next) => {
+router.patch('/items/:id', can('assessments:edit'), async (req, res, next) => {
   try {
     const { rating, version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -223,7 +223,7 @@ router.patch('/items/:id', async (req, res, next) => {
   }
 });
 
-router.post('/:id/publish', async (req, res, next) => {
+router.post('/:id/publish', can('assessments:add'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -247,7 +247,7 @@ router.post('/:id/publish', async (req, res, next) => {
 
 // --- initiatives ------------------------------------------------------------
 
-router.get('/initiatives/all', async (req, res, next) => {
+router.get('/initiatives/all', can('assessments:view'), async (req, res, next) => {
   try {
     const initiatives = visibleRows(accessOf(req),
       await standardStore.listInitiatives(req.user.tenantId, {
@@ -264,7 +264,7 @@ router.get('/initiatives/all', async (req, res, next) => {
   }
 });
 
-router.post('/items/:id/initiative', async (req, res, next) => {
+router.post('/items/:id/initiative', can('assessments:add'), async (req, res, next) => {
   try {
     if (await refuseForItem(req, res, req.params.id)) return undefined;
     const initiative = await standardService.raiseFromItem(
@@ -281,7 +281,7 @@ router.post('/items/:id/initiative', async (req, res, next) => {
   }
 });
 
-router.post('/initiatives', async (req, res, next) => {
+router.post('/initiatives', can('assessments:add'), async (req, res, next) => {
   try {
     const { clientId, title } = req.body ?? {};
     if (!clientId || !title) return bad(res, 'clientId and title are required');
@@ -300,7 +300,7 @@ router.post('/initiatives', async (req, res, next) => {
   }
 });
 
-router.patch('/initiatives/:id', async (req, res, next) => {
+router.patch('/initiatives/:id', can('assessments:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');

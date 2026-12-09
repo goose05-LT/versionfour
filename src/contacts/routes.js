@@ -11,7 +11,7 @@ import * as clientStore from '../stores/clientStore.js';
 import * as connectorStore from '../stores/connectorStore.js';
 import { contactUrl } from '../domain/haloLinks.js';
 import * as importService from './contactImportService.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -34,7 +34,7 @@ function bad(res, message) {
 //
 // Declared before /:id so a path segment is never mistaken for an id.
 
-router.get('/import/filter', requireAdmin, async (req, res, next) => {
+router.get('/import/filter', can('contacts:setup'), async (req, res, next) => {
   try {
     return res.json(await importService.getFilter(req.user.tenantId));
   } catch (err) {
@@ -42,7 +42,7 @@ router.get('/import/filter', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.put('/import/filter', requireAdmin, async (req, res, next) => {
+router.put('/import/filter', can('contacts:setup'), async (req, res, next) => {
   try {
     const saved = await importService.saveFilter(req.user.tenantId, req.body?.filter, {
       version: req.body?.version ?? null,
@@ -59,7 +59,7 @@ router.put('/import/filter', requireAdmin, async (req, res, next) => {
 
 // Nothing is written. Applying goes through /api/sync/imports/contacts/run,
 // so a manual run and a scheduled one are recorded the same way.
-router.post('/import/preview', requireAdmin, async (req, res, next) => {
+router.post('/import/preview', can('contacts:setup'), async (req, res, next) => {
   try {
     return res.json(await importService.preview(req, req.user.tenantId));
   } catch (err) {
@@ -69,7 +69,7 @@ router.post('/import/preview', requireAdmin, async (req, res, next) => {
 
 // --- a client's contacts ------------------------------------------------------
 
-router.get('/clients/:clientId', async (req, res, next) => {
+router.get('/clients/:clientId', can('contacts:view'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -102,7 +102,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
   }
 });
 
-router.post('/clients/:clientId', async (req, res, next) => {
+router.post('/clients/:clientId', can('contacts:add'), async (req, res, next) => {
   try {
     const client = await clientStore.findById(req.user.tenantId, req.params.clientId);
     if (!client) return res.status(404).json({ error: 'not found' });
@@ -138,7 +138,7 @@ router.post('/clients/:clientId', async (req, res, next) => {
   }
 });
 
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', can('contacts:edit'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return bad(res, 'version is required');
@@ -164,7 +164,7 @@ router.patch('/:id', async (req, res, next) => {
 
 // Nothing is hard deleted. A contact from Halo will come back on the next
 // import, and the screen says so before anybody presses it.
-router.delete('/:id', async (req, res, next) => {
+router.delete('/:id', can('contacts:delete'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.query.version, 10);
     if (!Number.isFinite(version)) return bad(res, 'version is required');

@@ -26,8 +26,8 @@ describe('the self routes', () => {
     assert.ok(self < byId, '/self is declared first');
   });
 
-  it('only lets an administrator create it', () => {
-    assert.match(source, /router\.post\('\/self', requireAdmin/);
+  it('only lets somebody who may create a client create it', () => {
+    assert.match(source, /router\.post\('\/self', can\('clients:add'\)/);
   });
 
   it('matches the Halo search before /:id too', () => {
@@ -38,12 +38,14 @@ describe('the self routes', () => {
     assert.ok(halo > -1 && halo < byId);
   });
 
-  it('only lets an administrator say which Halo client a client is', () => {
+  it('only lets somebody who can set clients up say which Halo client it is', () => {
     // It decides whose people and assets arrive under this name, and
-    // for a hand written client it hands the name over to Halo.
-    assert.match(source, /router\.put\('\/:id\/halo', requireAdmin/);
-    assert.match(source, /router\.delete\('\/:id\/halo', requireAdmin/);
-    assert.match(source, /router\.get\('\/halo\/candidates', requireAdmin/);
+    // for a hand written client it hands the name over to Halo. That is
+    // setting the import up rather than editing a client, and since
+    // 09/12/2026 those are deliberately different permissions.
+    assert.match(source, /router\.put\('\/:id\/halo', can\('clients:setup'\)/);
+    assert.match(source, /router\.delete\('\/:id\/halo', can\('clients:setup'\)/);
+    assert.match(source, /router\.get\('\/halo\/candidates', can\('clients:setup'\)/);
   });
 
   it('takes a version on both, so two people cannot both be right', () => {

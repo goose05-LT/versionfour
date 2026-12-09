@@ -115,10 +115,10 @@
         <a class="link" href="#/raci" data-view="raci">Responsibilities</a>
         <a class="link" href="#/knowledge" data-view="knowledge">Knowledge</a>
       </span>
-      <!-- data-admin on the group as well as the link, or an admin only
+      <!-- data-can on the group as well as the link, or an admin only
            group leaves its separator behind for everybody else. -->
-      <span class="header-group" data-admin hidden>
-        <a class="link" href="#/admin" data-view="admin" data-admin hidden>Admin</a>
+      <span class="header-group" data-can="the-admin-section" hidden>
+        <a class="link" href="#/admin" data-view="admin" data-can="the-admin-section" hidden>Admin</a>
       </span>
     </nav>
     <div class="spacer"></div>
@@ -195,7 +195,7 @@
       <div class="card" id="self-missing" hidden>
         <h2 id="self-missing-head">Not set up yet</h2>
         <p id="self-missing-detail"></p>
-        <button type="button" id="self-create" data-admin hidden>Create it</button>
+        <button type="button" id="self-create" data-can="clients:add" hidden>Create it</button>
       </div>
     </section>
 
@@ -283,7 +283,7 @@
         <select id="process-client">
           <option value="">The Lindentech standard</option>
         </select>
-        <button class="small" type="button" id="process-new" data-admin hidden>New standard process</button>
+        <button class="small" type="button" id="process-new" data-can="processes:setup" hidden>New standard process</button>
       </div>
 
       <div id="process-list"></div>
@@ -298,7 +298,7 @@
           <p class="muted hint" id="pd-sub"></p>
           <div class="toolbar">
             <button class="small" type="button" id="pd-back">Back to the list</button>
-            <button class="small" type="button" id="pd-add-step" data-admin hidden></button>
+            <button class="small" type="button" id="pd-add-step" data-can="processes:setup" hidden></button>
             <button class="small primary" type="button" id="pd-start-run" hidden>Start a checklist</button>
           </div>
         </div>
@@ -354,7 +354,7 @@
       <div class="page-head">
         <h1>Standards</h1>
         <div class="head-actions">
-          <button class="small" type="button" id="standard-new" data-admin hidden>New standard</button>
+          <button class="small" type="button" id="standard-new" data-can="standards:add" hidden>New standard</button>
         </div>
       </div>
       <p class="lede">
@@ -404,12 +404,12 @@
       <div class="page-head">
         <h1>Plans</h1>
         <div class="head-actions">
-          <button class="small" type="button" id="plan-new" data-admin hidden>New plan</button>
-          <button class="small" type="button" id="plan-manage" data-admin hidden>Manage plans</button>
-          <button class="small" type="button" id="band-new" data-admin hidden>New band</button>
-          <button class="small" type="button" id="band-manage" data-admin hidden>Manage bands</button>
-          <button class="small" type="button" id="feature-new" data-admin hidden>New inclusion</button>
-          <!-- Not data-admin. Anybody who may read the plans may take a
+          <button class="small" type="button" id="plan-new" data-can="plans:add" hidden>New plan</button>
+          <button class="small" type="button" id="plan-manage" data-can="plans:edit" hidden>Manage plans</button>
+          <button class="small" type="button" id="band-new" data-can="plans:add" hidden>New band</button>
+          <button class="small" type="button" id="band-manage" data-can="plans:edit" hidden>Manage bands</button>
+          <button class="small" type="button" id="feature-new" data-can="plans:add" hidden>New inclusion</button>
+          <!-- Not gated. Anybody who may read the plans may take a
                copy of them, and the copy says on it when it was true. -->
           <button class="small" type="button" id="plans-print">Save as PDF</button>
         </div>
@@ -456,7 +456,7 @@
             <option value="staircase">Least to most included</option>
             <option value="entered">As entered</option>
           </select>
-          <button class="small" type="button" id="plan-groups-manage" data-admin hidden>Plan groups</button>
+          <button class="small" type="button" id="plan-groups-manage" data-can="plans:edit" hidden>Plan groups</button>
         </div>
         <p id="plans-scope-note" class="muted"></p>
         <div class="stat-row" id="plans-counts"></div>
@@ -521,7 +521,7 @@
       <div class="page-head">
         <h1>Onboarding</h1>
         <div class="head-actions">
-          <button class="small" type="button" id="onboarding-new-template" data-admin hidden>New template</button>
+          <button class="small" type="button" id="onboarding-new-template" data-can="onboarding:setup" hidden>New template</button>
           <button class="small" type="button" id="onboarding-start">Onboard a client</button>
         </div>
       </div>
@@ -806,6 +806,7 @@
       <div class="page-head">
         <h1>People</h1>
         <div class="head-actions">
+          <button class="small" type="button" id="access-levels-open" data-can="people:view" hidden>Access levels</button>
           <button class="small" type="button" id="agents-sync-open">Agents in Halo</button>
         </div>
       </div>
@@ -823,10 +824,7 @@
           <label for="new-name">Name</label>
           <input id="new-name" type="text" required>
           <label for="new-role">Access level</label>
-          <select id="new-role">
-            <option value="member">Member</option>
-            <option value="admin">Administrator</option>
-          </select>
+          <select id="new-role"></select>
           <p class="muted small">What this account may do in VersionFour. The roles
             somebody holds, which are what the RACI names, are set further down
             the page.</p>

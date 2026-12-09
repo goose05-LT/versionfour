@@ -9,7 +9,9 @@ import * as accountabilityStore from '../stores/accountabilityStore.js';
 import * as clientStore from '../stores/clientStore.js';
 import { normalise, problems } from '../domain/entitlement.js';
 import * as agentSync from './agentSyncService.js';
-import { requireAdmin } from '../auth/guards.js';
+import * as accessLevelStore from '../stores/accessLevelStore.js';
+import * as guards from '../auth/guards.js';
+import { can } from '../auth/guards.js';
 import { hashPassword, passwordProblems, generatePassword } from '../auth/password.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -17,7 +19,7 @@ const router = express.Router();
 
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+[.][^@\s]+$/;
 
-router.get('/', requireAdmin, async (req, res, next) => {
+router.get('/', can('people:view'), async (req, res, next) => {
   try {
     const users = await userStore.list(req.user.tenantId);
 
@@ -49,14 +51,19 @@ router.get('/', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/', requireAdmin, async (req, res, next) => {
+router.post('/', can('people:add'), async (req, res, next) => {
   try {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const name = String(req.body?.name ?? '').trim();
-    const accessLevel = req.body?.accessLevel === 'admin' ? 'admin' : 'member';
+    // Any level the tenant has, not the two that used to be the only
+    // ones. An unknown key would make an account that fails closed on
+    // every screen, so it is refused here rather than created.
+    const wantedLevel = String(req.body?.accessLevel ?? 'member');
     const password = req.body?.password ?? null;
 
     const problems = [];
+    const level = await accessLevelStore.findByKey(req.user.tenantId, wantedLevel);
+    if (!level) problems.push('that is not an access level');
     if (!EMAIL_PATTERN.test(email)) problems.push('email is not an address');
     if (name === '') problems.push('name is required');
     if (password !== null) problems.push(...passwordProblems(password).map((p) => `password ${p}`));
@@ -68,14 +75,16 @@ router.post('/', requireAdmin, async (req, res, next) => {
     // A break-glass password is optional. Most users sign in with Entra and
     // should have no password at all.
     const passwordHash = password ? await hashPassword(password) : null;
-    const user = await userStore.create(req.user.tenantId, { email, name, accessLevel, passwordHash });
+    const user = await userStore.create(req.user.tenantId, {
+      email, name, accessLevel: level.key, passwordHash,
+    });
 
     await req.audit({
       action: Actions.USER_CREATED,
       outcome: 'ok',
       objectType: 'user',
       objectId: user.id,
-      detail: { email, accessLevel, withPassword: Boolean(password) },
+      detail: { email, accessLevel: level.key, withPassword: Boolean(password) },
     });
 
     return res.status(201).json({ user: userStore.publicUser(user) });
@@ -90,7 +99,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
 // id.
 
 // What a sync would do, without doing any of it.
-router.get('/agent-sync', requireAdmin, async (req, res, next) => {
+router.get('/agent-sync', can('people:view'), async (req, res, next) => {
   try {
     const result = await agentSync.preview(req.user.tenantId);
     await req.audit({
@@ -110,7 +119,7 @@ router.get('/agent-sync', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.post('/agent-sync', requireAdmin, async (req, res, next) => {
+router.post('/agent-sync', can('people:setup'), async (req, res, next) => {
   try {
     const result = await agentSync.apply(req.user.tenantId, {
       actorUserId: req.user.id, auditor: req,
@@ -125,7 +134,7 @@ router.post('/agent-sync', requireAdmin, async (req, res, next) => {
 // Several at once. Mapping fourteen teams is one decision made fourteen
 // times, and saving them one at a time is fourteen chances to be
 // interrupted halfway through.
-router.put('/halo-teams/bulk', requireAdmin, async (req, res, next) => {
+router.put('/halo-teams/bulk', can('people:setup'), async (req, res, next) => {
   try {
     const rows = Array.isArray(req.body?.mappings) ? req.body.mappings : null;
     if (!rows) return res.status(400).json({ error: 'mappings must be a list' });
@@ -154,7 +163,7 @@ router.put('/halo-teams/bulk', requireAdmin, async (req, res, next) => {
 });
 
 // Optimistic concurrency: the client sends back the version it read.
-router.patch('/:id', requireAdmin, async (req, res, next) => {
+router.patch('/:id', can('people:edit'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const current = await userStore.findById(tenantId, req.params.id);
@@ -171,8 +180,10 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
     if (typeof req.body?.name === 'string' && req.body.name.trim() !== '') {
       patch.name = req.body.name.trim();
     }
-    if (req.body?.accessLevel === 'admin' || req.body?.accessLevel === 'member') {
-      patch.accessLevel = req.body.accessLevel;
+    if (typeof req.body?.accessLevel === 'string' && req.body.accessLevel !== '') {
+      const level = await accessLevelStore.findByKey(tenantId, req.body.accessLevel);
+      if (!level) return res.status(400).json({ error: 'that is not an access level' });
+      patch.accessLevel = level.key;
     }
     if (req.body?.status === 'active' || req.body?.status === 'suspended') {
       patch.status = req.body.status;
@@ -193,10 +204,22 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
       patch.teamSource = 'hand';
     }
 
-    // An administrator cannot lock themselves out of their own tenant by
-    // suspending or demoting the account they are using.
-    if (current.id === req.user.id && (patch.status === 'suspended' || patch.accessLevel === 'member')) {
-      return res.status(400).json({ error: 'You cannot suspend or demote your own account' });
+    // Nobody can lock themselves out of their own tenant. Demoting used
+    // to mean one thing, 'member', and now means any level that cannot
+    // get back to this screen, so the check asks that question instead
+    // of naming a level.
+    if (current.id === req.user.id) {
+      if (patch.status === 'suspended') {
+        return res.status(400).json({ error: 'You cannot suspend your own account' });
+      }
+      if (patch.accessLevel !== undefined && patch.accessLevel !== current.accessLevel) {
+        const moving = await accessLevelStore.findByKey(tenantId, patch.accessLevel);
+        if (!guards.holds({ accessLevel: moving.key, permissions: moving.permissions }, 'people:edit')) {
+          return res.status(400).json({
+            error: 'That level cannot change accounts, so moving yourself to it would lock you out',
+          });
+        }
+      }
     }
 
     const updated = await userStore.update(tenantId, req.params.id, version, patch);
@@ -234,7 +257,7 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
 // so narrowing somebody takes effect on their next click rather than
 // at expiry. That is deliberate: an access change that waits for a
 // session to end is an access change that has not happened.
-router.put('/:id/client-access', requireAdmin, async (req, res, next) => {
+router.put('/:id/client-access', can('people:edit'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const current = await userStore.findById(tenantId, req.params.id);
@@ -307,7 +330,7 @@ router.put('/:id/client-access', requireAdmin, async (req, res, next) => {
 
 // Issues a break-glass password and returns it once. The TOTP secret is
 // cleared with it, so the next password sign in enrols an authenticator.
-router.post('/:id/break-glass', requireAdmin, async (req, res, next) => {
+router.post('/:id/break-glass', can('people:edit'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const current = await userStore.findById(tenantId, req.params.id);
@@ -337,7 +360,7 @@ router.post('/:id/break-glass', requireAdmin, async (req, res, next) => {
 });
 
 // Nothing is hard deleted.
-router.delete('/:id', requireAdmin, async (req, res, next) => {
+router.delete('/:id', can('people:delete'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     if (req.params.id === req.user.id) {

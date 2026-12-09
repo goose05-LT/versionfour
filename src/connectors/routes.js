@@ -6,14 +6,14 @@ import * as connectorStore from '../stores/connectorStore.js';
 import { CATALOGUE, catalogueFor } from './index.js';
 import { testConnector } from './connectorTestService.js';
 import { provisionForSource } from '../provisioning/provisionService.js';
-import { requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { Actions } from '../audit/auditService.js';
 
 const router = express.Router();
 
-router.use(requireAdmin);
+router.use(requireAuth);
 
-router.get('/', async (req, res, next) => {
+router.get('/', can('integrations:view'), async (req, res, next) => {
   try {
     const saved = await connectorStore.listForDisplay(req.user.tenantId);
     await req.audit({
@@ -41,7 +41,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.put('/:provider', async (req, res, next) => {
+router.put('/:provider', can('integrations:setup'), async (req, res, next) => {
   try {
     const entry = catalogueFor(req.params.provider);
     if (!entry) return res.status(404).json({ error: 'not found' });
@@ -102,7 +102,7 @@ router.put('/:provider', async (req, res, next) => {
 
 // Any connector the catalogue says is available. Not a list of provider
 // names here: see connectorTestService.js for what that cost.
-router.post('/:provider/test', async (req, res, next) => {
+router.post('/:provider/test', can('integrations:view'), async (req, res, next) => {
   try {
     const result = await testConnector(req, req.user.tenantId, req.params.provider);
     if (!result) return res.status(404).json({ error: 'not found' });

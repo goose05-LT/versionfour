@@ -12,7 +12,7 @@ import {
 import { registerSummary, whoDirectory } from '../domain/raci.js';
 import * as registerService from './registerService.js';
 import { SYSTEM_TYPES, isSystemType } from '../domain/systemTypes.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -78,7 +78,7 @@ function slug(value) {
 // be accountable and they answer different questions, which is why there
 // are two lists rather than one list of fifteen things with two meanings.
 
-router.get('/roles', async (req, res, next) => {
+router.get('/roles', can('responsibilities:view'), async (req, res, next) => {
   try {
     const [roles, holders] = await Promise.all([
       store.listRoles(req.user.tenantId),
@@ -97,7 +97,7 @@ router.get('/roles', async (req, res, next) => {
   }
 });
 
-router.post('/roles', requireAdmin, async (req, res, next) => {
+router.post('/roles', can('responsibilities:setup'), async (req, res, next) => {
   try {
     if (!req.body?.name) return bad(res, 'name is required');
     const role = await store.createRole(req.user.tenantId, {
@@ -113,7 +113,7 @@ router.post('/roles', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/roles/:id', requireAdmin, async (req, res, next) => {
+router.patch('/roles/:id', can('responsibilities:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -128,7 +128,7 @@ router.patch('/roles/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/roles/:id', requireAdmin, async (req, res, next) => {
+router.delete('/roles/:id', can('responsibilities:setup'), async (req, res, next) => {
   try {
     await store.deleteRole(req.user.tenantId, req.params.id);
     await req.audit({
@@ -143,7 +143,7 @@ router.delete('/roles/:id', requireAdmin, async (req, res, next) => {
 
 // Who holds it. A role can be held by more than one person: two account
 // managers is not a conflict.
-router.post('/roles/:id/holders', requireAdmin, async (req, res, next) => {
+router.post('/roles/:id/holders', can('responsibilities:setup'), async (req, res, next) => {
   try {
     if (!req.body?.userId) return bad(res, 'userId is required');
     const holder = await store.giveRole(req.user.tenantId, {
@@ -163,7 +163,7 @@ router.post('/roles/:id/holders', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/holders/:id', requireAdmin, async (req, res, next) => {
+router.delete('/holders/:id', can('responsibilities:setup'), async (req, res, next) => {
   try {
     await store.takeRole(req.user.tenantId, req.params.id);
     await req.audit({
@@ -177,7 +177,7 @@ router.delete('/holders/:id', requireAdmin, async (req, res, next) => {
 
 // --- teams ------------------------------------------------------------------
 
-router.get('/teams', async (req, res, next) => {
+router.get('/teams', can('responsibilities:view'), async (req, res, next) => {
   try {
     return res.json({ teams: await store.listTeams(req.user.tenantId) });
   } catch (err) {
@@ -185,7 +185,7 @@ router.get('/teams', async (req, res, next) => {
   }
 });
 
-router.post('/teams', requireAdmin, async (req, res, next) => {
+router.post('/teams', can('responsibilities:setup'), async (req, res, next) => {
   try {
     if (!req.body?.name) return bad(res, 'name is required');
     const key = String(req.body.key ?? req.body.name).toLowerCase()
@@ -201,7 +201,7 @@ router.post('/teams', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/teams/:id', requireAdmin, async (req, res, next) => {
+router.patch('/teams/:id', can('responsibilities:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -216,7 +216,7 @@ router.patch('/teams/:id', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.delete('/teams/:id', requireAdmin, async (req, res, next) => {
+router.delete('/teams/:id', can('responsibilities:setup'), async (req, res, next) => {
   try {
     await store.deleteTeam(req.user.tenantId, req.params.id);
     await req.audit({
@@ -251,7 +251,7 @@ function checkSystem(body = {}) {
 // without a second round trip. Teams come down with it because area is a
 // team, and a menu that has to fetch its own options is a menu that is
 // empty for the first half second it is on the screen.
-router.get('/systems', async (req, res, next) => {
+router.get('/systems', can('responsibilities:view'), async (req, res, next) => {
   try {
     const [systems, teams, users] = await Promise.all([
       store.listSystems(req.user.tenantId),
@@ -275,7 +275,7 @@ router.get('/systems', async (req, res, next) => {
 // What a system is named on, for the half of that count Knowledge cannot
 // show: a document written about one client lives on that client's page,
 // and there is no screen listing those across every client.
-router.get('/systems/:id/documents', async (req, res, next) => {
+router.get('/systems/:id/documents', can('responsibilities:view'), async (req, res, next) => {
   try {
     return res.json({
       documents: await store.systemDocuments(req.user.tenantId, req.params.id),
@@ -285,7 +285,7 @@ router.get('/systems/:id/documents', async (req, res, next) => {
   }
 });
 
-router.post('/systems', requireAdmin, async (req, res, next) => {
+router.post('/systems', can('responsibilities:setup'), async (req, res, next) => {
   try {
     if (!req.body?.name) return bad(res, 'name is required');
     const wrong = checkSystem(req.body);
@@ -303,7 +303,7 @@ router.post('/systems', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/systems/:id', requireAdmin, async (req, res, next) => {
+router.patch('/systems/:id', can('responsibilities:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return bad(res, 'version is required');
@@ -322,7 +322,7 @@ router.patch('/systems/:id', requireAdmin, async (req, res, next) => {
 
 // What is pointing at this system, named rather than counted, so somebody
 // can go and move those before deleting it.
-router.get('/systems/:id/usage', async (req, res, next) => {
+router.get('/systems/:id/usage', can('responsibilities:view'), async (req, res, next) => {
   try {
     return res.json({ usage: await store.systemUsage(req.user.tenantId, req.params.id) });
   } catch (err) {
@@ -333,7 +333,7 @@ router.get('/systems/:id/usage', async (req, res, next) => {
 // Only when nothing points at it. Anything else is a retirement: a system
 // that was the evidence for a standard is part of why that standard says
 // what it says.
-router.delete('/systems/:id', requireAdmin, async (req, res, next) => {
+router.delete('/systems/:id', can('responsibilities:setup'), async (req, res, next) => {
   try {
     const result = await store.deleteSystem(req.user.tenantId, req.params.id);
     await req.audit({
@@ -356,7 +356,7 @@ router.delete('/systems/:id', requireAdmin, async (req, res, next) => {
 // author can see has not been published, and the question it exists to
 // answer, "who do I go to", is asked by the people who are not on it.
 // Writing is still admin, through the routes already here.
-router.get('/register', async (req, res, next) => {
+router.get('/register', can('responsibilities:view'), async (req, res, next) => {
   try {
     // Clients are off by default: four hundred account names would bury
     // the forty things the firm runs. Asked for explicitly they come in,
@@ -390,7 +390,7 @@ router.get('/register', async (req, res, next) => {
 
 // --- who is accountable and responsible, for anything -----------------------
 
-router.get('/:subjectType/:subjectId', async (req, res, next) => {
+router.get('/:subjectType/:subjectId', can('responsibilities:view'), async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing anybody can be accountable for');
@@ -432,7 +432,7 @@ router.get('/:subjectType/:subjectId', async (req, res, next) => {
 // Accountable is the exception, and it is RACI's own rule rather than a
 // limit of this route: there is exactly one, so naming two is refused
 // with the reason rather than quietly keeping the last.
-router.post('/:subjectType/:subjectId', async (req, res, next) => {
+router.post('/:subjectType/:subjectId', can('responsibilities:add'), async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
     const { kind } = req.body ?? {};
@@ -506,7 +506,7 @@ router.post('/:subjectType/:subjectId', async (req, res, next) => {
   }
 });
 
-router.delete('/entries/:id', async (req, res, next) => {
+router.delete('/entries/:id', can('responsibilities:delete'), async (req, res, next) => {
   try {
     await store.remove(req.user.tenantId, req.params.id);
     await req.audit({
@@ -529,7 +529,7 @@ router.delete('/entries/:id', async (req, res, next) => {
 // with. One purpose across the lot, because the purpose is what the work
 // uses them for and splitting it per system is a different question that
 // nobody has asked for.
-router.post('/:subjectType/:subjectId/systems', async (req, res, next) => {
+router.post('/:subjectType/:subjectId/systems', can('responsibilities:add'), async (req, res, next) => {
   try {
     const { subjectType, subjectId } = req.params;
     if (!SUBJECT_SET.has(subjectType)) return bad(res, 'not a thing a system can be named on');
@@ -558,7 +558,7 @@ router.post('/:subjectType/:subjectId/systems', async (req, res, next) => {
   }
 });
 
-router.delete('/system-links/:id', async (req, res, next) => {
+router.delete('/system-links/:id', can('responsibilities:delete'), async (req, res, next) => {
   try {
     await store.unlinkSystem(req.user.tenantId, req.params.id);
     return res.json({ ok: true });

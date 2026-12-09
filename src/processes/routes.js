@@ -4,7 +4,7 @@ import express from 'express';
 
 import * as processStore from '../stores/processStore.js';
 import * as processService from './processService.js';
-import { requireAuth, requireAdmin } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -21,7 +21,7 @@ function handle(err, res, next) {
 
 // --- the Lindentech standard ------------------------------------------------
 
-router.get('/templates', async (req, res, next) => {
+router.get('/templates', can('processes:view'), async (req, res, next) => {
   try {
     return res.json({ templates: await processStore.listTemplates(req.user.tenantId) });
   } catch (err) {
@@ -29,7 +29,7 @@ router.get('/templates', async (req, res, next) => {
   }
 });
 
-router.get('/templates/:id', async (req, res, next) => {
+router.get('/templates/:id', can('processes:view'), async (req, res, next) => {
   try {
     const result = await processService.templateWithSteps(req.user.tenantId, req.params.id);
     if (!result) return res.status(404).json({ error: 'not found' });
@@ -46,7 +46,7 @@ router.get('/templates/:id', async (req, res, next) => {
   }
 });
 
-router.post('/templates', requireAdmin, async (req, res, next) => {
+router.post('/templates', can('processes:setup'), async (req, res, next) => {
   try {
     const name = String(req.body?.name ?? '').trim();
     if (name === '') return res.status(400).json({ error: 'A name is required' });
@@ -72,7 +72,7 @@ router.post('/templates', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/templates/:id', requireAdmin, async (req, res, next) => {
+router.patch('/templates/:id', can('processes:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -97,7 +97,7 @@ router.patch('/templates/:id', requireAdmin, async (req, res, next) => {
 
 // Who this edit reaches, and who it does not. Asked before the edit, not
 // discovered after it.
-router.get('/templates/:id/steps/:stepId/impact', requireAdmin, async (req, res, next) => {
+router.get('/templates/:id/steps/:stepId/impact', can('processes:setup'), async (req, res, next) => {
   try {
     return res.json(await processService.impactOfStep(
       req.user.tenantId, req.params.id, req.params.stepId,
@@ -107,7 +107,7 @@ router.get('/templates/:id/steps/:stepId/impact', requireAdmin, async (req, res,
   }
 });
 
-router.post('/templates/:id/steps', requireAdmin, async (req, res, next) => {
+router.post('/templates/:id/steps', can('processes:setup'), async (req, res, next) => {
   try {
     const title = String(req.body?.title ?? '').trim();
     if (title === '') return res.status(400).json({ error: 'A title is required' });
@@ -137,7 +137,7 @@ router.post('/templates/:id/steps', requireAdmin, async (req, res, next) => {
   }
 });
 
-router.patch('/templates/:id/steps/:stepId', requireAdmin, async (req, res, next) => {
+router.patch('/templates/:id/steps/:stepId', can('processes:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -171,7 +171,7 @@ router.patch('/templates/:id/steps/:stepId', requireAdmin, async (req, res, next
   }
 });
 
-router.delete('/templates/:id/steps/:stepId', requireAdmin, async (req, res, next) => {
+router.delete('/templates/:id/steps/:stepId', can('processes:setup'), async (req, res, next) => {
   try {
     const version = Number.parseInt(req.body?.version, 10);
     if (!Number.isFinite(version)) return res.status(400).json({ error: 'version is required' });
@@ -212,7 +212,7 @@ async function refuseForProcess(req, res, clientProcessId) {
     { objectType: 'client_process', objectId: clientProcessId });
 }
 
-router.get('/clients/:clientId', async (req, res, next) => {
+router.get('/clients/:clientId', can('processes:view'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const { processes, summary } = await processService
@@ -240,7 +240,7 @@ router.get('/clients/:clientId', async (req, res, next) => {
   }
 });
 
-router.post('/clients/:clientId/adopt', requireAdmin, async (req, res, next) => {
+router.post('/clients/:clientId/adopt', can('processes:setup'), async (req, res, next) => {
   try {
     if (await refuse(req, res, req.params.clientId, { objectType: 'client' })) return undefined;
     const templateId = req.body?.templateId;
@@ -265,7 +265,7 @@ router.post('/clients/:clientId/adopt', requireAdmin, async (req, res, next) => 
   }
 });
 
-router.get('/:clientProcessId', async (req, res, next) => {
+router.get('/:clientProcessId', can('processes:view'), async (req, res, next) => {
   try {
     const result = await processService.clientProcess(req.user.tenantId, req.params.clientProcessId);
     if (!result) return res.status(404).json({ error: 'not found' });
@@ -286,7 +286,7 @@ router.get('/:clientProcessId', async (req, res, next) => {
 });
 
 // An override, a removal or an extra step. Every one needs a reason.
-router.post('/:clientProcessId/steps', requireAdmin, async (req, res, next) => {
+router.post('/:clientProcessId/steps', can('processes:setup'), async (req, res, next) => {
   try {
     const action = ['override', 'remove', 'extra'].includes(req.body?.action) ? req.body.action : null;
     if (!action) return res.status(400).json({ error: 'action must be override, remove or extra' });
@@ -321,7 +321,7 @@ router.post('/:clientProcessId/steps', requireAdmin, async (req, res, next) => {
 });
 
 // Back to the standard.
-router.delete('/:clientProcessId/steps/:stepId', requireAdmin, async (req, res, next) => {
+router.delete('/:clientProcessId/steps/:stepId', can('processes:delete'), async (req, res, next) => {
   try {
     if (await refuseForProcess(req, res, req.params.clientProcessId)) return undefined;
     await processService.clearDecision(req, req.user.tenantId, req.params.clientProcessId, req.params.stepId);
@@ -333,7 +333,7 @@ router.delete('/:clientProcessId/steps/:stepId', requireAdmin, async (req, res, 
 
 // --- runs -------------------------------------------------------------------
 
-router.post('/:clientProcessId/runs', async (req, res, next) => {
+router.post('/:clientProcessId/runs', can('processes:add'), async (req, res, next) => {
   try {
     if (await refuseForProcess(req, res, req.params.clientProcessId)) return undefined;
     const run = await processService.startRun(req, req.user.tenantId, req.params.clientProcessId, {
@@ -346,7 +346,7 @@ router.post('/:clientProcessId/runs', async (req, res, next) => {
   }
 });
 
-router.get('/runs/:runId', async (req, res, next) => {
+router.get('/runs/:runId', can('processes:view'), async (req, res, next) => {
   try {
     if (await refuseForRun(req, res, req.params.runId)) return undefined;
     const result = await processService.runWithProgress(req.user.tenantId, req.params.runId);
@@ -357,7 +357,7 @@ router.get('/runs/:runId', async (req, res, next) => {
   }
 });
 
-router.put('/runs/:runId/items/:stepRef', async (req, res, next) => {
+router.put('/runs/:runId/items/:stepRef', can('processes:edit'), async (req, res, next) => {
   try {
     if (await refuseForRun(req, res, req.params.runId)) return undefined;
     const result = await processService.markItem(
@@ -371,7 +371,7 @@ router.put('/runs/:runId/items/:stepRef', async (req, res, next) => {
   }
 });
 
-router.post('/runs/:runId/finish', async (req, res, next) => {
+router.post('/runs/:runId/finish', can('processes:add'), async (req, res, next) => {
   try {
     if (await refuseForRun(req, res, req.params.runId)) return undefined;
     const finished = await processService.finishRun(req, req.user.tenantId, req.params.runId, {

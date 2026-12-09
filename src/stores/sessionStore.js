@@ -20,14 +20,22 @@ export async function create(tenantId, session) {
   return camelKeys(rows[0]);
 }
 
-// Loaded on every request, so it fetches the user in the same round trip.
+// Loaded on every request, so it fetches the user, and what their access
+// level lets them do, in the same round trip. A permission check that
+// cost a second query would be a permission check somebody optimised
+// away.
 export async function findLive(id) {
   const { rows } = await query(
     `SELECT s.id, s.tenant_id, s.user_id, s.auth_method,
             s.created_at, s.last_seen_at, s.expires_at, s.revoked_at, s.revoked_reason,
             u.email AS user_email, u.name AS user_name,
             u.access_level AS user_access_level, u.status AS user_status,
-            u.client_access AS user_client_access
+            u.client_access AS user_client_access,
+            (SELECT coalesce(array_agg(p.permission), '{}')
+               FROM access_levels l
+               JOIN access_level_permissions p ON p.level_id = l.id
+              WHERE l.tenant_id = u.tenant_id AND l.key = u.access_level
+                AND l.deleted_at IS NULL) AS user_permissions
        FROM sessions s
        JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL
       WHERE s.id = $1`,

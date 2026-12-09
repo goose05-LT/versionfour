@@ -19,7 +19,7 @@ import { describeSource } from '../domain/provenance.js';
 import { formatAddress } from '../domain/siteImport.js';
 import { siteUrl } from '../domain/haloLinks.js';
 import { addSection, setSection, removeSection, bodyForStorage } from '../domain/documents.js';
-import { requireAuth } from '../auth/guards.js';
+import { requireAuth, can } from '../auth/guards.js';
 import { refuse } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 
@@ -91,7 +91,7 @@ function detailsFrom(body = {}) {
 // that office's networks, assets or documents. The address is optional:
 // a site somebody can name is worth recording before anybody has looked
 // up where it is.
-router.post('/', async (req, res, next) => {
+router.post('/', can('sites:add'), async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
     const details = detailsFrom(req.body);
@@ -128,7 +128,7 @@ router.post('/', async (req, res, next) => {
 // Correcting a site somebody typed. Refused on an imported one, where
 // these three fields are Halo's: offering the edit and then losing it to
 // the next sync would be worse than not offering it.
-router.patch('/:id', async (req, res, next) => {
+router.patch('/:id', can('sites:edit'), async (req, res, next) => {
   try {
     const { version } = req.body ?? {};
     if (!Number.isInteger(version)) return res.status(400).json({ error: 'version is required' });
@@ -160,7 +160,7 @@ router.patch('/:id', async (req, res, next) => {
   }
 });
 
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', can('sites:view'), async (req, res, next) => {
   try {
     const loaded = await loadSite(req, res);
     if (!loaded) return undefined;
@@ -258,7 +258,7 @@ async function saveBody(req, res, nextBody) {
   return site;
 }
 
-router.post('/:id/sections', async (req, res, next) => {
+router.post('/:id/sections', can('sites:add'), async (req, res, next) => {
   try {
     const site = await saveBody(req, res, (body) => addSection(body, req.body?.title));
     return site ? res.status(201).json({ site }) : undefined;
@@ -267,7 +267,7 @@ router.post('/:id/sections', async (req, res, next) => {
   }
 });
 
-router.patch('/:id/sections/:key', async (req, res, next) => {
+router.patch('/:id/sections/:key', can('sites:edit'), async (req, res, next) => {
   try {
     const site = await saveBody(req, res, (body) => setSection(body, req.params.key, {
       title: req.body?.title,
@@ -279,7 +279,7 @@ router.patch('/:id/sections/:key', async (req, res, next) => {
   }
 });
 
-router.delete('/:id/sections/:key', async (req, res, next) => {
+router.delete('/:id/sections/:key', can('sites:delete'), async (req, res, next) => {
   try {
     const site = await saveBody(req, res, (body) => removeSection(body, req.params.key));
     return site ? res.json({ site }) : undefined;
