@@ -15,7 +15,7 @@ export function requireAdmin(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ error: 'not signed in' });
   }
-  if (req.user.role !== 'admin') {
+  if (req.user.accessLevel !== 'admin') {
     // A refused attempt at an administrator screen is worth a row.
     req.audit({
       action: Actions.SIGNIN_DENIED,

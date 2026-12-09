@@ -26,7 +26,7 @@ export async function findLive(id) {
     `SELECT s.id, s.tenant_id, s.user_id, s.auth_method,
             s.created_at, s.last_seen_at, s.expires_at, s.revoked_at, s.revoked_reason,
             u.email AS user_email, u.name AS user_name,
-            u.role AS user_role, u.status AS user_status,
+            u.access_level AS user_access_level, u.status AS user_status,
             u.client_access AS user_client_access
        FROM sessions s
        JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL

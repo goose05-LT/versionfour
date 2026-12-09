@@ -503,6 +503,25 @@ for (const link of document.querySelectorAll('header nav a[data-view]')) {
   openable(link, routeHref(link.dataset.view), () => showView(link.dataset.view));
 }
 
+// --- what an account may do here --------------------------------------------
+//
+// Not to be confused with the roles a person holds, which are a different
+// table, a different screen and the thing named on the RACI. Glyn,
+// 09/12/2026: "there are roles that relate to what people hold versus the
+// versionfour role, which might need to be a different name."
+//
+// Two levels today. They are about to become several, assigned from the
+// Entra enterprise app, so every screen asks this one function rather
+// than writing the words out again.
+const ACCESS_LEVELS = [
+  { key: 'admin', name: 'Administrator', blurb: 'Can set this platform up and change anything in it.' },
+  { key: 'member', name: 'Member', blurb: 'Can read and write documentation, but not set the platform up.' },
+];
+
+function accessLevelName(key) {
+  return ACCESS_LEVELS.find((level) => level.key === key)?.name ?? key ?? 'none';
+}
+
 // --- our own company --------------------------------------------------------
 //
 // It is a clients row flagged as self, so the client page draws it with
@@ -528,7 +547,7 @@ async function loadSelf() {
 
   // Absent is not empty. Nobody has created it, which is a different
   // fact from us having nothing documented, and the screen says which.
-  $('self-missing-detail').textContent = state.user?.role === 'admin'
+  $('self-missing-detail').textContent = state.user?.accessLevel === 'admin'
     ? 'Nobody has created our own company yet. It is named after this tenant and can be renamed afterwards.'
     : 'Nobody has created our own company yet. An administrator can set it up.';
   missing.hidden = false;
@@ -573,7 +592,11 @@ function renderAccount(payload) {
   const rows = [
     ['Name', user.name],
     ['Email', user.email],
-    ['Role', user.role === 'admin' ? 'Administrator' : 'Member'],
+    // Access level is what this account may do here. The roles somebody
+    // holds are a different fact, kept under Admin, People, and named on
+    // the RACI. One screen calling both of them Role was the whole
+    // confusion.
+    ['Access level', accessLevelName(user.accessLevel)],
     ['Signed in with', payload.session.authMethod === 'entra'
       ? 'Lindentech account (Entra)'
       : 'Break-glass password and authenticator'],
@@ -679,7 +702,7 @@ async function loadClients() {
     } else {
       owner.append(text('span', 'nobody', 'muted'));
     }
-    if (state.user.role === 'admin') {
+    if (state.user.accessLevel === 'admin') {
       owner.classList.add('clickable');
       owner.addEventListener('click', () => editClientOwnership(client));
     }
@@ -698,7 +721,7 @@ async function loadClients() {
     tr.append(text('td', client.haloId ? `Halo ${client.haloId}` : 'hand entered', 'mono muted'));
 
     const actions = document.createElement('td');
-    if (state.user.role === 'admin') {
+    if (state.user.accessLevel === 'admin') {
       if (client.status === 'archived') {
         const restore = document.createElement('button');
         restore.className = 'small';
@@ -1221,7 +1244,7 @@ async function openTemplate(id) {
     ?? 'The Lindentech standard. Editing a step reaches every client who has not decided otherwise.';
   $('pd-start-run').hidden = true;
   const add = $('pd-add-step');
-  add.hidden = state.user.role !== 'admin';
+  add.hidden = state.user.accessLevel !== 'admin';
   add.textContent = 'Add a standard step';
   add.onclick = () => addTemplateStep(id);
 
@@ -1290,7 +1313,7 @@ async function openClientProcess(id) {
     : `Following the standard "${result.process.templateName}". Only the differences are stored here.`;
 
   const add = $('pd-add-step');
-  add.hidden = state.user.role !== 'admin';
+  add.hidden = state.user.accessLevel !== 'admin';
   add.textContent = 'Add a step for this client';
   add.onclick = () => addClientStep(id);
 
@@ -1304,7 +1327,7 @@ async function openClientProcess(id) {
   for (const step of result.steps) {
     if (step.origin !== 'removed') n += 1;
     host.append(stepCard(step, n, {
-      editable: state.user.role === 'admin',
+      editable: state.user.accessLevel === 'admin',
       onDecide: (s, action) => decideStep(id, s, action),
       onClear: (s) => clearDecision(id, s),
     }));
@@ -1666,7 +1689,7 @@ async function loadAssets() {
 
   const body = $('asset-type-rows');
   body.replaceChildren();
-  $('asset-type-add').hidden = state.user.role !== 'admin';
+  $('asset-type-add').hidden = state.user.accessLevel !== 'admin';
 
   for (const type of state.assetTypes ?? []) {
     const tr = document.createElement('tr');
@@ -1681,7 +1704,7 @@ async function loadAssets() {
       fieldCount === 0 ? 'muted' : 'mono'));
 
     const actions = document.createElement('td');
-    if (state.user.role === 'admin') {
+    if (state.user.accessLevel === 'admin') {
       actions.append(cpButton('Fields', () => openTypeFields(type)));
       // Not "Rename" any more: the same dialog now says which section of
       // a client page the type appears in, which is a larger thing than
@@ -2775,7 +2798,7 @@ async function drawHaloMapping(card) {
       tr.append(synced);
 
       const action = document.createElement('td');
-      if (state.user?.role === 'admin') {
+      if (state.user?.accessLevel === 'admin') {
         action.append(cpButton(row.haloId ? 'Change' : 'Join',
           () => openHaloLinkPicker(row, row.haloId, redraw)));
         if (row.haloId) {
@@ -4109,7 +4132,34 @@ async function loadUsers() {
     }
     tr.append(teamCell);
 
-    tr.append(text('td', user.role));
+    // The cell is the control. A level could be chosen when the account
+    // was created and never again, so somebody promoted stayed a Member
+    // until a second account was made for them. A fifth button in the
+    // actions column would have been a fourth stacked line in every row,
+    // and the place to change a fact is the place it is written.
+    const levelCell = document.createElement('td');
+    if (user.id === state.user.id) {
+      levelCell.append(text('span', accessLevelName(user.accessLevel)));
+    } else {
+      const level = text('button', accessLevelName(user.accessLevel), 'link');
+      level.type = 'button';
+      level.title = 'Change what this account may do here';
+      level.addEventListener('click', () => editAccessLevel(user));
+      levelCell.append(level);
+    }
+    tr.append(levelCell);
+
+    // The roles they hold, beside the access level and never merged with
+    // it. A Member can be the Documentation Reviewer; an Administrator
+    // can hold no role at all. Two columns, because they are two facts
+    // and one of them is what the RACI reads.
+    const rolesCell = document.createElement('td');
+    if (user.roles?.length) {
+      for (const role of user.roles) rolesCell.append(text('span', role.name, 'chip'));
+    } else {
+      rolesCell.append(text('span', 'none', 'muted'));
+    }
+    tr.append(rolesCell);
 
     // Which clients they may see, in the server's words. "Every client,
     // including new ones" and "six clients only" are different standing
@@ -4159,6 +4209,49 @@ async function loadUsers() {
   } else {
     empty.hidden = true;
   }
+}
+
+// What the account may do here, which is not the roles they hold. The
+// two are deliberately edited in different places: a promotion at work
+// and a decision to trust somebody with the delete button are different
+// decisions, made by different people, on different days.
+function editAccessLevel(user) {
+  const body = document.createElement('div');
+  body.className = 'form';
+
+  const wrap = document.createElement('label');
+  wrap.append(text('span', 'Access level'));
+  const select = document.createElement('select');
+  for (const level of ACCESS_LEVELS) {
+    const option = document.createElement('option');
+    option.value = level.key;
+    option.textContent = level.name;
+    if (user.accessLevel === level.key) option.selected = true;
+    select.append(option);
+  }
+  wrap.append(select);
+  body.append(wrap);
+
+  for (const level of ACCESS_LEVELS) {
+    body.append(text('p', `${level.name}: ${level.blurb}`, 'muted small'));
+  }
+  body.append(text('p',
+    user.roles?.length
+      ? `This changes nothing about the roles they hold: ${user.roles.map((r) => r.name).join(', ')}. Those stay, and the RACI still names them.`
+      : 'They hold no roles. That is a separate list, under Roles, and the RACI reads it rather than this.',
+    'muted'));
+
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const save = text('button', 'Save', 'primary');
+  save.type = 'button';
+  save.addEventListener('click', async () => {
+    closeModal();
+    await changeUser(user, { accessLevel: select.value });
+  });
+  actions.append(save);
+  body.append(actions);
+  openModal(user.name, body);
 }
 
 // A team chosen here is hand written, and the server records it as such, so
@@ -4526,7 +4619,7 @@ $('user-form').addEventListener('submit', async (event) => {
       body: {
         email: $('new-email').value,
         name: $('new-name').value,
-        role: $('new-role').value,
+        accessLevel: $('new-role').value,
       },
     });
     event.target.reset();
@@ -4589,17 +4682,17 @@ async function start() {
   $('app').hidden = false;
   $('who').textContent = payload.user.name;
   $('how').textContent = payload.user.email;
-  // The role, said plainly, because half the controls in this product
-  // are drawn for administrators only and somebody who cannot see one
-  // has no way of telling whether that is why. In its own element: the
+  // The access level, said plainly, because half the controls in this
+  // product are drawn for administrators only and somebody who cannot see
+  // one has no way of telling whether that is why. In its own element: the
   // email beside it is capped at 22 characters with an ellipsis, which
   // ate this the first time round.
-  $('role').textContent = payload.user.role === 'admin' ? 'Administrator' : 'Member';
-  $('role').className = `role ${payload.user.role === 'admin' ? 'is-admin' : ''}`.trim();
+  $('role').textContent = accessLevelName(payload.user.accessLevel);
+  $('role').className = `role ${payload.user.accessLevel === 'admin' ? 'is-admin' : ''}`.trim();
 
   await checkBuild();
 
-  const isAdmin = payload.user.role === 'admin';
+  const isAdmin = payload.user.accessLevel === 'admin';
   // Every admin-only control, not just the nav ones. Scoping this to the nav
   // meant the New standard process button was never drawn for anybody, so
   // the screen looked finished while the only way in was missing.
@@ -4926,7 +5019,7 @@ async function openStandard(id) {
   const body = document.createElement('div');
   body.className = 'form';
 
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
 
   const rows = [
     ['Why we hold it', 'why', standard.why],
@@ -5770,7 +5863,7 @@ async function loadPlans() {
           td.append(text('span', cadenceWord(cell.cadence), 'detail cadence'));
         }
         if (cell.decided && cell.detail) td.append(text('span', cell.detail, 'detail'));
-        if (state.user?.role === 'admin') {
+        if (state.user?.accessLevel === 'admin') {
           td.classList.add('clickable');
           td.addEventListener('click', () => editCell(cell.planId, row, cell));
         }
@@ -6701,7 +6794,7 @@ async function openOnboardingTemplate(id) {
     body.append(card);
   }
 
-  if (state.user?.role === 'admin') {
+  if (state.user?.accessLevel === 'admin') {
     const actions = document.createElement('div');
     actions.className = 'modal-actions';
     const add = text('button', 'Add a step');
@@ -7064,7 +7157,7 @@ async function openInclusion(featureId) {
 
   const { content, described, links, plans } = result;
   const feature = { ...result.feature, planGroups: result.planGroups ?? [] };
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
   const body = document.createElement('div');
 
   if (feature.description) body.append(text('p', feature.description, 'muted'));
@@ -8960,7 +9053,7 @@ function reopenSubject(subjectType, subjectId) {
 // asking again here would be two places to keep in step.
 async function renderAccountability(holder, subjectType, subjectId, { onChange, hide = [], instead = null, reopen = true } = {}) {
   holder.replaceChildren();
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
   const hidden = new Set(hide);
 
   let result;
@@ -9856,7 +9949,7 @@ async function renderRoles() {
     return toast(err.message, 'bad');
   }
 
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
   const body = document.createElement('div');
   body.append(text('h2', 'Roles'));
   body.append(text('p',
@@ -10070,7 +10163,7 @@ async function renderTeams() {
     return;
   }
 
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
   const body = document.createElement('div');
   body.append(text('h2', 'Teams'));
   body.append(text('p',
@@ -10270,7 +10363,7 @@ async function renderSystems() {
   const catalogue = await systemCatalogue();
   const { systems, types, teams } = catalogue;
 
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
   const mine = state.systemsFilter;
   const body = document.createElement('div');
   body.append(text('h2', 'Systems'));
@@ -10684,7 +10777,7 @@ async function drawLinks(holder, subjectType, subjectId, {
   intro = null, onChange = null, empty = null,
 } = {}) {
   holder.replaceChildren();
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
 
   let links;
   try {
@@ -12023,7 +12116,7 @@ async function renderClientOverview(pane, data) {
     ['Technical Account Manager', client.tamName ?? 'nobody',
       client.tamName ? '' : 'muted'],
   ]));
-  if (state.user.role === 'admin') {
+  if (state.user.accessLevel === 'admin') {
     const actions = document.createElement('div');
     actions.className = 'toolbar';
     actions.append(cpButton('Change', () => editClientOwnership(
@@ -12059,7 +12152,7 @@ async function renderClientOverview(pane, data) {
   // not access control either way: the server decides, and the screen
   // says which answer it gave.
   const halo = (data.integrations?.rows ?? []).find((row) => row.provider === 'halo');
-  const admin = state.user?.role === 'admin';
+  const admin = state.user?.accessLevel === 'admin';
   if (!halo) {
     from.append(text('p',
       'This screen could not work out whether Halo is connected, so it is not offering to join this client to anything.',
@@ -14522,7 +14615,7 @@ async function documentRelated(rail, doc, editing) {
         if (link.systemRetiredAt) row.append(text('span', 'retired', 'chip'));
       }
 
-      if (editing && state.user?.role === 'admin') {
+      if (editing && state.user?.accessLevel === 'admin') {
         row.append(cpButton('Remove', async () => {
           try {
             await api(`/api/links/${link.id}`, { method: 'DELETE' });
@@ -14537,7 +14630,7 @@ async function documentRelated(rail, doc, editing) {
     holder.append(card);
   }
 
-  if (editing && state.user?.role === 'admin') {
+  if (editing && state.user?.accessLevel === 'admin') {
     const bar = document.createElement('div');
     bar.className = 'toolbar';
     bar.append(cpButton('Link this to something', () => {
@@ -16451,7 +16544,7 @@ function renderClientIntegrations(pane, data) {
   // Read here, not in the loop: the loop has a local `state` of its own
   // for the chip, which shadows the application's. That cost a round of
   // "why is the button not drawn", so it is worth the line.
-  const isAdmin = state.user?.role === 'admin';
+  const isAdmin = state.user?.accessLevel === 'admin';
   const self = data.client?.isSelf === true;
 
   const head = cpCard(null);
@@ -19698,7 +19791,7 @@ async function openClientSecurity(clientId, pane, areaKey = null) {
   const title = document.createElement('div');
   title.className = 'page-head';
   title.append(text('h2', only ? only.name : 'Security'));
-  if (state.user?.role === 'admin') {
+  if (state.user?.accessLevel === 'admin') {
     title.append(cpButton('Edit the headings', () => editSecurityShape(again), 'small'));
   }
   head.append(title);

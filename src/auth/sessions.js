@@ -94,7 +94,7 @@ export async function attachSession(req, res, next) {
     tenantId: row.tenantId,
     email: row.userEmail,
     name: row.userName,
-    role: row.userRole,
+    accessLevel: row.userAccessLevel,
     status: row.userStatus,
     // The mode travels with the session. The clients it names are
     // fetched by attachEntitlement, and only when the mode is not

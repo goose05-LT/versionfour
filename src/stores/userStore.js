@@ -5,7 +5,7 @@ import { query, tx, camelKeys, ConflictError, NotFoundError } from '../db.js';
 import { describe, normalise } from '../domain/entitlement.js';
 
 const COLUMNS = `
-  id, tenant_id, email, name, role, status, entra_oid,
+  id, tenant_id, email, name, access_level, status, entra_oid,
   password_hash, totp_secret, totp_confirmed_at,
   last_login_at, last_login_method,
   team_id, team_source, job_title,
@@ -24,7 +24,7 @@ const COLUMNS = `
 // with yesterday's clients. It goes through setAccess, in a
 // transaction, or it does not go at all.
 const UPDATABLE = [
-  'email', 'name', 'role', 'status',
+  'email', 'name', 'access_level', 'status',
   'password_hash', 'totp_secret', 'totp_confirmed_at', 'entra_oid',
   'team_id', 'team_source',
 ];
@@ -54,7 +54,7 @@ export function publicUser(user) {
     id: user.id,
     email: user.email,
     name: user.name,
-    role: user.role,
+    accessLevel: user.accessLevel,
     status: user.status,
     hasPassword: Boolean(user.passwordHash),
     hasTotp: Boolean(user.totpSecret && user.totpConfirmedAt),
@@ -132,16 +132,16 @@ export async function list(tenantId, { includeSuspended = true } = {}) {
 
 export async function create(tenantId, user) {
   const {
-    email, name, role = 'member', status = 'active',
+    email, name, accessLevel = 'member', status = 'active',
     passwordHash = null, totpSecret = null, totpConfirmedAt = null,
   } = user;
   const { rows } = await query(
     `INSERT INTO users
-       (tenant_id, email, name, role, status, password_hash, totp_secret, totp_confirmed_at)
+       (tenant_id, email, name, access_level, status, password_hash, totp_secret, totp_confirmed_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING ${COLUMNS}`,
     [
-      tenantId, email.trim().toLowerCase(), name.trim(), role, status,
+      tenantId, email.trim().toLowerCase(), name.trim(), accessLevel, status,
       passwordHash, totpSecret, totpConfirmedAt,
     ],
   );

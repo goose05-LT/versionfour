@@ -81,7 +81,7 @@ async function main() {
     console.log(`${users.length} user(s) in "${tenant.slug}":\n`);
     for (const user of users) {
       const bits = [
-        user.role === 'admin' ? 'admin' : 'member',
+        user.accessLevel === 'admin' ? 'admin' : 'member',
         user.status,
         user.entraOid ? 'sso linked' : 'sso not linked',
         user.passwordHash ? 'has break-glass password' : 'no password',
@@ -109,10 +109,10 @@ async function main() {
       console.error(`${email} already has an account`);
       process.exit(1);
     }
-    const role = flags.has('--admin') ? 'admin' : 'member';
-    const user = await userStore.create(tenant.id, { email, name, role });
-    await auditFromCli(tenant.id, 'user.created', { email, role, via: 'cli' }, user.id);
-    console.log(`Created ${role} ${email}.`);
+    const accessLevel = flags.has('--admin') ? 'admin' : 'member';
+    const user = await userStore.create(tenant.id, { email, name, accessLevel });
+    await auditFromCli(tenant.id, 'user.created', { email, accessLevel, via: 'cli' }, user.id);
+    console.log(`Created ${accessLevel} ${email}.`);
     console.log('They sign in with their Lindentech account. No password was set.');
     console.log('If they need the break-glass path, run: break-glass ' + email);
     return;

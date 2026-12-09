@@ -20,13 +20,30 @@ const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+[.][^@\s]+$/;
 router.get('/', requireAdmin, async (req, res, next) => {
   try {
     const users = await userStore.list(req.user.tenantId);
+
+    // The roles each person holds, drawn on the same screen as their
+    // access level so the two are visibly different things. One says
+    // what the account may do here; the other is the job they hold, and
+    // is what the RACI names. One read for everybody, not one per row.
+    const held = await accountabilityStore.listRoleHolders(req.user.tenantId);
+    const byUser = new Map();
+    for (const row of held) {
+      if (!byUser.has(row.userId)) byUser.set(row.userId, []);
+      byUser.get(row.userId).push({ id: row.roleId, name: row.roleName });
+    }
+
     await req.audit({
       action: Actions.USERS_READ,
       outcome: 'ok',
       objectType: 'users',
       detail: { returned: users.length },
     });
-    return res.json({ users: users.map(userStore.publicUser) });
+    return res.json({
+      users: users.map((user) => ({
+        ...userStore.publicUser(user),
+        roles: byUser.get(user.id) ?? [],
+      })),
+    });
   } catch (err) {
     return next(err);
   }
@@ -36,7 +53,7 @@ router.post('/', requireAdmin, async (req, res, next) => {
   try {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const name = String(req.body?.name ?? '').trim();
-    const role = req.body?.role === 'admin' ? 'admin' : 'member';
+    const accessLevel = req.body?.accessLevel === 'admin' ? 'admin' : 'member';
     const password = req.body?.password ?? null;
 
     const problems = [];
@@ -51,14 +68,14 @@ router.post('/', requireAdmin, async (req, res, next) => {
     // A break-glass password is optional. Most users sign in with Entra and
     // should have no password at all.
     const passwordHash = password ? await hashPassword(password) : null;
-    const user = await userStore.create(req.user.tenantId, { email, name, role, passwordHash });
+    const user = await userStore.create(req.user.tenantId, { email, name, accessLevel, passwordHash });
 
     await req.audit({
       action: Actions.USER_CREATED,
       outcome: 'ok',
       objectType: 'user',
       objectId: user.id,
-      detail: { email, role, withPassword: Boolean(password) },
+      detail: { email, accessLevel, withPassword: Boolean(password) },
     });
 
     return res.status(201).json({ user: userStore.publicUser(user) });
@@ -154,8 +171,8 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
     if (typeof req.body?.name === 'string' && req.body.name.trim() !== '') {
       patch.name = req.body.name.trim();
     }
-    if (req.body?.role === 'admin' || req.body?.role === 'member') {
-      patch.role = req.body.role;
+    if (req.body?.accessLevel === 'admin' || req.body?.accessLevel === 'member') {
+      patch.accessLevel = req.body.accessLevel;
     }
     if (req.body?.status === 'active' || req.body?.status === 'suspended') {
       patch.status = req.body.status;
@@ -178,7 +195,7 @@ router.patch('/:id', requireAdmin, async (req, res, next) => {
 
     // An administrator cannot lock themselves out of their own tenant by
     // suspending or demoting the account they are using.
-    if (current.id === req.user.id && (patch.status === 'suspended' || patch.role === 'member')) {
+    if (current.id === req.user.id && (patch.status === 'suspended' || patch.accessLevel === 'member')) {
       return res.status(400).json({ error: 'You cannot suspend or demote your own account' });
     }
 

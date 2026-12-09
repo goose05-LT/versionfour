@@ -299,7 +299,7 @@ async function tenantReviewMonths(tenantId) {
 // empty one, and the Admin screen says so rather than leaving it blank.
 async function mayReview(tenantId, user) {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  if (user.accessLevel === 'admin') return true;
   const { roleIds } = await reviewSettings(tenantId);
   if (!roleIds.length) return false;
   const held = await accountabilityStore.listRoleHolders(tenantId, { userId: user.id });
