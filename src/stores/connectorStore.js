@@ -15,6 +15,7 @@ export const SECRET_KEYS = {
   huntress: ['apiSecret'],
   easydmarc: ['clientSecret'],
   synergy: ['apiKey'],
+  whm: ['apiToken'],
   ninja: ['clientSecret'],
   unifi: ['apiKey'],
   meraki: ['apiKey'],

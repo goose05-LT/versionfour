@@ -8,6 +8,7 @@ import { createHaloConnector } from './halo/haloConnector.js';
 import { createHuntressConnector } from './huntress/huntressConnector.js';
 import { createEasyDmarcConnector } from './easydmarc/easydmarcConnector.js';
 import { createSynergyConnector } from './synergy/synergyConnector.js';
+import { createWhmConnector } from './whm/whmConnector.js';
 
 export class ConnectorNotConfigured extends Error {
   constructor(provider) {
@@ -145,6 +146,59 @@ export const CATALOGUE = [
     ],
   },
 
+  {
+    kind: 'hosting',
+    provider: 'whm',
+    label: 'cPanel & WHM',
+    category: 'Hosting',
+    blurb: 'The cPanel accounts on Lindentech\'s own server and the DNS zones it answers for.',
+    // Named for the software rather than for VentraIP, who sell the VPS
+    // and have no API of their own. VIPcontrol offers none, and
+    // "VentraIP Wholesale" is the old name for Synergy Wholesale, which
+    // is already the registrar connector above.
+    //
+    // Read only, enforced by an allow list of function names in
+    // whmClient.js. The same endpoint and the same token can suspend an
+    // account, change a password, wipe a zone and create hosting, so
+    // "read only by intent" was never going to be enough here either.
+    scopes: ['cPanel accounts', 'DNS zones'],
+    available: true,
+    fields: [
+      {
+        key: 'host',
+        label: 'Server hostname',
+        req: true,
+        placeholder: 'server.example.com.au',
+        help: 'The hostname WHM’s certificate is issued for, not the IP address. '
+          + 'VersionFour will not skip the certificate check on this one.',
+      },
+      {
+        key: 'port',
+        label: 'Port',
+        req: false,
+        placeholder: '2087',
+        help: 'Leave blank for 2087, which is WHM over TLS. 2086 is the same thing '
+          + 'in the clear and is not offered.',
+      },
+      {
+        key: 'user',
+        label: 'WHM user',
+        req: true,
+        placeholder: 'root, or a reseller',
+        help: 'A reseller with read access is the right answer here. root works and '
+          + 'is more than this needs.',
+      },
+      {
+        key: 'apiToken',
+        label: 'API token',
+        req: true,
+        secret: true,
+        help: 'WHM, Development, Manage API Tokens. Stored encrypted. Leave blank to '
+          + 'keep the current one. Give the token read ACLs only.',
+      },
+    ],
+  },
+
   // Listed so the roadmap is visible on the screen rather than only in the
   // docs. Not configurable until the phase that builds them lands, and
   // saying so beats a form that silently does nothing. `available: false`
@@ -194,6 +248,7 @@ const FACTORIES = {
   huntress: createHuntressConnector,
   easydmarc: createEasyDmarcConnector,
   synergy: createSynergyConnector,
+  whm: createWhmConnector,
 };
 
 // The feature service calls this. It returns a connector or throws, and it
@@ -266,6 +321,10 @@ export function getHuntressConnector(tenantId) {
 
 export function getSynergyConnector(tenantId) {
   return getConnector(tenantId, { kind: 'registrar', provider: 'synergy' });
+}
+
+export function getWhmConnector(tenantId) {
+  return getConnector(tenantId, { kind: 'hosting', provider: 'whm' });
 }
 
 export function getEasyDmarcConnector(tenantId) {

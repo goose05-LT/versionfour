@@ -428,12 +428,15 @@ async function restoreRoute() {
       if (fourth) {
         // The registrar’s own pages are named in the address like any
         // other tab, so a link to one lands on it rather than on Setup.
-        const registrar = (REGISTRAR_TABS[third] ?? []).find(
-          (t) => t.key === `registrar:${fourth}`,
+        const extra = (EXTRA_TABS[third] ?? []).find(
+          (t) => t.key === `registrar:${fourth}` || t.key === `hosting:${fourth}`,
         );
-        if (registrar) {
+        if (extra && extra.key.startsWith('registrar:')) {
           state.import.view = 'registrar';
           state.registrar.tab = fourth;
+        } else if (extra) {
+          state.import.view = 'hosting';
+          state.hosting.tab = fourth;
         } else {
           state.import.view = fourth === 'mapping' ? 'mapping' : 'import';
           if (fourth !== 'mapping') state.import.key = fourth;
@@ -2612,7 +2615,7 @@ function integrationMark(integration) {
 // rather than dropped, because a connector that exists on the server and
 // nowhere on screen is the kind of bug you find three weeks later while
 // looking for something else.
-const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Registrar', 'Other'];
+const IMPORT_CATEGORIES = ['PSA', 'RMM', 'Security', 'Network', 'Registrar', 'Hosting', 'Other'];
 
 function clearImportPane() {
   for (const which of ['clients', 'assets', 'agents', 'contacts']) {
@@ -3717,10 +3720,20 @@ function integrationCard(entry) {
 
 // --- one integration ----------------------------------------------------
 
-const REGISTRAR_TABS = {
+// Pages an integration has that are not an import: a mapping or a
+// reading rather than a job. Nothing is scheduled and nothing is written
+// until a person presses something on them.
+//
+// Keyed by provider, and the key carries its own prefix, because the two
+// in here are drawn by different code and the prefix is how the router
+// knows which.
+const EXTRA_TABS = {
   synergy: [
     { key: 'registrar:domains', name: 'Domains' },
     { key: 'registrar:certificates', name: 'SSL certificates' },
+  ],
+  whm: [
+    { key: 'hosting:accounts', name: 'Accounts and zones' },
   ],
 };
 
@@ -3734,7 +3747,7 @@ function integrationTabs(provider) {
   // Pages an integration has that are not an import. Synergy’s two are
   // a mapping and a reading rather than jobs: nothing is scheduled and
   // nothing is written until a person ticks something.
-  for (const extra of (REGISTRAR_TABS[provider] ?? [])) tabs.push(extra);
+  for (const extra of (EXTRA_TABS[provider] ?? [])) tabs.push(extra);
   if (integration?.joins) tabs.push({ key: 'mapping', name: 'Mapping' });
   for (const row of integration?.imports ?? []) {
     tabs.push({ key: `import:${row.key}`, name: row.name, enabled: row.enabled });
@@ -3744,8 +3757,10 @@ function integrationTabs(provider) {
 
 async function openIntegration(provider, tab = null) {
   // A tab named in the address arrives without its prefix.
-  if (tab && (REGISTRAR_TABS[provider] ?? []).some((t) => t.key === `registrar:${tab}`)) {
-    tab = `registrar:${tab}`;
+  for (const prefix of ['registrar', 'hosting']) {
+    if (tab && (EXTRA_TABS[provider] ?? []).some((t) => t.key === `${prefix}:${tab}`)) {
+      tab = `${prefix}:${tab}`;
+    }
   }
   const { entry, integration, tabs } = integrationTabs(provider);
   if (!entry) return drawIntegrationCatalogue();
@@ -3790,13 +3805,14 @@ async function openIntegration(provider, tab = null) {
 
 function currentIntegrationTab() {
   if (state.import.view === 'registrar') return `registrar:${state.registrar.tab}`;
+  if (state.import.view === 'hosting') return `hosting:${state.hosting.tab}`;
   if (state.import.view === 'mapping') return 'mapping';
   if (state.import.view === 'import') return `import:${state.import.key}`;
   return 'setup';
 }
 
 async function showIntegrationTab(provider, key) {
-  setRoute('admin', 'integrations', provider, key.replace(/^(import|registrar):/, ''));
+  setRoute('admin', 'integrations', provider, key.replace(/^(import|registrar|hosting):/, ''));
   if (key === 'setup') {
     state.import.view = 'connector';
     state.import.key = provider;
@@ -3805,6 +3821,7 @@ async function showIntegrationTab(provider, key) {
     return drawIntegrationSetup(provider);
   }
   if (key.startsWith('registrar:')) return showRegistrarTab(key.slice('registrar:'.length));
+  if (key.startsWith('hosting:')) return showHostingTab(key.slice('hosting:'.length));
   if (key === 'mapping') return showImportSetup(provider);
   return showImport(key.slice('import:'.length));
 }
@@ -9359,6 +9376,7 @@ const ADMIN_SECTIONS = [
 
 state.admin = { section: 'people', adopted: false };
 state.registrar = { clients: [], tab: 'domains', data: null, token: null };
+state.hosting = { tab: 'accounts', data: null, token: null };
 
 function adminHolder(section) {
   return section.view ? $(`view-${section.view}`) : $(`admin-${section.key}`);
@@ -17220,6 +17238,9 @@ const IMPORT_SOURCES = {
   halo: 'Halo',
   synergy: 'Synergy Wholesale',
   ninja: 'NinjaRMM',
+  // The server, not the company that sells it. VentraIP own the VPS and
+  // have no API; the cPanel and WHM on it is what we actually read.
+  whm: 'cPanel & WHM',
 };
 
 function drawAssetFields(pane, detail, cameFrom) {
@@ -22269,6 +22290,310 @@ function drawRegistrarDomains(host, data) {
 }
 
 // --- the tab itself ---------------------------------------------------------
+
+// --- the hosting page: our own cPanel & WHM server ---------------------------
+//
+// Glyn, 09/12/2026, asked for a VentraIP integration. VentraIP sell the
+// VPS and have no API of their own; the software on it does. So this
+// page is named for the server rather than for the company, and the
+// server's hostname is drawn at the top: the system of record is named
+// on screen, and here the system of record is a machine.
+
+function hostingHead(data) {
+  const head = document.createElement('div');
+  const bar = document.createElement('div');
+  bar.className = 'page-head';
+  bar.append(text('h2', 'Accounts and zones'));
+
+  // The only thing on this screen that reaches the server. Everything
+  // else reads the stored answer, which is why opening the page is
+  // instant and why this button has to be here: a cache with no way to
+  // get past it is a screen you cannot trust after you have changed
+  // something on the box.
+  const refresh = text('button', 'Read it again now', 'small');
+  refresh.type = 'button';
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    refresh.textContent = 'Asking the server...';
+    try {
+      state.hosting.data = await api('/api/hosting/whm/read-again', { method: 'POST' });
+      showHostingTab(state.hosting.tab);
+    } catch (err) {
+      toast(err.message, 'bad');
+      refresh.disabled = false;
+      refresh.textContent = 'Read it again now';
+    }
+  });
+  bar.append(refresh);
+  head.append(bar);
+
+  head.append(text('p',
+    data.host
+      ? `The cPanel accounts on ${data.host} and the DNS zones it answers for, against the domains we document.`
+      : 'The cPanel accounts on our own server and the DNS zones it answers for, against the domains we document.',
+    'muted'));
+  head.append(registrarReadLine(data));
+  return head;
+}
+
+// What this connector may write, said out loud. A person about to press
+// the button should be able to see that it cannot touch the expiry date
+// the registrar put there or the DMARC posture EasyDMARC put there.
+function hostingWritesNote(data) {
+  const note = document.createElement('div');
+  note.className = 'notice';
+  note.append(text('div', 'What this writes onto a domain'));
+  note.append(text('div',
+    (data.writesFields ?? []).map((f) => f.label).join(', '),
+    'muted'));
+  note.append(text('div',
+    "Nothing else. The registration and its expiry stay Synergy's, the email "
+    + "posture stays EasyDMARC's, and anything a person typed still wins on "
+    + 'screen and raises a conflict rather than being overwritten.',
+    'muted'));
+  return note;
+}
+
+// Absent is not empty, and this is the case it matters most for. Three
+// different facts, none of which may render as a blank: the zone is on
+// another server, or it is on this one and the read of it failed, or it
+// is here and says nothing at the bare name.
+function hostingZoneGap(td, hasZone) {
+  td.append(text('span', hasZone ? 'zone here, not read' : 'zone not here', 'muted'));
+  return td;
+}
+
+function hostingPointsAtCell(zone, hasZone = false) {
+  const td = document.createElement('td');
+  if (!zone) return hostingZoneGap(td, hasZone);
+  if (zone.addresses.length > 0) {
+    td.append(text('span', zone.addresses.join(', '), 'mono'));
+    return td;
+  }
+  if (zone.alias.length > 0) {
+    td.append(text('span', zone.alias.join(', '), 'mono'));
+    td.append(text('span', 'CNAME', 'detail'));
+    return td;
+  }
+  td.append(text('span', 'nothing at the bare name', 'muted'));
+  return td;
+}
+
+function hostingMailCell(zone, hasZone = false) {
+  const td = document.createElement('td');
+  if (!zone) return hostingZoneGap(td, hasZone);
+  if (zone.mail.length === 0) {
+    td.append(text('span', 'no MX in the zone', 'muted'));
+    return td;
+  }
+  td.append(text('span', zone.mail[0].host, 'mono'));
+  if (zone.mail.length > 1) td.append(text('span', `and ${zone.mail.length - 1} more`, 'detail'));
+  return td;
+}
+
+function drawHostingAccounts(host, data) {
+  host.append(hostingHead(data));
+
+  if (!data.reached && !(data.accounts ?? []).length) {
+    host.append(cpEmpty(
+      'The server has not answered yet',
+      'Nothing has been read from it, so this says nothing about what is on it. '
+      + 'Setup is where the hostname and token go.',
+    ));
+    return;
+  }
+
+  const counts = data.counts ?? {};
+  const stats = document.createElement('div');
+  stats.className = 'stat-row';
+  stats.append(stat(counts.accounts ?? 0, 'cPanel accounts'));
+  stats.append(stat(counts.joined ?? 0, 'joined to a client'));
+  stats.append(stat(counts.undocumented ?? 0, 'nobody has documented',
+    counts.undocumented ? 'warn' : ''));
+  stats.append(stat(counts.suspended ?? 0, 'suspended', counts.suspended ? 'warn' : ''));
+  stats.append(stat(counts.zones ?? 0, 'DNS zones'));
+  host.append(stats);
+
+  if (counts.ties) {
+    const warn = document.createElement('div');
+    warn.className = 'notice bad';
+    warn.append(text('div',
+      `${counts.ties} ${counts.ties === 1 ? 'account is' : 'accounts are'} claimed by two clients.`));
+    warn.append(text('div',
+      'Nothing is written for those until one of the two documented domains is put right. '
+      + "Guessing would file one client's hosting under another client's name.",
+      'muted'));
+    host.append(warn);
+  }
+
+  host.append(hostingWritesNote(data));
+
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  const write = text('button', 'Put this on the domain records', 'primary small');
+  write.type = 'button';
+  write.addEventListener('click', async () => {
+    write.disabled = true;
+    write.textContent = 'Reading and writing...';
+    try {
+      const result = await api('/api/hosting/whm/refresh', { method: 'POST' });
+      toast(`${result.counts.refreshed} domains updated, ${result.counts.notHere} not on this server`, 'ok');
+      state.hosting.data = await api('/api/hosting/whm/preview');
+      showHostingTab(state.hosting.tab);
+    } catch (err) {
+      toast(err.message, 'bad');
+      write.disabled = false;
+      write.textContent = 'Put this on the domain records';
+    }
+  });
+  bar.append(write);
+  bar.append(text('span',
+    `${data.documented ?? 0} domains documented. Only the ones this server hosts or answers for are touched.`,
+    'muted'));
+  host.append(bar);
+
+  const accounts = data.accounts ?? [];
+  if (accounts.length === 0) {
+    host.append(cpEmpty('No cPanel accounts on this server',
+      'The server answered and had none to give, which is a different fact from not having asked.'));
+  } else {
+    const card = document.createElement('div');
+    card.className = 'card flush';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const label of ['Domain', 'cPanel account', 'Client', 'Points at', 'Mail goes to', 'State']) {
+      hr.append(text('th', label));
+    }
+    thead.append(hr);
+    table.append(thead);
+
+    const tbody = document.createElement('tbody');
+    for (const row of accounts) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      if (row.key) {
+        name.append(text('span', row.domain));
+        // How it got to a client. A match found by walking up to a
+        // parent domain is a fact somebody should be able to check
+        // rather than take on trust.
+        if (row.matchedOn && row.matchedOn !== row.key) {
+          name.append(text('span', `via ${row.matchedOn}`, 'detail'));
+        }
+      } else {
+        name.append(text('span', row.unreadableName ?? '(no domain)', 'muted'));
+        name.append(text('span', 'not a domain name', 'detail'));
+      }
+      tr.append(name);
+      tr.append(text('td', row.user ?? '', 'mono'));
+      tr.append(registrarClientCell(row));
+      tr.append(hostingPointsAtCell(row.zone, row.hasZone === true));
+      tr.append(hostingMailCell(row.zone, row.hasZone === true));
+
+      const where = document.createElement('td');
+      if (row.suspended) {
+        where.append(text('span', 'suspended', 'chip bad'));
+        if (row.suspendReason) where.append(text('span', row.suspendReason, 'detail'));
+      } else {
+        where.append(text('span', 'active', 'chip ok'));
+      }
+      if (row.plan) where.append(text('span', row.plan, 'detail'));
+      tr.append(where);
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    card.append(table);
+    host.append(card);
+  }
+
+  // Zones with no account behind them. A DNS-only package is exactly
+  // this, and it is the case most likely to be forgotten: the server
+  // answers for the domain and there is no website to remind anybody.
+  const orphans = data.zonesWithoutAccount ?? [];
+  if (orphans.length) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.append(text('h2', 'Zones with no website here'));
+    card.append(text('p',
+      'This server answers DNS for these and hosts no site for them. That is what a '
+      + 'DNS-only package looks like, and it is worth knowing: the zone is ours to '
+      + 'get wrong even though there is nothing here to see.',
+      'muted'));
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const label of ['Domain', 'Client', 'Points at', 'Mail goes to']) hr.append(text('th', label));
+    thead.append(hr);
+    table.append(thead);
+    const tbody = document.createElement('tbody');
+    for (const row of orphans) {
+      const tr = document.createElement('tr');
+      tr.append(text('td', row.domain));
+      tr.append(registrarClientCell(row));
+      tr.append(hostingPointsAtCell(row.zone, true));
+      tr.append(hostingMailCell(row.zone, true));
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    card.append(table);
+    host.append(card);
+  }
+
+  // Zones we asked for and could not read. Named rather than quietly
+  // missing from the table above.
+  const failed = data.zonesFailed ?? [];
+  if (failed.length) {
+    const warn = document.createElement('div');
+    warn.className = 'notice warn';
+    warn.append(text('div', failed.length === 1
+      ? 'One zone could not be read.'
+      : `${failed.length} zones could not be read.`));
+    warn.append(text('div', failed.map((f) => f.domain).join(', '), 'muted'));
+    warn.append(text('div',
+      'Those rows show the account and no DNS, which is what we know rather than a blank.',
+      'muted'));
+    host.append(warn);
+  }
+
+  if (data.zonesCapped) {
+    host.append(text('p',
+      'This server has more zones than one read will parse, so the list above is the '
+      + 'first of them rather than all of them.',
+      'muted'));
+  }
+}
+
+async function showHostingTab(which) {
+  // Which render is the live one. Same guard the registrar page needs
+  // and for the same reason: two clicks leave two renders in flight and
+  // the slower one paints last.
+  const token = {};
+  state.hosting.token = token;
+  state.hosting.tab = which;
+  state.import.view = 'hosting';
+  state.import.key = 'whm';
+  drawIntegrationTabs();
+  clearImportPane();
+
+  const head = $('import-head');
+  head.replaceChildren(text('p', 'Reading...', 'muted'));
+
+  if (!state.hosting.data) {
+    try {
+      state.hosting.data = await api('/api/hosting/whm/preview');
+    } catch (err) {
+      if (state.hosting.token === token) head.replaceChildren(text('p', err.message, 'muted'));
+      return;
+    }
+  }
+
+  if (state.hosting.token !== token) return;
+
+  const host = document.createElement('div');
+  host.className = 'registrar';
+  drawHostingAccounts(host, state.hosting.data);
+  head.replaceChildren(host);
+}
 
 async function showRegistrarTab(which) {
   // Which render is the live one.
