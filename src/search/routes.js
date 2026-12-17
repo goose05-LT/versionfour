@@ -8,7 +8,7 @@
 import express from 'express';
 
 import * as searchStore from '../stores/searchStore.js';
-import { requireAuth, signedIn } from '../auth/guards.js';
+import { requireAuth, signedIn, holds } from '../auth/guards.js';
 import { accessOf } from '../auth/entitlement.js';
 import { Actions } from '../audit/auditService.js';
 // A site address is stored as jsonb. One formatter, the one the import
@@ -21,6 +21,17 @@ router.use(requireAuth);
 
 const MIN_TERM = 2;
 
+// One searchable table, one permission. Not derived from the type name,
+// because the names are plural and the areas are not always the same
+// word, and a mapping that is nearly right here is a hole.
+const SEARCH_PERMISSION = Object.freeze({
+  clients: 'clients:view',
+  sites: 'sites:view',
+  assets: 'assets:view',
+  documents: 'documents:view',
+  networks: 'networks:view',
+});
+
 router.get('/', signedIn(), async (req, res, next) => {
   try {
     const term = String(req.query.q ?? '').trim();
@@ -32,8 +43,21 @@ router.get('/', signedIn(), async (req, res, next) => {
       });
     }
 
+    // Which tables this account may read at all. Entitlement narrows
+    // which clients somebody sees; this narrows which kinds of record,
+    // and without it one box reaches past every permission in the
+    // product. A level holding plans and nothing else searched every
+    // client's documents until 17/12/2026.
+    const types = searchStore.TYPES.filter((type) => holds(req.user, SEARCH_PERMISSION[type]));
+    if (types.length === 0) {
+      // Nothing to search is not an error and not an empty result: it
+      // is a different fact, and the screen says which.
+      return res.status(404).json({ error: 'not found' });
+    }
+
     const perType = req.query.perType ? Number(req.query.perType) : undefined;
     const found = await searchStore.search(req.user.tenantId, term, {
+      types,
       perType,
       // Narrowed in the WHERE, not after the rows come back. The counts
       // this route then reports are counts of what this person may see,

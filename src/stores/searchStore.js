@@ -148,7 +148,16 @@ async function look(source, params, perType, visible) {
 // broadest read in the product: one box that reaches into every table
 // at once. If entitlement were going to be forgotten anywhere it would
 // be here, and here is where forgetting it matters most.
-export async function search(tenantId, term, { perType = PER_TYPE, access = null } = {}) {
+//
+// `types` is which of them this account may read at all, which is a
+// different question from which clients it may see. A level that holds
+// plans and nothing else must not be able to reach every client's
+// documents through the one box that searches all of them. A type left
+// out is reported as empty rather than left off the answer, because the
+// screen counts on all five being there.
+export async function search(tenantId, term, {
+  perType = PER_TYPE, access = null, types = TYPES,
+} = {}) {
   const capped = Math.max(1, Math.min(Number(perType) || PER_TYPE, MAX_PER_TYPE));
   const params = [tenantId, contains(term)];
 
@@ -164,9 +173,12 @@ export async function search(tenantId, term, { perType = PER_TYPE, access = null
   });
   const visible = clause ? `(c.is_self OR ${clause})` : null;
 
+  const wanted = TYPES.filter((type) => types.includes(type));
   const found = await Promise.all(
-    TYPES.map((type) => look(SOURCES[type], params, capped, visible)),
+    wanted.map((type) => look(SOURCES[type], params, capped, visible)),
   );
 
-  return Object.fromEntries(TYPES.map((type, i) => [type, found[i]]));
+  const answer = Object.fromEntries(TYPES.map((type) => [type, { rows: [], total: 0 }]));
+  wanted.forEach((type, i) => { answer[type] = found[i]; });
+  return answer;
 }

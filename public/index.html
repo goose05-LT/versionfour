@@ -96,29 +96,33 @@
          that, and it hides the thing you are looking for behind a thing
          you have to guess. -->
     <nav>
-      <span class="header-group">
-        <a class="link" href="#/overview" data-view="overview" aria-current="true">Overview</a>
+      <span class="header-group" hidden>
+        <a class="link" href="#/overview" data-view="overview" aria-current="true" hidden>Overview</a>
       </span>
-      <span class="header-group">
-        <a class="link" href="#/self" data-view="self">Our company</a>
-        <a class="link" href="#/clients" data-view="clients">Clients</a>
+      <span class="header-group" hidden>
+        <a class="link" href="#/self" data-view="self" hidden>Our company</a>
+        <a class="link" href="#/clients" data-view="clients" hidden>Clients</a>
       </span>
-      <span class="header-group">
-        <a class="link" href="#/processes" data-view="processes">Processes</a>
-        <a class="link" href="#/standards" data-view="standards">Standards</a>
-        <a class="link" href="#/plans" data-view="plans">Plans</a>
-        <a class="link" href="#/onboarding" data-view="onboarding">Onboarding</a>
+      <span class="header-group" hidden>
+        <a class="link" href="#/processes" data-view="processes" hidden>Processes</a>
+        <a class="link" href="#/standards" data-view="standards" hidden>Standards</a>
+        <a class="link" href="#/plans" data-view="plans" hidden>Plans</a>
+        <a class="link" href="#/onboarding" data-view="onboarding" hidden>Onboarding</a>
         <!-- The RACI, read the other way round: not "who owns this thing"
              but "what am I on the hook for". Top level rather than in
              Admin, because the people who need it most are the ones who
              are not administrators. -->
-        <a class="link" href="#/raci" data-view="raci">Responsibilities</a>
-        <a class="link" href="#/knowledge" data-view="knowledge">Knowledge</a>
+        <a class="link" href="#/raci" data-view="raci" hidden>Responsibilities</a>
+        <a class="link" href="#/knowledge" data-view="knowledge" hidden>Knowledge</a>
       </span>
-      <!-- data-can on the group as well as the link, or an admin only
-           group leaves its separator behind for everybody else. -->
-      <span class="header-group" data-can="the-admin-section" hidden>
-        <a class="link" href="#/admin" data-view="admin" data-can="the-admin-section" hidden>Admin</a>
+      <!-- Every link above is drawn or not by applyNav(), from the one
+           table in app.js that says which permission each screen
+           belongs to. They start hidden so that a slow answer from
+           /auth/me cannot flash a nav somebody does not have. A group
+           goes with its links, or an empty one leaves its separator
+           behind with a gap where the links were. -->
+      <span class="header-group" hidden>
+        <a class="link" href="#/admin" data-view="admin" hidden>Admin</a>
       </span>
     </nav>
     <div class="spacer"></div>
@@ -150,14 +154,23 @@
     <section id="view-overview">
       <div class="page-head"><h1>Overview</h1></div>
       <p class="lede">
-        Phase 1 is in place: sign in and the audit log. Clients, documents and the
-        connectors come next.
+        Where you are, and what this account can reach.
       </p>
       <div class="card">
         <h2>Your account</h2>
         <table>
           <tbody id="account-rows"></tbody>
         </table>
+      </div>
+      <!-- Said out loud rather than left to be worked out from which
+           nav links happen to be drawn. Somebody given one screen to
+           test needs to know that is deliberate and not a half-loaded
+           page, and somebody who thinks they are missing something has
+           a list to point at when they ask. -->
+      <div class="card">
+        <h2>What you can open</h2>
+        <p class="muted" id="screens-held-note"></p>
+        <div id="screens-held"></div>
       </div>
     </section>
 
@@ -428,9 +441,13 @@
       <div class="tabs" id="plans-tabs">
         <button class="tab" type="button" data-tab="matrix" aria-current="true">The matrix</button>
         <button class="tab" type="button" data-tab="todo">What needs doing</button>
-        <button class="tab" type="button" data-tab="client">A client</button>
-        <button class="tab" type="button" data-tab="import">Import a matrix</button>
-        <button class="tab" type="button" data-tab="agreements">PSA agreements</button>
+        <!-- Two permissions: the client's plan, and the list of clients
+             to pick one from. Offering this tab with only half of that
+             is offering a screen that half works. -->
+        <button class="tab" type="button" data-tab="client"
+                data-can="clients:view clientplans:view">A client</button>
+        <button class="tab" type="button" data-tab="import" data-can="plans:add">Import a matrix</button>
+        <button class="tab" type="button" data-tab="agreements" data-can="plans:setup">PSA agreements</button>
       </div>
 
       <!-- The same grid, read as a list of work. The counters across the

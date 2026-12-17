@@ -1,7 +1,9 @@
 // VersionFour single page app. Vanilla, no framework, no build step.
 //
-// Nothing here is a permission. The nav for an administrator is hidden from
-// everybody else as a courtesy; the server refuses the request regardless.
+// Nothing here is a permission. The nav, the screens behind it and every
+// control on them are drawn from what the account holds, as a courtesy
+// so that nobody is offered a door that is locked. The server refuses
+// the request regardless, and answers 404 rather than 403.
 
 // The markup documents are written in. Its own file because it is the
 // one piece of this app with a specification, and because test/ reads
@@ -392,6 +394,16 @@ window.addEventListener('popstate', () => {
 async function restoreRoute() {
   const [first, second, third, fourth] = readRoute();
 
+  // Which screen the address is asking for, decided before anything
+  // loads. A deep link into one client or one document is still that
+  // screen, and somebody who cannot open it is told once here rather
+  // than watching three requests 404 their way to an empty page.
+  const asked = first === 'clients' && second ? 'client' : (first || 'overview');
+  if (asked in SCREENS && !mayOpen(asked)) {
+    showView(asked);
+    return;
+  }
+
   if (first === 'clients' && second) {
     try {
       // The fourth part is which site, on the sites section. Nothing
@@ -468,13 +480,22 @@ async function restoreRoute() {
     return;
   }
 
-  showView('overview');
+  // The leftmost screen this account can open, which for most people is
+  // still the overview.
+  showView(firstScreen());
 }
 
 // `load` is false when the caller is about to draw something specific on
 // that screen. The loader would otherwise finish after it and reset the
 // screen to its list, which is a race rather than a decision.
 function showView(name, { load = true } = {}) {
+  // Said rather than redirected quietly. Somebody sent a link to a
+  // screen they cannot open needs to know that is what happened, or
+  // they spend the afternoon deciding the product is broken.
+  if (!mayOpen(name)) {
+    toast('That screen is not part of your access', 'bad');
+    name = firstScreen();
+  }
   for (const view of VIEWS) {
     $(`view-${view}`).hidden = view !== name;
   }
@@ -556,15 +577,149 @@ function can(permission) {
 // Drawing it for somebody who would find every screen behind it empty
 // is worse than not drawing it: they go looking for the thing they
 // were told to do and cannot tell whether it is missing or refused.
-// Anything that sets a kind of thing up, plus the two screens that
-// live only there.
+//
+// Read off the admin rail itself rather than guessed at from the shape
+// of the permission keys, so a section added to that list is behind
+// this link the same day and nobody has to remember both.
+//
+// ADMIN_SECTIONS is declared far below this. That is fine because
+// nothing calls this until the module has finished evaluating, and it
+// is better than keeping a second list up here that says the same thing
+// less accurately.
 function canReachAdmin() {
   if (state.user?.accessLevel === 'admin') return true;
-  const held = state.user?.permissions ?? [];
-  return held.some((key) => key.endsWith(':setup'))
-    || held.includes('people:view')
-    || held.includes('platform:view')
-    || held.includes('integrations:view');
+  return ADMIN_SECTIONS.some((section) => can(section.needs));
+}
+
+function adminSectionsFor() {
+  return ADMIN_SECTIONS.filter((section) => can(section.needs));
+}
+
+// What a data-can attribute may say. One permission usually, and more
+// than one, space separated, where the thing behind the control reads
+// from two places: a client's plan tab needs the plan and the list of
+// clients to pick from, and offering it with half of that is offering
+// a screen that half works.
+//
+// All of them, never any of them. A control drawn on the strength of
+// one permission out of two is the same broken screen with an extra
+// step.
+function canAll(spec) {
+  if (!spec) return true;
+  if (spec === 'the-admin-section') return canReachAdmin();
+  return spec.trim().split(/\s+/).every((key) => can(key));
+}
+
+// --- which screens an account can open --------------------------------------
+//
+// Glyn, 17/12/2026: "i would like to just give people access to the plans
+// tab and nothing else right now."
+//
+// A module is not a second idea to build alongside permissions. A module
+// is a screen, and a screen belongs to one of the areas the permissions
+// already name, so this is the only list that joins the two and there is
+// nothing to keep in step with it.
+//
+// It covers every screen rather than the nav alone. Gating the links and
+// leaving the routes open means a pasted URL opens a screen the nav
+// would not have drawn, which loads nothing and cannot say why.
+//
+// Hiding is still not access control. Each of these screens is made of
+// routes that answer 404 on their own, and this changes none of that.
+// What it stops is somebody being handed a nav full of doors that are
+// all locked.
+const SCREENS = Object.freeze({
+  // Your own account and nothing else, so there is always one screen
+  // that works and somebody who holds nothing yet still lands somewhere.
+  overview: null,
+  self: 'clients:view',
+  clients: 'clients:view',
+  client: 'clients:view',
+  search: 'clients:view',
+  knowledge: 'documents:view',
+  processes: 'processes:view',
+  standards: 'standards:view',
+  plans: 'plans:view',
+  onboarding: 'onboarding:view',
+  raci: 'responsibilities:view',
+  assets: 'assets:view',
+  import: 'integrations:view',
+  connectors: 'integrations:view',
+  audit: 'platform:view',
+  users: 'people:view',
+  admin: 'the-admin-section',
+});
+
+function mayOpen(view) {
+  if (!(view in SCREENS)) return false;
+  // Same reader as every data-can attribute, so a screen and a button
+  // cannot come to different answers about the same permission.
+  return canAll(SCREENS[view]);
+}
+
+// Where somebody lands when the screen they asked for is not theirs.
+// Nav order, so it is the leftmost thing they can actually open rather
+// than whichever screen happens to be declared first.
+const NAV_ORDER = Object.freeze(['overview', 'self', 'clients', 'processes',
+  'standards', 'plans', 'onboarding', 'raci', 'knowledge', 'admin']);
+
+function firstScreen() {
+  return NAV_ORDER.find(mayOpen) ?? 'overview';
+}
+
+// Hide the links, then hide a group with nothing left in it, or its
+// separator sits there on its own with a gap where the links were.
+function applyNav() {
+  for (const link of document.querySelectorAll('header nav a[data-view]')) {
+    link.hidden = !mayOpen(link.dataset.view);
+  }
+  for (const group of document.querySelectorAll('header nav .header-group')) {
+    const links = [...group.querySelectorAll('a[data-view]')];
+    group.hidden = links.length > 0 && links.every((link) => link.hidden);
+  }
+  // The one box that reaches into five tables at once. It searches only
+  // the kinds of record the account may read, and somebody who may read
+  // none of them is not offered it at all.
+  $('search-form').hidden = !SEARCHABLE.some((key) => can(key));
+}
+
+// The same five the search route checks, said here so the box is not
+// drawn for somebody every one of whose results would be refused.
+const SEARCHABLE = Object.freeze(['clients:view', 'sites:view', 'assets:view',
+  'documents:view', 'networks:view']);
+
+// What this account can open, on the overview, in the nav's own words.
+//
+// A tester handed one screen has no way of telling a deliberate narrow
+// level from a page that failed to load, and the first thing they do
+// about it is ask. This is the answer, written down before they ask.
+function renderScreensHeld() {
+  const held = [...document.querySelectorAll('header nav a[data-view]')]
+    .filter((link) => !link.hidden)
+    .map((link) => link.textContent);
+  const note = $('screens-held-note');
+  const list = $('screens-held');
+  list.replaceChildren();
+
+  note.textContent = held.length === 0
+    ? 'Nothing yet. An administrator sets what an access level can reach.'
+    : `${accessLevelName(state.user?.accessLevel)} reaches `
+      + `${held.length} of ${document.querySelectorAll('header nav a[data-view]').length} screens.`;
+
+  const chips = document.createElement('div');
+  chips.className = 'toolbar';
+  for (const name of held) chips.append(text('span', name, 'chip'));
+  list.append(chips);
+
+  // Only where something is actually withheld. Telling an administrator
+  // that nothing else is open to them would be both untrue and odd.
+  const all = document.querySelectorAll('header nav a[data-view]').length;
+  if (held.length < all) {
+    list.append(text('p',
+      'Nothing else in VersionFour is open to this account. That is the '
+      + 'access level it is on, not a screen that failed to load. Ask an '
+      + 'administrator if you need more.', 'muted small'));
+  }
 }
 
 // --- our own company --------------------------------------------------------
@@ -4371,7 +4526,7 @@ async function openAccessLevels() {
     actions.className = 'modal-actions';
     const add = text('button', 'New level', 'primary');
     add.type = 'button';
-    add.addEventListener('click', () => newLevel(result.catalogue));
+    add.addEventListener('click', () => newLevel(result.catalogue, result.levels));
     actions.append(add);
     body.append(actions);
   }
@@ -4399,6 +4554,7 @@ function permissionGrid(catalogue, held, editable) {
 
     const ticks = document.createElement('div');
     ticks.className = 'permission-verbs';
+    const boxes = [];
     for (const verb of area.verbs) {
       const key = `${area.key}:${verb}`;
       const label = document.createElement('label');
@@ -4409,6 +4565,20 @@ function permissionGrid(catalogue, held, editable) {
       box.dataset.permission = key;
       label.append(box, text('span', catalogue.verbWords[verb] ?? verb));
       ticks.append(label);
+      boxes.push(box);
+    }
+    // One module at a time, because that is the unit people think in.
+    // Glyn, 17/12/2026: "i would like to just give people access to the
+    // plans tab and nothing else right now." Ticking five boxes across
+    // nineteen areas to say that is how a level ends up wrong.
+    if (editable) {
+      const all = text('button', 'All', 'small quiet');
+      all.type = 'button';
+      all.addEventListener('click', () => { for (const box of boxes) box.checked = true; });
+      const none = text('button', 'None', 'small quiet');
+      none.type = 'button';
+      none.addEventListener('click', () => { for (const box of boxes) box.checked = false; });
+      ticks.append(all, none);
     }
     row.append(ticks);
     wrap.append(row);
@@ -4454,7 +4624,7 @@ function editLevelPermissions(level, catalogue) {
   openModal(level.name, body);
 }
 
-function newLevel(catalogue) {
+function newLevel(catalogue, levels) {
   const body = document.createElement('div');
   body.className = 'form';
 
@@ -4487,7 +4657,38 @@ function newLevel(catalogue) {
   descWrap.append(desc);
   body.append(descWrap);
 
-  const grid = permissionGrid(catalogue, [], true);
+  // Start from one that exists. Most new levels are an existing one
+  // with a few things taken away, and building that from an empty grid
+  // of eighty boxes is both slower and likelier to miss one.
+  //
+  // Administrator is not offered: it holds everything in code rather
+  // than as rows, so copying it would produce a level that looks the
+  // same today and quietly falls behind the next area we add.
+  const copyable = (levels ?? []).filter((level) => !level.holdsEverything);
+  let grid = permissionGrid(catalogue, [], true);
+  if (copyable.length > 0) {
+    const fromWrap = document.createElement('label');
+    fromWrap.append(text('span', 'Start from'));
+    const from = document.createElement('select');
+    const empty = document.createElement('option');
+    empty.value = '';
+    empty.textContent = 'Nothing ticked';
+    from.append(empty);
+    for (const level of copyable) {
+      const option = document.createElement('option');
+      option.value = level.id;
+      option.textContent = `${level.name} (${level.summary.held} permissions)`;
+      from.append(option);
+    }
+    from.addEventListener('change', () => {
+      const picked = copyable.find((level) => level.id === from.value);
+      const fresh = permissionGrid(catalogue, picked?.permissions ?? [], true);
+      grid.replaceWith(fresh);
+      grid = fresh;
+    });
+    fromWrap.append(from);
+    body.append(fromWrap);
+  }
   body.append(grid);
 
   const actions = document.createElement('div');
@@ -5026,11 +5227,18 @@ async function start() {
   // somebody invents next month draws the right buttons without this
   // file being touched.
   for (const el of document.querySelectorAll('[data-can]')) {
-    const wanted = el.dataset.can;
-    el.hidden = wanted === 'the-admin-section' ? !canReachAdmin() : !can(wanted);
+    el.hidden = !canAll(el.dataset.can);
   }
 
+  // The nav itself, from the one table that says which permission each
+  // screen belongs to. Separate from the loop above because a nav link
+  // also hides the group it sits in once the group is empty, and
+  // because the same table decides what the router will open.
+  applyNav();
+
   renderAccount(payload);
+  // After applyNav, which is where it reads what is drawn from.
+  renderScreensHeld();
 
   // Signing in through Entra leaves and comes back, and what comes
   // back is the bare address with no hash on it. If we put one aside
@@ -5157,14 +5365,25 @@ async function fillClientPicker(id, onChange) {
   select.addEventListener('change', () => onChange(select.value, null));
 }
 
+// A tab is a screen one level down, and it is gated the same way: a tab
+// whose contents are made of routes this account cannot call is not
+// drawn, and if the tab the markup opens on is one of those, the first
+// tab they can use is opened instead. Otherwise somebody lands on a
+// screen they do have, looking at the one part of it they do not.
 function tabsFor(containerId, onPick) {
-  for (const button of document.querySelectorAll(`#${containerId} .tab`)) {
+  const tabs = [...document.querySelectorAll(`#${containerId} .tab`)];
+  for (const button of tabs) {
+    button.hidden = !canAll(button.dataset.can);
     button.addEventListener('click', () => {
-      for (const other of document.querySelectorAll(`#${containerId} .tab`)) {
+      for (const other of tabs) {
         other.setAttribute('aria-current', String(other === button));
       }
       onPick(button.dataset.tab);
     });
+  }
+  const open = tabs.filter((button) => !button.hidden);
+  if (open.length > 0 && !open.some((b) => b.getAttribute('aria-current') === 'true')) {
+    open[0].click();
   }
 }
 
@@ -10044,26 +10263,30 @@ async function editClientOwnership(client, onSaved = loadClients) {
 // wiring and only the way in changes. A second nearly-identical screen is
 // how two screens drift apart.
 
+// `needs` is the permission a section is for, which is the one that
+// lets somebody change it rather than the one that lets them read it.
+// Teams, roles and systems are all readable from Responsibilities; this
+// rail is where they are defined, and defining them is the setup verb.
 const ADMIN_SECTIONS = [
-  { key: 'people', name: 'People', view: 'users' },
-  { key: 'teams', name: 'Teams' },
-  { key: 'roles', name: 'Roles' },
-  { key: 'systems', name: 'Systems' },
+  { key: 'people', name: 'People', view: 'users', needs: 'people:view' },
+  { key: 'teams', name: 'Teams', needs: 'responsibilities:setup' },
+  { key: 'roles', name: 'Roles', needs: 'responsibilities:setup' },
+  { key: 'systems', name: 'Systems', needs: 'responsibilities:setup' },
   // What every tenant of VersionFour starts with, and what has not
   // arrived yet. Configuration rather than client data, so Admin.
-  { key: 'catalogue', name: 'Catalogue' },
+  { key: 'catalogue', name: 'Catalogue', needs: 'platform:view' },
   // How documentation behaves, tenant wide. One number today, and the
   // place the next one goes.
-  { key: 'documents', name: 'Documents' },
+  { key: 'documents', name: 'Documents', needs: 'documents:setup' },
   // Asset types are configuration, not client data: what VersionFour
   // captures about a thing, and the fields it captures. It sat in the top
   // bar while it still held the type map, and the map has moved to Import.
-  { key: 'assets', name: 'Assets', view: 'assets' },
+  { key: 'assets', name: 'Assets', view: 'assets', needs: 'assets:setup' },
   // Credentials, mapping and imports are all one integration's
   // business, so they are one screen with a page per integration
   // rather than two screens that each hold half of it.
-  { key: 'integrations', name: 'Integrations', view: 'connectors' },
-  { key: 'audit', name: 'Audit log', view: 'audit' },
+  { key: 'integrations', name: 'Integrations', view: 'connectors', needs: 'integrations:view' },
+  { key: 'audit', name: 'Audit log', view: 'audit', needs: 'platform:view' },
 ];
 
 state.admin = { section: 'people', adopted: false };
@@ -10097,7 +10320,7 @@ function adoptAdminSections() {
 function drawAdminNav() {
   const nav = $('admin-nav');
   nav.replaceChildren();
-  for (const section of ADMIN_SECTIONS) {
+  for (const section of adminSectionsFor()) {
     const link = document.createElement('a');
     link.setAttribute('aria-current', String(section.key === state.admin.section));
     link.append(text('span', section.name));
@@ -10108,6 +10331,12 @@ function drawAdminNav() {
 
 function showAdminSection(key) {
   adoptAdminSections();
+  // People is the default section and most of the rail is not for
+  // everybody, so land on the first one this account can actually open
+  // rather than on an empty screen that looks like a bug.
+  const allowed = adminSectionsFor();
+  if (!allowed.some((section) => section.key === key)) key = allowed[0]?.key;
+  if (!key) return showView(firstScreen());
   state.admin.section = key;
   setRoute('admin', key);
   for (const section of ADMIN_SECTIONS) {
