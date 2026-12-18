@@ -9574,18 +9574,6 @@ function whoHolder(entry, { resolves = true } = {}) {
   return null;
 }
 
-// A team, a role and a person are three different answers, so the screen
-// says which rather than printing three kinds of name in one typeface. A
-// team is whose area it is, a role is whose job it is.
-function whoChip(entry) {
-  if (entry.userId) return text('span', 'person', 'chip');
-  if (entry.roleId) return text('span', 'role', 'chip');
-  if (entry.teamId) return text('span', 'team', 'chip');
-  if (entry.relation) return text('span', 'position', 'chip');
-  if (entry.systemOwnerId) return text('span', 'system owner', 'chip');
-  return text('span', 'gone', 'chip warn');
-}
-
 // Draws into a container and reloads itself after a change, so the caller
 // does not have to know how any of it works.
 // The app has one modal, so a sub-dialog replaces whatever was open. After
@@ -9600,6 +9588,13 @@ function reopenSubject(subjectType, subjectId) {
 // hide: sections this subject answers some other way. An onboarding step
 // already carries the team whose job it is, snapshotted into every run, so
 // asking again here would be two places to keep in step.
+//
+// One small table rather than five stacked cards. Glyn, 18/12/2026: "I
+// dont like the raci on the plan items. It is noisy and too hard to read.
+// Maybe a smaller table with differen colours to make it stand out and
+// simply add." The four letters carry the weight in colour, so the words
+// explaining what each letter means are gone from the screen: they are on
+// the Responsibilities page, which is where somebody learns the model.
 async function renderAccountability(holder, subjectType, subjectId, { onChange, hide = [], instead = null, reopen = true } = {}) {
   holder.replaceChildren();
   const admin = can('responsibilities:setup');
@@ -9615,219 +9610,140 @@ async function renderAccountability(holder, subjectType, subjectId, { onChange, 
 
   const redraw = () => renderAccountability(holder, subjectType, subjectId, { onChange, hide, instead, reopen });
 
-  // The three kinds that can hold more than one name draw the same way,
-  // so they draw from one place. Accountable is apart because it holds
-  // exactly one and says so.
-  const MANY = {
-    responsible: {
-      title: 'Responsible',
-      weight: 'as many as it takes',
-      empty: 'Nobody is doing it yet.',
-    },
-    consulted: {
-      title: 'Consulted',
-      weight: 'asked before, two way',
-      empty: 'Nobody is asked first. On most things that is the right answer.',
-    },
-    informed: {
-      title: 'Informed',
-      weight: 'told after, one way',
-      empty: 'Nobody is told afterwards.',
-    },
+  const after = async (work) => {
+    try {
+      await work();
+      await redraw();
+      if (onChange) onChange();
+    } catch (err) {
+      toast(err.message, 'bad');
+    }
   };
 
-  function manyBlock(kind) {
-    const words = MANY[kind];
-    const entries = result[kind] ?? [];
-    const block = document.createElement('div');
-    block.className = `section-block${entries.length ? '' : ' is-empty'}`;
+  const table = document.createElement('table');
+  table.className = 'raci-mini';
+  const body = document.createElement('tbody');
+  table.append(body);
 
-    const bHead = document.createElement('div');
-    bHead.className = 'section-head';
-    bHead.append(text('b', words.title));
-    bHead.append(text('span', words.weight, 'weight'));
+  // A name, what kind of answer it is, and who holds it today where the
+  // answer is a position. The kind stays: a team and a person reading the
+  // same width of text is the one thing this block must not do.
+  function whoCell(entry) {
+    const who = document.createElement('span');
+    who.className = 'raci-who';
+    who.append(text('span', whoLabel(entry)));
+    who.append(text('span', whoKindWord(entry), 'raci-kind'));
+    const heldBy = whoHolder(entry, { resolves: result.resolvesPositions !== false });
+    if (heldBy) who.append(text('span', heldBy, 'raci-kind'));
     if (admin) {
-      const add = text('button', 'Add');
-      add.type = 'button';
-      add.className = 'small';
-      add.addEventListener('click', () => nameSomebody(subjectType, subjectId, kind, result, onChange, reopen));
-      bHead.append(add);
+      const drop = text('button', '\u00d7', 'raci-drop');
+      drop.type = 'button';
+      drop.title = `Remove ${whoLabel(entry)}`;
+      drop.addEventListener('click', () => after(
+        () => api(`/api/accountability/entries/${entry.id}`, { method: 'DELETE' }),
+      ));
+      who.append(drop);
     }
-    block.append(bHead);
-
-    for (const entry of entries) {
-      const row = document.createElement('div');
-      row.className = 'link-row';
-      row.append(text('span', whoKindWord(entry), 'kind'));
-      row.append(text('span', whoLabel(entry)));
-      // A position names a slot. Who is in it today goes beside it, and
-      // where nobody is, the screen says that rather than showing the
-      // slot name alone and letting the reader assume it is covered.
-      const holder = whoHolder(entry, { resolves: result.resolvesPositions !== false });
-      if (holder) row.append(text('span', holder, 'muted'));
-      if (entry.note) row.append(text('span', entry.note, 'muted'));
-      if (admin) {
-        const remove = text('button', 'Remove');
-        remove.type = 'button';
-        remove.className = 'small';
-        remove.addEventListener('click', async () => {
-          try {
-            await api(`/api/accountability/entries/${entry.id}`, { method: 'DELETE' });
-            await redraw();
-            if (onChange) onChange();
-          } catch (err) {
-            toast(err.message, 'bad');
-          }
-        });
-        row.append(remove);
-      }
-      block.append(row);
-    }
-
-    if (!entries.length) block.append(text('div', words.empty, 'unwritten'));
-    if (kind === 'responsible' && result.sameTeamBoth) {
-      block.append(text('div',
-        'The same team on both counts, which is the normal case and not a mistake.',
-        'muted'));
-    }
-    return block;
+    return who;
   }
 
-  // --- accountable ---------------------------------------------------------
-  const block = document.createElement('div');
-  block.className = `section-block${result.accountable ? '' : ' is-empty'}`;
+  // letter: the mark, which is the colour. empty: what the cell says when
+  // nothing is named, which is never blank. Blank reads as not loaded.
+  function row(letter, title, { cells = [], empty = 'Nobody', gap = false, add = null } = {}) {
+    const tr = document.createElement('tr');
+    const th = document.createElement('th');
+    const mark = text('span', letter, `raci-letter is-${letter.toLowerCase()}`);
+    th.append(mark, document.createTextNode(title));
+    tr.append(th);
 
-  const head = document.createElement('div');
-  head.className = 'section-head';
-  head.append(text('b', 'Accountable'));
-  head.append(text('span', 'one, always', 'weight'));
-  if (admin) {
-    const set = text('button', result.accountable ? 'Change' : 'Name somebody');
-    set.type = 'button';
-    set.className = 'small';
-    set.addEventListener('click', () => nameSomebody(subjectType, subjectId, 'accountable', result, onChange, reopen));
-    head.append(set);
-
-    // The way back to nobody. The register counts things nobody is
-    // accountable for and says so in red, which means that is a real
-    // state and somebody has to be able to reach it again: naming the
-    // wrong person was otherwise permanent, and the next person to open
-    // this reads a name that was never true.
-    if (result.accountable) {
-      const clear = text('button', 'Clear it');
-      clear.type = 'button';
-      clear.className = 'small';
-      clear.addEventListener('click', async () => {
-        try {
-          await api(`/api/accountability/entries/${result.accountable.id}`, { method: 'DELETE' });
-          await redraw();
-          if (onChange) onChange();
-        } catch (err) {
-          toast(err.message, 'bad');
-        }
-      });
-      head.append(clear);
+    const td = document.createElement('td');
+    if (cells.length) {
+      for (const cell of cells) td.append(cell);
+    } else {
+      td.append(text('span', empty, gap ? 'raci-none raci-gap' : 'raci-none'));
     }
-  }
-  block.append(head);
+    tr.append(td);
 
-  if (result.accountable) {
-    const named = document.createElement('div');
-    named.className = 'intro who-line';
-    named.append(text('span', whoLabel(result.accountable)), whoChip(result.accountable));
-    const heldBy = whoHolder(result.accountable, {
-      resolves: result.resolvesPositions !== false,
-    });
-    if (heldBy) named.append(text('span', heldBy, 'muted'));
-    block.append(named);
-    if (result.accountable.note) block.append(text('div', result.accountable.note, 'muted'));
-  } else {
-    block.append(text('div',
-      'Nobody is accountable for this. Somebody being responsible is not the same thing.',
-      'unwritten'));
+    const tools = document.createElement('td');
+    tools.className = 'raci-do';
+    if (admin && add) {
+      const button = text('button', add.label, 'small quiet');
+      button.type = 'button';
+      button.addEventListener('click', add.go);
+      tools.append(button);
+    }
+    tr.append(tools);
+    body.append(tr);
   }
-  holder.append(block);
 
-  // --- responsible ---------------------------------------------------------
+  const pick = (kind) => ({
+    label: 'Add',
+    go: () => nameSomebody(subjectType, subjectId, kind, result, onChange, reopen),
+  });
+
+  // Accountable holds exactly one, so the button says so rather than
+  // offering to add a second and refusing afterwards.
+  row('A', 'Accountable', {
+    cells: result.accountable ? [whoCell(result.accountable)] : [],
+    empty: 'Nobody',
+    gap: true,
+    add: {
+      label: result.accountable ? 'Change' : 'Add',
+      go: () => nameSomebody(subjectType, subjectId, 'accountable', result, onChange, reopen),
+    },
+  });
+
   if (hidden.has('responsible')) {
+    // The subject answers this somewhere else, so it is shown and not
+    // edited here.
     if (instead) {
-      const shown = document.createElement('div');
-      shown.className = `section-block${instead.name ? '' : ' is-empty'}`;
-      const sHead = document.createElement('div');
-      sHead.className = 'section-head';
-      sHead.append(text('b', 'Responsible'));
-      shown.append(sHead);
-      shown.append(text('div', instead.name ?? 'Nobody, because the step names no team.',
-        instead.name ? 'intro' : 'unwritten'));
-      shown.append(text('div', instead.note, 'muted'));
-      holder.append(shown);
+      row('R', 'Responsible', {
+        cells: instead.name ? [text('span', instead.name, 'raci-who')] : [],
+        empty: 'Nobody, because the step names no team',
+      });
     }
   } else {
-    holder.append(manyBlock('responsible'));
+    row('R', 'Responsible', {
+      cells: (result.responsible ?? []).map(whoCell),
+      add: pick('responsible'),
+    });
   }
 
-  // --- consulted and informed ----------------------------------------------
-  //
   // The quiet half of RACI. No rule on either, so an empty one is an
   // answer rather than a hole, and neither is ever reported as a gap.
-  // They are here because the register draws four columns and an editor
-  // that can only fill two is an editor people work around.
-  for (const kind of ['consulted', 'informed']) {
+  for (const [letter, kind, title] of [['C', 'consulted', 'Consulted'], ['I', 'informed', 'Informed']]) {
     if (hidden.has(kind)) continue;
-    holder.append(manyBlock(kind));
+    row(letter, title, {
+      cells: (result[kind] ?? []).map(whoCell),
+      add: pick(kind),
+    });
   }
 
-  // --- systems -------------------------------------------------------------
-  const sBlock = document.createElement('div');
-  sBlock.className = `section-block${result.systems.length ? '' : ' is-empty'}`;
-  const sHead = document.createElement('div');
-  sHead.className = 'section-head';
-  sHead.append(text('b', 'Where the work happens'));
-  if (admin) {
-    const add = text('button', 'Name a system');
-    add.type = 'button';
-    add.className = 'small';
-    add.addEventListener('click', () => nameSystem(subjectType, subjectId, onChange));
-    sHead.append(add);
-  }
-  sBlock.append(sHead);
-
-  if (result.systems.length) {
-    for (const system of result.systems) {
-      const row = document.createElement('div');
-      row.className = 'link-row';
-      row.append(text('span', system.vendor ?? 'system', 'kind'));
-      const name = document.createElement('span');
-      name.append(text('strong', system.name));
-      if (system.retired) name.append(text('span', 'retired', 'flag'));
-      if (system.purpose) {
-        name.append(text('div', system.purpose,
-          system.purposeIsGeneral ? 'muted' : 'intro'));
-      }
-      row.append(name);
-      if (admin) {
-        const remove = text('button', 'Remove');
-        remove.type = 'button';
-        remove.className = 'small';
-        remove.addEventListener('click', async () => {
-          try {
-            await api(`/api/accountability/system-links/${system.id}`, { method: 'DELETE' });
-            await redraw();
-            if (onChange) onChange();
-          } catch (err) {
-            toast(err.message, 'bad');
-          }
-        });
-        row.append(remove);
-      }
-      sBlock.append(row);
+  // Where the work happens. Not a RACI letter, which is why the mark is
+  // drawn as an outline rather than filled.
+  const systems = (result.systems ?? []).map((system) => {
+    const who = document.createElement('span');
+    who.className = 'raci-who';
+    who.append(text('span', system.name));
+    if (system.retired) who.append(text('span', 'retired', 'raci-kind'));
+    if (admin) {
+      const drop = text('button', '\u00d7', 'raci-drop');
+      drop.type = 'button';
+      drop.title = `Remove ${system.name}`;
+      drop.addEventListener('click', () => after(
+        () => api(`/api/accountability/system-links/${system.id}`, { method: 'DELETE' }),
+      ));
+      who.append(drop);
     }
-  } else {
-    sBlock.append(text('div',
-      'No system named. Somebody picking this up has to ask where it is done.',
-      'unwritten'));
-  }
-  holder.append(sBlock);
+    return who;
+  });
+  row('S', 'Where', {
+    cells: systems,
+    empty: 'No system named',
+    add: { label: 'Add', go: () => nameSystem(subjectType, subjectId, onChange) },
+  });
+
+  holder.append(table);
 }
 
 // What kind of answer a row is, in one word, so the editor and the

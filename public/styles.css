@@ -4975,3 +4975,95 @@ table.banded td .row-open + .row-open { margin-left: 10px; }
  * hard to tell apart, which is the one thing this screen must never be. */
 .permission-verbs input:disabled { opacity: 1; }
 .permission-verbs input:disabled + span { color: var(--muted); }
+
+/* The same RACI, small enough to read in a panel beside the thing it is
+ * about. Five stacked cards with a sentence under each became one table:
+ * the mark carries which letter it is, so the row needs nothing but the
+ * word and the names. The register on the Responsibilities page is where
+ * the model is explained; a plan item is not the place to teach it. */
+
+.raci-mini {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-table);
+}
+
+.raci-mini th {
+  width: 1%;
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  font-weight: 600;
+  white-space: nowrap;
+  vertical-align: top;
+}
+
+.raci-mini td { padding: 6px 0; vertical-align: top; }
+
+.raci-mini tr + tr th,
+.raci-mini tr + tr td { border-top: 1px solid var(--border); }
+
+/* A quarter the size of the one in the legend, and the same mark. */
+.raci-mini .raci-letter {
+  width: 1.3rem;
+  height: 1.3rem;
+  margin-right: 0.5rem;
+  font-size: 11px;
+  vertical-align: text-bottom;
+}
+
+/* Four weights of one colour rather than four colours. Accountable is
+ * the one with a rule, so it is the one that reads as filled; consulted
+ * and informed are the quiet half and look it. */
+.raci-mini .raci-letter.is-a {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+}
+
+.raci-mini .raci-letter.is-c {
+  background: var(--surface-sunk);
+  color: var(--ink-soft);
+  border-color: var(--border);
+}
+
+.raci-mini .raci-letter.is-i,
+.raci-mini .raci-letter.is-s {
+  background: transparent;
+  color: var(--ink-faint);
+  border-color: var(--border);
+}
+
+.raci-who {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin: 0 0.9rem 0.2rem 0;
+}
+
+.raci-kind { font-size: var(--t-meta); color: var(--ink-faint); }
+
+.raci-none { color: var(--ink-faint); font-style: italic; }
+
+/* Nobody accountable is the one gap the register counts, so it is the
+ * one empty cell that is not grey. */
+.raci-none.raci-gap { color: var(--warn); font-style: normal; }
+
+/* Faint until it is wanted: a row of crosses beside every name is the
+ * noise this table was drawn to get rid of. */
+.raci-drop {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  color: var(--ink-faint);
+  opacity: 0;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.raci-who:hover .raci-drop,
+.raci-drop:focus-visible { opacity: 1; }
+
+.raci-drop:hover { color: var(--bad); }
+
+.raci-mini td.raci-do { text-align: right; white-space: nowrap; }
