@@ -798,7 +798,7 @@ function renderAccount(payload) {
     // confusion.
     ['Access level', accessLevelName(user.accessLevel)],
     ['Signed in with', payload.session.authMethod === 'entra'
-      ? 'Lindentech account (Entra)'
+      ? 'Work account (Entra)'
       : 'Break-glass password and authenticator'],
     ['This session ends', when(payload.session.expiresAt) ?? 'unknown'],
     ['Authenticator', user.hasTotp ? 'Confirmed' : 'Not set up'],
@@ -1272,7 +1272,7 @@ $('import-apply').addEventListener('click', async (event) => {
 // --- processes --------------------------------------------------------------
 
 const ORIGIN_LABEL = {
-  standard: 'Lindentech standard',
+  standard: 'Our standard',
   overridden: 'done differently here',
   extra: 'this client only',
   removed: 'not done here',
@@ -1303,7 +1303,7 @@ async function loadProcesses() {
   const clientId = select.value;
   $('process-scope').textContent = clientId
     ? select.options[select.selectedIndex].textContent
-    : 'Lindentech standard';
+    : 'Our standard';
 
   const host = $('process-list');
   host.replaceChildren();
@@ -1441,7 +1441,7 @@ async function openTemplate(id) {
   $('pd-divergence').textContent = `${result.clients} clients follow this`;
   $('pd-divergence').className = 'chip';
   $('pd-sub').textContent = result.template.summary
-    ?? 'The Lindentech standard. Editing a step reaches every client who has not decided otherwise.';
+    ?? 'Our standard. Editing a step reaches every client who has not decided otherwise.';
   $('pd-start-run').hidden = true;
   const add = $('pd-add-step');
   add.hidden = !can('processes:setup');
@@ -1930,7 +1930,7 @@ async function loadAssets() {
   const empty = $('assets-empty');
   if (summary.counts.total === 0) {
     emptyState(empty, 'No assets imported yet',
-      'Nothing has been pulled from Halo, which is not the same as there being nothing to pull. The Import screen, under Assets, is where that starts.');
+      'Nothing pulled from Halo, which is not the same as nothing to pull. The Import screen, under Assets, is where that starts.');
   } else {
     empty.hidden = true;
   }
@@ -2024,7 +2024,7 @@ function sectionPicker(form, type) {
   freshGroupLabel.append(text('span', 'Under which heading'), freshGroup);
   fresh.append(freshNameLabel, freshGroupLabel);
   fresh.append(text('p',
-    'Infrastructure is what the client runs on. Applications is what they run. Those are the two headings that hold lists of assets, and a section of assets under any of the others would be a category error rather than a choice.',
+    'Infrastructure is what the client runs on. Applications is what they run.',
     'muted hint'));
   form.append(fresh);
 
@@ -2143,13 +2143,13 @@ async function drawTypeFields(body, type) {
   body.replaceChildren();
 
   body.append(text('p',
-    'What a person is asked when they document one of these. Keep it to what somebody will actually fill in: a form nobody finishes is worse than a shorter one they do.',
+    'What a person is asked when they document one of these. Keep it to what somebody will actually fill in.',
     'muted'));
 
   if (!fields.length) {
     body.append(cpEmpty(
       'No fields yet',
-      'Assets of this type still import, still appear everywhere, and simply have nothing to fill in. Add the two or three things somebody would go looking for.',
+      'Assets of this type still import and appear everywhere, with nothing to fill in.',
     ));
   } else {
     const card = document.createElement('div');
@@ -2237,7 +2237,7 @@ function sourceNote(type, body, sources) {
     note.append(text('div',
       `No Halo type is mapped onto ${type.name}, so there is nothing to pull a value from yet.`));
     note.append(text('div',
-      'The type map is on Admin, Integrations, HaloPSA, Assets. Until one is mapped, every field here is typed by a person, which is a perfectly good answer.',
+      'The type map is on Admin, Integrations, HaloPSA, Assets. Until one is mapped, every field here is typed by a person.',
       'muted'));
     return note;
   }
@@ -2381,7 +2381,7 @@ function sourcePicker(type, listBody, sources, forField) {
   wrap.append(card);
 
   wrap.append(text('p',
-    'Mapping does not pull anything on its own. The values arrive on the next asset import, and nothing already typed by a person is overwritten by one.',
+    'Mapping does not pull anything on its own. The values arrive on the next asset import.',
     'muted'));
 
   const bar = document.createElement('div');
@@ -2571,7 +2571,7 @@ async function loadTypeMap() {
   if (result.summary.neverAsked) {
     emptyState(mapEmpty,
       'Nobody has asked Halo what its asset types are',
-      'The map fills in the first time an asset import runs, and nothing can be decided before then. Preview the import below: it reads the types without writing anything.');
+      'The map fills in the first time an asset import runs. Preview below: it reads the types without writing anything.');
   }
 
   $('map-summary').hidden = result.summary.neverAsked;
@@ -2948,7 +2948,7 @@ async function drawHaloMapping(card) {
 
   card.replaceChildren(text('h2', 'Clients and HaloPSA'));
   card.append(text('p',
-    'Which of the clients documented here are joined to a HaloPSA client. The import does this for everything it brings in. What is left is a client somebody typed in before the PSA record existed, and our own company, which the import is never allowed to touch.',
+    'Which of the clients documented here are joined to a HaloPSA client.',
     'muted'));
 
   const counts = document.createElement('div');
@@ -3320,7 +3320,7 @@ async function loadAssetFilter() {
   h.append(text('span', saved.isDefault ? 'never saved' : 'saved', `chip ${saved.isDefault ? 'warn' : 'ok'}`));
   card.append(h);
   card.append(text('p',
-    'Only the clients VersionFour manages, always, and only their assets. These switches decide which of those. Nothing is written until a run happens, and what was left out is counted with the reason.',
+    'Only the clients VersionFour manages, and only their assets. These switches decide which of those.',
     'muted'));
 
   const boxes = {};
@@ -3387,10 +3387,10 @@ async function loadContactFilter() {
   h.append(text('span', saved.isDefault ? 'never saved' : 'saved', `chip ${saved.isDefault ? 'warn' : 'ok'}`));
   card.append(h);
   card.append(text('p',
-    'Only the clients VersionFour manages, always. These switches decide which of their people. Nothing is written until a run happens, and what was left out is listed with the reason.',
+    'Only the clients VersionFour manages. These switches decide which of their people.',
     'muted'));
   card.append(text('p',
-    'Halo has no field for an API user. It has a service account flag somebody ticks, which covers most of them and misses things like Team Board Room System. The last switch guesses from the name instead, so it is off by default and everything it catches is listed by name.',
+    'Halo has no field for an API user, so this guesses from the name. Off by default, and everything it catches is listed by name.',
     'muted'));
 
   const boxes = {};
@@ -3501,7 +3501,7 @@ function drawContactPreview(holder, preview) {
   if (preview.nowExcluded?.length) {
     card.append(text('h3', `Already here, and the filter would now leave them out (${preview.counts.nowExcluded})`));
     card.append(text('p',
-      'These stay exactly as they are. A filter decides what comes in, it does not reach back and remove what a looser one already brought. Remove them on the client if you want them gone.',
+      'These stay as they are. A filter decides what comes in; it does not remove what a looser one already brought.',
       'muted'));
     const ul = document.createElement('ul');
     for (const row of preview.nowExcluded) ul.append(text('li', `${row.name}: ${row.text}`));
@@ -3511,7 +3511,7 @@ function drawContactPreview(holder, preview) {
   if (preview.duplicateCount) {
     card.append(text('h3', `The same address more than once in Halo (${preview.duplicateCount})`));
     card.append(text('p',
-      'Both come in, because Halo has both records and collapsing them here would be inventing a decision nobody took. The fix is in Halo.',
+      'Both come in, because Halo has both records. The fix is in Halo.',
       'muted'));
     const ul = document.createElement('ul');
     for (const row of preview.duplicates) ul.append(text('li', `${row.email}: ${row.count} records, ${row.names.join(' and ')}`));
@@ -3710,7 +3710,7 @@ async function loadAgentMap() {
   }
   if (!preview.haloTeams.length) {
     card.append(text('p',
-      'No agent still at Lindentech has a team on their Halo record.',
+      'No current agent has a team on their Halo record.',
       'unwritten'));
   }
 
@@ -4138,7 +4138,7 @@ function drawIntegrationSetup(provider) {
 
   const card = cpCard('Connection');
   card.append(text('p',
-    'Read only: VersionFour documents infrastructure, it does not change it. The secret is encrypted before it is stored and never sent back to this screen.',
+    'Read only. The secret is encrypted before it is stored and never sent back to this screen.',
     'muted'));
 
   // What it is allowed to read, stated here rather than buried.
@@ -5050,7 +5050,7 @@ async function loadAgentSync() {
     block.className = 'preview-block warn';
     block.append(text('strong', 'Halo returned no agents at all.'));
     block.append(text('div',
-      'Halo answered, so the credentials are good. The VersionFour application in Halo most likely has no permission to read agents: check its permissions in Halo under Configuration, Integrations, Halo API.',
+      'Halo answered, so the credentials are good. The VersionFour application in Halo has no permission to read agents.',
       'muted'));
     holder.append(block);
   }
@@ -5279,7 +5279,7 @@ const RATING_KIND = {
 };
 
 const STANDARD_ORIGIN_LABEL = {
-  standard: 'Lindentech standard',
+  standard: 'Our standard',
   overridden: 'Done differently here',
   excluded: 'Not held to this',
 };
@@ -5543,7 +5543,7 @@ function renderStandardList() {
     const empty = document.createElement('div');
     empty.className = 'empty';
     emptyState(empty, 'No standards here yet',
-      'The library is editable. Add the ones Lindentech actually holds, with the reason and how to assess them.');
+      'The library is editable. Add the ones we actually hold, with the reason and how to assess them.');
     holder.append(empty);
     return;
   }
@@ -5876,7 +5876,7 @@ async function openClientAlignment(clientId, into = undefined) {
   excCard.append(text('h2', 'What this client does differently'));
   if (!exceptions.length) {
     excCard.append(text('p',
-      'Nothing. This client is held to the Lindentech standard exactly, and stores no exceptions at all.',
+      'Nothing. This client is held to our standard exactly, and stores no exceptions at all.',
       'muted'));
   } else {
     for (const entry of exceptions) {
@@ -8508,7 +8508,7 @@ function drawPlanWork() {
   if (!jobs.length) {
     holder.append(cpEmpty(
       'Nothing is outstanding here',
-      'Every inclusion on these plans is decided and says what it covers and what it does not. Change the plan group above the matrix to look at the others.',
+      'Every inclusion on these plans is decided. Change the plan group above to look at the others.',
     ));
     return;
   }
@@ -9378,7 +9378,7 @@ async function managePlanGroups() {
 
   const body = document.createElement('div');
   body.append(text('p',
-    'A group holds a set of plans with their own matrix. Current plans and legacy plans are separate matrices, and both can be shown together to see what moving a client would change.',
+    'A group holds a set of plans with their own matrix.',
     'muted'));
 
   for (const group of planGroups) {
@@ -10064,7 +10064,7 @@ async function editClientOwnership(client, onSaved = loadClients) {
   const body = document.createElement('div');
   body.className = 'form';
   body.append(text('p',
-    'The team and the TAM are ours alone: Halo does not know about Lindentech\'s teams '
+    'The team and the TAM are ours alone: Halo does not know about our teams '
     + 'and has no field for a TAM, so a sync never touches either.',
     'muted'));
 
@@ -10428,13 +10428,13 @@ async function renderRoles() {
   const body = document.createElement('div');
   body.append(text('h2', 'Roles'));
   body.append(text('p',
-    'A job somebody holds, not a group they belong to. Technical Account Manager is a role. Patching Coordinator is a role. Service Desk is a team, and teams are the list next door.',
+    'A job somebody holds, not a group they belong to. Technical Account Manager is a role; Service Desk is a team.',
     'muted'));
 
   if (!roles.length) {
     body.append(cpEmpty(
       'No roles yet',
-      'Nothing has been typed here. That is not the same as Lindentech having no roles, and until one exists, accountability can only be a team or a named person.',
+      'Nothing typed here yet. Until a role exists, accountability can only be a team or a named person.',
     ));
   }
 
@@ -10642,13 +10642,13 @@ async function renderTeams() {
   const body = document.createElement('div');
   body.append(text('h2', 'Teams'));
   body.append(text('p',
-    'A group of people, not a job one of them holds. Service Desk is a team. Technical Account Manager is a role, and roles are the list next door. Halo has its own team names and they are translated onto these, under People.',
+    'A group of people, not a job one of them holds. Service Desk is a team; Technical Account Manager is a role.',
     'muted'));
 
   if (!teams.length) {
     body.append(cpEmpty(
       'No teams yet',
-      'Nothing has been typed here. That is not the same as Lindentech having no teams, and until one exists, accountability can only be a role or a named person.',
+      'Nothing typed here yet. Until a team exists, accountability can only be a role or a named person.',
     ));
   }
 
@@ -10776,7 +10776,7 @@ async function renderCatalogue() {
   head.append(text('span', `${survey.here} already here`, 'chip'));
   body.append(head);
   body.append(text('p',
-    'The standards, systems, processes and knowledge every tenant of VersionFour starts with. Knowledge about an integration arrives when that integration is connected, not before.',
+    'What every tenant of VersionFour starts with: standards, systems, processes and knowledge.',
     'muted'));
 
   if (survey.toApply.length) {
@@ -10809,7 +10809,7 @@ async function renderCatalogue() {
   if (survey.waiting.length) {
     body.append(text('h2', 'Waiting on an integration', 'sub'));
     body.append(text('p',
-      'Written and ready. It arrives when the integration it is about is connected, because knowledge about a system nobody has is knowledge nobody can act on.',
+      'Written and ready. It arrives when the integration it is about is connected.',
       'muted'));
     body.append(catalogueTable(survey.waiting, { showRequires: true }));
   }
@@ -10817,7 +10817,7 @@ async function renderCatalogue() {
   if (survey.outdated.length) {
     body.append(text('h2', 'The catalogue has moved on', 'sub'));
     body.append(text('p',
-      'A newer version of these exists in the catalogue. Nothing is applied over the top, because hand written beats imported and somebody here may have edited their copy.',
+      'A newer version exists in the catalogue. Nothing is applied over the top: hand written beats imported.',
       'muted'));
     body.append(catalogueTable(survey.outdated));
   }
@@ -11241,7 +11241,7 @@ async function openSystemLinks(system) {
   body.append(text('p', 'Reading...', 'muted'));
   openModal(system.name, body, { wide: true });
   await drawLinks(body, 'system', system.id, {
-    intro: 'How Lindentech uses this, and where that is written down. A link into VersionFour cannot rot; a link out can, so it carries a label in our words rather than the title of whatever it points at today.',
+    intro: 'How this is used, and where that is written down.',
     empty: cpEmpty('Nothing written down',
       'Which is not the same as there being nothing to say. Somebody knows how this works, and right now only they do.'),
     onChange: () => { state.raci.systems = null; renderSystems(); },
@@ -11660,7 +11660,7 @@ async function editSystem(system, catalogue = null) {
   const team = pick('Area',
     (known.teams ?? []).map((t) => ({ value: t.id, name: t.name })),
     system?.teamId,
-    'Whose area it is. A team rather than a technology domain, because a quoting platform belongs to a part of the business and not to a layer of the stack.');
+    'Whose area it is. A team rather than a technology domain.');
   // Glyn, 09/12/2026: "I also need a field called system owner on the
   // systems. and this should also be able to be selected as an option on
   // our RACI." A person rather than a team, because area already answers
@@ -11669,7 +11669,7 @@ async function editSystem(system, catalogue = null) {
   const owner = pick('Owner',
     (known.users ?? []).map((u) => ({ value: u.id, name: u.name })),
     system?.ownerUserId,
-    'The one person who answers for this tool. Can be named on the RACI as "Owner of this system", which keeps pointing at the right person after a handover.');
+    'The one person who answers for this tool. Can be named on the RACI as the owner of this system.');
 
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
@@ -11829,17 +11829,17 @@ const CLIENT_GROUPS = [
       { key: 'roadmap', name: 'Roadmap' },
       { key: 'initiatives', name: 'Initiatives', soon: {
         what: 'The approved work, in the order it is going to happen, with what it costs and when.',
-        how: 'A recommendation that has been reviewed and agreed becomes one. The same row, moved along, rather than a copy that loses the author and the evidence.',
+        how: 'A recommendation that has been reviewed and agreed becomes one.',
         when: 'Still to place. Designed in docs/STANDARDS.md.',
       } },
       { key: 'recommendations', name: 'Recommendations', soon: {
         what: 'What a technician thinks this client should do, raised where they noticed it.',
-        how: 'A tech raises it, a TAM or a manager reviews it, and it becomes an initiative on the roadmap. Both see the same list, instead of a separate vCIO platform.',
+        how: 'A tech raises it, a TAM or a manager reviews it, and it becomes an initiative.',
         when: 'Still to place. Designed in docs/STANDARDS.md.',
       } },
       { key: 'issues', name: 'Issues', soon: {
         what: 'Something about this client that needs discussing and solving. Not a ticket.',
-        how: 'A ticket is work somebody is doing. An issue is a thing nobody has decided what to do about yet, and it stays open until it is solved rather than until it is closed.',
+        how: 'A ticket is work somebody is doing. An issue is a thing nobody has decided what to do about yet.',
         when: 'New on 23/11/2026, not yet placed in a module.',
       } },
     ],
@@ -11910,8 +11910,8 @@ const CLIENT_GROUPS = [
     sections: [
       { key: 'onboarding', name: 'Onboarding' },
       { key: 'offboarding', name: 'Offboarding', soon: {
-        what: 'Everything documented about this client, exported for whoever takes over, and the list of what Lindentech has to undo.',
-        how: 'Triggered, then approved. It is the largest deliberate data egress this product performs, so it is somebody\'s decision rather than a button.',
+        what: 'Everything documented about this client, exported for whoever takes over, and the list of what we have to undo.',
+        how: 'Triggered, then approved. The largest deliberate data egress this product performs.',
         when: 'Module 7.',
       } },
     ],
@@ -12352,7 +12352,7 @@ async function renderClientCommitments(pane, data) {
 
   const head = cpCard('What their plan commits us to');
   head.append(text('p',
-    'The plan says what this client is owed. This says whether it has happened, and how we know. A row with nothing recorded is one we cannot prove, which is not the same as one we failed.',
+    'The plan says what this client is owed. This says whether it happened, and how we know.',
     'muted'));
 
   if (!sheet.onPlan) {
@@ -12383,7 +12383,7 @@ async function renderClientCommitments(pane, data) {
   );
   head.append(grades);
   head.append(text('p',
-    'These four are never added together. A tick somebody typed and a number a connector read are not the same evidence, so they are not the same count.',
+    'These four are never added together: a tick somebody typed and a number a connector read are not the same evidence.',
     'muted small'));
 
   if (sheet.withoutCadence) {
@@ -12638,7 +12638,7 @@ async function renderClientOverview(pane, data) {
       'muted'));
   } else if (!halo.linkable) {
     from.append(text('p',
-      'Nobody has given VersionFour credentials for Halo, so there is nothing to search and nothing to join this client to. Admin, Integrations, HaloPSA is where that starts.',
+      'No Halo credentials, so there is nothing to search. Admin, Integrations, HaloPSA is where that starts.',
       'muted'));
   }
 
@@ -13290,7 +13290,7 @@ function documentFinder({ key, documents, drawRow, linkTo, nothing, extra = null
     if (!rows.length) {
       results.append(cpEmpty(
         'Nothing matches that',
-        'There are documents here, just none answering this. The words inside them are searched too, so a narrower word usually finds more than a shorter one.',
+        'There are documents here, just none answering this. The words inside them are searched too.',
       ));
       return;
     }
@@ -13614,7 +13614,7 @@ async function loadKnowledge() {
     }),
     nothing: cpEmpty(
       'Nothing applies everywhere yet',
-      'This is where a how-to that is true at every client lives, so the other sixty-four can find it. Nothing has been written, which is not the same as nothing being worth writing.',
+      'Nothing written yet, which is not the same as nothing worth writing.',
     ),
   }));
   pane.replaceChildren(card);
@@ -16694,7 +16694,7 @@ async function renderClientNetworks(pane) {
   const head = cpCard(null);
   head.append(text('h2', 'Network information'));
   head.append(text('p',
-    'VLANs, subnets, wifi and links. Everything here was typed by a person until Unifi and Meraki are connected, and each row says which it is.',
+    'VLANs, subnets, wifi and links. Typed by a person until Unifi and Meraki are connected, and each row says which it is.',
     'muted'));
   const actions = document.createElement('div');
   actions.className = 'toolbar';
@@ -16918,7 +16918,7 @@ async function renderClientProcesses(pane, data) {
   if (!rows.length) {
     pane.append(cpEmpty(
       'There are no standard processes yet',
-      'Processes, in the header, is where the way Lindentech does a thing is written down. Once one exists, every client is measured against it here.',
+      'Processes, in the header, is where the way we do a thing is written down.',
     ));
     return;
   }
@@ -17025,14 +17025,14 @@ function renderClientIntegrations(pane, data) {
   const head = cpCard(null);
   head.append(text('h2', 'Connected systems'));
   head.append(text('p',
-    'The outside systems that know about this client, and what each one is joined to. When a field on this client looks wrong, this is the page that says which system to go and fix.',
+    'The outside systems that know about this client, and what each one is joined to.',
     'muted'));
   pane.append(head);
 
   if (!result.anyActive) {
     pane.append(cpEmpty(
       'No active integrations',
-      'Nothing is currently joined to this client, so everything recorded about them was typed here by a person. The systems below say why each one is not.',
+      'Nothing is joined to this client, so everything recorded was typed here. The systems below say why each one is not.',
     ));
   }
 
@@ -17103,7 +17103,7 @@ async function openHaloLinkPicker(client, currentId, onDone = null) {
   const body = document.createElement('div');
   body.append(text('p',
     self
-      ? 'Pick the Halo client that is us. Its sites, people and assets are then pulled in the same way a client\'s are. Our name, status and top level stay ours.'
+      ? 'Pick the Halo client that is us. Its sites, people and assets are then pulled in like a client’s.'
       : `Pick the Halo client that is ${client.name}. From then on this is one record rather than two, and the import keeps it up to date.`,
     'muted'));
 
@@ -17195,7 +17195,7 @@ function confirmHaloLink(client, candidate, onDone = null) {
       lines.push(`The names differ. Halo calls it "${candidate.name}" and it is "${client.name}" here, and from now on Halo's is the one that wins.`);
     }
     if (client.source !== 'halo') {
-      lines.push('This client was typed in here rather than imported. Joining it puts it in the import, so its name, top level and status come from Halo from the next run.');
+      lines.push('Typed in here rather than imported. Joining it puts it in the import from the next run.');
     }
     if (!candidate.inFilter) {
       lines.push(`The import filter does not include ${candidate.topLevelName ?? 'that top level'}, so nothing will be pulled for it and the next preview will list it as in VersionFour but not in the filtered Halo set. The link still points somewhere, and Open in Halo still works.`);
@@ -17234,7 +17234,7 @@ function unlinkFromHalo(client, onDone = null) {
   const body = document.createElement('div');
   body.append(text('p',
     self
-      ? 'Unlinking stops anything further being pulled in for us. What has already been pulled stays, and keeps saying where it came from and when: deleting it is a separate decision, made on the records themselves.'
+      ? 'Unlinking stops anything further being pulled in. What has already been pulled stays, and keeps saying where it came from.'
       : `Unlinking stops the import seeing ${client.name}, so nothing further is pulled in or kept up to date for it. What has already been pulled stays, and keeps saying where it came from and when.`,
     'muted'));
   const actions = document.createElement('div');
@@ -17309,7 +17309,7 @@ async function renderTypedAssets(pane, data, section) {
   if (!data.assets.length) {
     pane.append(cpEmpty(
       'Nothing has been imported for this client yet',
-      'No assets of any kind have been pulled in, so this says nothing about whether they have any. Admin, Integrations, HaloPSA, Assets is where that starts.',
+      'No assets pulled in, which says nothing about whether they have any. Admin, Integrations, HaloPSA, Assets is where that starts.',
     ));
     return;
   }
@@ -17461,7 +17461,7 @@ async function addAssetByHand(data, { typeKey = null } = {}) {
   form.append(siteLabel);
 
   form.append(text('p',
-    'Written down by hand, and marked that way. An import that later finds the same thing raises a conflict for somebody to settle rather than overwriting what you typed.',
+    'Written down by hand, and marked that way. A later import raises a conflict rather than overwriting it.',
     'muted hint'));
 
   const bar = document.createElement('div');
@@ -17627,7 +17627,7 @@ function drawAsset(pane, detail, cameFrom) {
   if (!groups.length) {
     pane.append(cpEmpty(
       `${asset.typeName} has no fields yet`,
-      'Nobody has said what VersionFour captures about this kind of thing. An administrator sets that up once, on the Assets screen under Admin, and every asset of this type gets it.',
+      'Nobody has said what VersionFour captures about this kind of thing. An administrator sets that up once, under Admin, Assets.',
     ));
   } else {
     drawAssetFields(pane, detail, cameFrom);
@@ -17942,7 +17942,7 @@ function drawAssetLinks(pane, detail, cameFrom) {
 
   if (!links.length) {
     card.append(text('p',
-      'Nothing recorded. An out-of-band controller and the server it manages, a panel and the room system it is part of, a UPS and what it powers: all of that is documentation, and none of it comes from an import.',
+      'Nothing recorded. What is plugged into what is documentation, and none of it comes from an import.',
       'muted'));
   } else {
     for (const group of groupLinksByLabel(links)) {
@@ -18581,7 +18581,7 @@ async function renderClientContacts(pane, data) {
   const head = cpCard(null);
   head.append(text('h2', 'Users'));
   head.append(text('p',
-    'The people who work at this client. Pulled from HaloPSA, and typed here where Halo does not know. None of them can sign in to VersionFour: this is a contact list, not accounts.',
+    'The people who work at this client. A contact list, not accounts: none of them can sign in.',
     'muted'));
   pane.append(head);
 
@@ -18717,7 +18717,7 @@ async function editContact(contact, data) {
   if (fromHalo) {
     const note = document.createElement('div');
     note.className = 'notice';
-    note.textContent = 'This person came from Halo. Anything you change here is overwritten the next time the contacts import runs, so the lasting fix is in Halo. The note is yours and is never touched.';
+    note.textContent = 'From Halo. Anything changed here is overwritten by the next contacts import. The note is yours and is never touched.';
     body.append(note);
   }
 
@@ -18772,7 +18772,7 @@ async function editContact(contact, data) {
 
   if (!contact) {
     body.append(text('p',
-      'Somebody typed here is somebody Halo does not know about, which means the service desk will not see them. Better to add them in Halo and let the import bring them across.',
+      'Somebody typed here is somebody Halo does not know about, so the service desk will not see them.',
       'muted'));
   }
 
@@ -19237,7 +19237,7 @@ function addSiteByHand(data, site = null) {
   form.append(phoneLabel);
 
   form.append(text('p',
-    'Written down here rather than imported. The Halo import matches sites on Halo\'s own id, so it can neither overwrite this one nor report it as having gone away.',
+    'Written down here rather than imported. The Halo import leaves it alone.',
     'muted hint'));
 
   const bar = document.createElement('div');
@@ -19292,7 +19292,7 @@ function renderClientSites(pane, data) {
   if (!data.sites.length) {
     pane.append(cpEmpty(
       'No sites recorded',
-      'A site comes in when its client does, so this means Halo had none to give. One written down here is still a real site: the import matches on Halo\'s own id and leaves it alone.',
+      'A site comes in when its client does, so Halo had none to give. One written down here is left alone by the import.',
     ));
     return;
   }
@@ -19438,14 +19438,14 @@ async function renderClientRoadmap(pane, data) {
   const head = cpCard(null);
   head.append(text('h2', 'Roadmap'));
   head.append(text('p',
-    'What we think this client should do next, and where each one came from. An initiative raised out of thin air is a sales idea; one that carries its finding is a recommendation.',
+    'What we think this client should do next, and where each one came from.',
     'muted'));
   pane.append(head);
 
   if (!result.initiatives.length) {
     pane.append(cpEmpty(
       'Nothing on the roadmap yet',
-      'Initiatives are raised from a finding in an assessment. Recommendations raised from anywhere, and reviewed by a TAM, are the next stage of the build.',
+      'Initiatives are raised from a finding in an assessment.',
     ));
     return;
   }
@@ -21204,7 +21204,7 @@ async function drawFeatureMapping(card, onlySource = null) {
 
   card.replaceChildren(text('h2', title));
   card.append(text('p',
-    'The vendors report products. Lindentech sells features. Which one answers which is stored here rather than matched on a name, because "Endpoint Protection" is our word for it and somebody else calls theirs something else.',
+    'Which vendor product answers which of our features, stored here rather than matched on a name.',
     'muted'));
 
   if (products.length === 0) {
@@ -21313,7 +21313,7 @@ async function drawFeatureMapping(card, onlySource = null) {
   note.className = 'notice';
   note.append(text('div', 'These two systems cannot answer everything under Security.'));
   note.append(text('div',
-    'Huntress sells Managed Email Security but publishes no per organisation count of it, only incidents, so a client with the product and no incidents would look identical to a client without it. The password manager is a vendor nothing here reads. Those rows keep saying nobody has checked until there is a source that can honestly answer them.',
+    'No source here can answer these honestly, so they keep saying nobody has checked.',
     'muted'));
   card.append(note);
 }
@@ -21404,7 +21404,7 @@ function renderDmarcExtras(pane, data, dmarc) {
 
   if (!dmarc.joined) {
     card.append(text('p',
-      'No EasyDMARC domain group is joined to this client, so nothing here can say whether these domains are protected. That is a gap in our mapping, not a statement about the client. Admin, Integrations, then the EasyDMARC Mapping tab, is where they are joined.',
+      'No EasyDMARC group is joined to this client, so nothing here can say whether these domains are protected. A gap in our mapping, not a finding about the client.',
       'muted'));
     pane.append(card);
     return;
@@ -21450,7 +21450,7 @@ function renderDmarcExtras(pane, data, dmarc) {
   const list = cpCard(null);
   list.append(text('h2', `${dmarc.extra.length} ${dmarc.extra.length === 1 ? 'domain' : 'domains'} EasyDMARC watches that nobody has written down here`));
   list.append(text('p',
-    'Adding one creates a domain asset against this client, named as EasyDMARC names it, and marked as having come from there. It does not touch anything already documented.',
+    'Adding one creates a domain asset against this client, marked as having come from EasyDMARC. Nothing already documented is touched.',
     'muted'));
   pane.append(list);
 
@@ -21514,7 +21514,7 @@ function renderAgentOverlay(pane, agents) {
 
   if (!agents.joined) {
     card.append(text('p',
-      'No Huntress organisation is joined to this client, so nothing here can say which machines have an agent on them. That is a gap in our mapping, not a statement about the client. Admin, Integrations, then the Huntress Mapping tab, is where they are joined.',
+      'No Huntress organisation is joined to this client, so nothing here can say which machines have an agent. A gap in our mapping, not a finding about the client.',
       'muted'));
     pane.append(card);
     return;
@@ -21717,7 +21717,7 @@ async function drawStandardSignal(box, standard, admin) {
     : null;
 
   box.append(text('p',
-    'A system can measure something and suggest a rating from it. It is only ever a suggestion: a person still confirms, and a standard with no reading gets no suggestion rather than a bad one.',
+    'A system can suggest a rating from what it measures. A person still confirms it.',
     'muted hint'));
 
   const pick = document.createElement('label');
@@ -21980,7 +21980,7 @@ function drawRaciCounts(data) {
   );
   holder.append(row);
   holder.append(text('p',
-    'Consulted and informed are never counted as gaps. Nobody consulted on a routine step is usually the right answer, and a screen that nags about it teaches people to ignore it.',
+    'Consulted and informed are never counted as gaps.',
     'muted small'));
 }
 

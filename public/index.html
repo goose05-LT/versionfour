@@ -186,10 +186,7 @@
       <div class="page-head">
         <h1>Knowledge</h1>
       </div>
-      <p class="lede">
-        How we do things, everywhere. Not written about any one client,
-        and shown on all of them.
-      </p>
+      <p class="lede">How we do things, everywhere.</p>
       <!-- The search, the domains, the kinds and the tags used to be
            here. They are drawn inside the pane now, by the same finder
            every other list uses, so opening a document takes them with
@@ -202,9 +199,7 @@
 
     <section id="view-self" hidden>
       <div class="page-head"><h1>Our company</h1></div>
-      <p class="lede">
-        Where we document ourselves: the same pages a client gets, about us.
-      </p>
+      <p class="lede">The same pages a client gets, about us.</p>
       <div class="card" id="self-missing" hidden>
         <h2 id="self-missing-head">Not set up yet</h2>
         <p id="self-missing-detail"></p>
@@ -285,16 +280,13 @@
     <section id="view-processes" hidden>
       <div class="page-head">
         <h1>Processes</h1>
-        <span class="chip" id="process-scope">Lindentech standard</span>
+        <span class="chip" id="process-scope">Our standard</span>
       </div>
-      <p class="lede">
-        Lindentech sets a process once. A client follows it, adds to it, or
-        overrides a step. Every difference carries a reason and who decided.
-      </p>
+      <p class="lede">A process is set once. A client follows it, adds to it, or overrides a step.</p>
 
       <div class="toolbar">
         <select id="process-client">
-          <option value="">The Lindentech standard</option>
+          <option value="">Our standard</option>
         </select>
         <button class="small" type="button" id="process-new" data-can="processes:setup" hidden>New standard process</button>
       </div>
@@ -347,12 +339,7 @@
         <h1>Responsibilities</h1>
         <span class="chip" id="raci-scope"></span>
       </div>
-      <p class="lede">
-        The RACI, across every inclusion, standard, process and step
-        VersionFour knows about. Everybody can see everybody: the whole
-        point of writing it down is that the person who needs it is the
-        one who is not on it.
-      </p>
+      <p class="lede">Who does what, across every inclusion, standard, process and step.</p>
 
       <div id="raci-legend"></div>
       <div id="raci-counts"></div>
@@ -370,11 +357,7 @@
           <button class="small" type="button" id="standard-new" data-can="standards:add" hidden>New standard</button>
         </div>
       </div>
-      <p class="lede">
-        The Lindentech gold standard, by technology domain. Each one carries why we
-        hold it, how to assess it, where the evidence lives and what being out of
-        alignment costs.
-      </p>
+      <p class="lede">The gold standard, by technology domain.</p>
 
       <div class="tabs" id="standards-tabs">
         <button class="tab" type="button" data-tab="library" aria-current="true">Library</button>
@@ -541,10 +524,7 @@
           <button class="small" type="button" id="onboarding-start">Onboard a client</button>
         </div>
       </div>
-      <p class="lede">
-        What has to happen when a client comes on, whose job each step is, and a
-        completion report that says what was deliberately not done.
-      </p>
+      <p class="lede">What has to happen when a client comes on, and whose job each step is.</p>
 
       <div class="split-cols">
         <div>
@@ -565,13 +545,7 @@
         <h1>Assets</h1>
         <span id="asset-counts"></span>
       </div>
-      <p class="lede">
-        What VersionFour captures about a thing, by its own asset types
-        rather than Halo's. A type carries the fields, and the section it
-        is put in is where it appears on a client page. The type map and
-        the import itself are on the Import screen, with the other things
-        read from Halo.
-      </p>
+      <p class="lede">What VersionFour captures about a thing, by its own asset types.</p>
 
       <div class="card" id="asset-map-card" hidden>
         <h2>Type map <span class="chip" id="map-state"></span></h2>
@@ -639,7 +613,7 @@
       <div class="card">
         <h2>Which clients come in <span class="chip" id="import-filter-state"></span></h2>
         <p class="muted hint">
-          Halo holds every client Lindentech has ever billed. The filter is
+          Halo holds every client we have ever billed. The filter is
           what makes that list usable.
         </p>
       </div>
@@ -750,11 +724,7 @@
     <!-- Connectors -->
     <section id="view-connectors" hidden>
       <div class="page-head"><h1>Integrations</h1></div>
-      <p class="lede">
-        The systems VersionFour reads from. All read only: it documents
-        infrastructure, it does not change it. Credentials are encrypted before
-        they are stored and never sent back to this screen.
-      </p>
+      <p class="lede">The systems VersionFour reads from. All read only.</p>
       <div id="connector-catalogue"></div>
 
       <!-- One integration, with its own tabs. The layout is moved in here
@@ -770,10 +740,7 @@
         <h1>Audit log</h1>
         <span class="chip">reads and writes</span>
       </div>
-      <p class="lede">
-        Every sign in, every refusal, and every read of this screen. Opening the
-        audit log is itself recorded.
-      </p>
+      <p class="lede">Every sign in, every refusal, and every read, including this one.</p>
       <div class="toolbar">
         <select id="audit-outcome">
           <option value="">Every outcome</option>
@@ -807,11 +774,7 @@
       <div class="page-head">
         <h1>Admin</h1>
       </div>
-      <p class="lede">
-        The parts of VersionFour that are set up once and then relied on:
-        who can sign in, who does the work, where it happens, and what is
-        read from the systems that already know.
-      </p>
+      <p class="lede">The parts of VersionFour that are set up once and then relied on.</p>
       <div class="client-layout">
         <nav class="client-nav" id="admin-nav" aria-label="Admin sections"></nav>
         <div class="client-pane" id="admin-pane"></div>
@@ -826,12 +789,7 @@
           <button class="small" type="button" id="agents-sync-open">Agents in Halo</button>
         </div>
       </div>
-      <p class="lede">
-        Everyone who can sign in to VersionFour. Administrators create these
-        accounts: signing in with a Lindentech account proves who somebody is,
-        it does not give them an account. These are Lindentech's own people,
-        not a client's staff, who will live on the client.
-      </p>
+      <p class="lede">Everyone who can sign in to VersionFour. Administrators create these accounts.</p>
       <div class="card">
         <h2>Create an account</h2>
         <form id="user-form">
