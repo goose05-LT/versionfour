@@ -4550,7 +4550,10 @@ function permissionGrid(catalogue, held, editable) {
     const row = document.createElement('div');
     row.className = 'permission-area';
     row.append(text('strong', area.name));
-    if (area.blurb) row.append(text('p', area.blurb, 'muted small'));
+    // Nineteen paragraphs stacked down a dialog is the noise, not the
+    // explanation. The sentence is still here, on the row, for anybody
+    // who wants it.
+    if (area.blurb) row.title = area.blurb;
 
     const ticks = document.createElement('div');
     ticks.className = 'permission-verbs';
@@ -5627,7 +5630,7 @@ async function openStandard(id) {
       linkBox.append(row);
     }
   } else {
-    linkBox.append(text('p', 'Nothing linked. A standard with no guide is an opinion.', 'muted'));
+    linkBox.append(text('p', 'Nothing linked', 'muted'));
   }
   body.append(linkBox);
 
@@ -6320,9 +6323,8 @@ async function loadPlans() {
     matrix.unfiledCount
       ? `${matrix.unfiledCount} inclusions are not filed into a plan group, so they show everywhere`
       : '',
-    sort === 'staircase'
-      ? 'Columns run from the plan that includes least to the one that includes most, and the ticks stack down from the top of each band'
-      : '',
+    // The Order select beside this already says the columns are least to
+    // most included, so saying it again here was the same fact twice.
   ].filter(Boolean).join('. ');
 
   $('plans-counts').replaceChildren(
@@ -7719,7 +7721,7 @@ async function openInclusion(featureId) {
       where.append(text('span', group.planGroupName, 'chip'));
     }
   } else {
-    where.append(text('span', 'Not filed into a plan group, so it shows on every matrix', 'chip warn'));
+    where.append(text('span', 'Not in a plan group', 'chip warn'));
   }
   body.append(where);
 
@@ -7838,7 +7840,7 @@ async function openInclusion(featureId) {
   if (!described.hasOutOfScope) {
     const warn = document.createElement('div');
     warn.className = 'notice warn';
-    warn.textContent = 'Nothing is written down as out of scope. That is the half that stops an argument later.';
+    warn.textContent = 'Nothing written as out of scope';
     right.append(warn);
   }
 
@@ -7875,9 +7877,7 @@ async function openInclusion(featureId) {
     left.append(row);
   }
   if (!links.length) {
-    left.append(text('p',
-      'Nothing linked. An inclusion that cannot be explained beyond its name is one somebody will interpret for themselves.',
-      'muted'));
+    left.append(text('p', 'Nothing linked', 'muted'));
   } else {
     for (const link of links) {
       const row = document.createElement('div');
@@ -15067,7 +15067,7 @@ async function documentRelated(rail, doc, editing) {
     card.append(head);
 
     if (!mine.length) {
-      card.append(text('p', 'Nothing linked, which is not the same as nothing to link.', 'muted'));
+      card.append(text('p', 'Nothing linked', 'muted'));
     }
 
     for (const link of mine) {
