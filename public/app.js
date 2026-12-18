@@ -4464,9 +4464,7 @@ async function openAccessLevels() {
 
   const body = document.createElement('div');
   body.append(text('p',
-    'What an account may do here. Not the roles somebody holds: those are a '
-    + 'job, they are set further down the People page, and they are what the '
-    + 'RACI names.', 'muted'));
+    'What an account may do here, not the roles somebody holds.', 'muted'));
 
   const mayEdit = can('people:setup');
 
@@ -4502,9 +4500,7 @@ async function openAccessLevels() {
       // and here that means everything rather than nothing, which is
       // exactly the kind of thing a screen must not leave to a guess.
       card.append(text('p',
-        'Everything, including anything added to VersionFour later. That is '
-        + 'held in code rather than as a list of ticks, so a new area is never '
-        + 'missing from it, and it cannot be narrowed.', 'muted'));
+        'Everything, including anything added later. It cannot be narrowed.', 'muted'));
     } else {
       card.append(text('p',
         `${level.summary.held} of ${level.summary.total} permissions.`, 'muted small'));
