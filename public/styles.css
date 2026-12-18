@@ -585,6 +585,14 @@ h2.sub { font-size: 14px; color: var(--ink-soft); margin: 0 0 10px; font-weight:
   margin-bottom: 8px;
 }
 
+/* The rule above sets every input in a form to width 100%. On a tick
+ * that is wrong wherever it lands, not only inside a label.checkbox:
+ * in a shrink-to-fit label it makes the box as wide as the label, and
+ * the words end up sitting on the next control. The access level grid
+ * read "Create o[x]e" until 18/12/2026, when the screen was driven
+ * rather than assumed. A tick is not a field. */
+.form input[type="checkbox"] { width: auto; }
+
 .form textarea { resize: vertical; min-height: 56px; }
 
 .form label.checkbox {
