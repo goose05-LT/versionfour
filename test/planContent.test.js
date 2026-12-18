@@ -168,6 +168,17 @@ test('the intro can be cleared without clearing the points', () => {
   assert.equal(included.points.length, 2);
 });
 
+test('text: null leaves the points alone, and an empty string clears them', () => {
+  const kept = setSection(EMERGENCY, 'included', { intro: 'Shorter.', text: null });
+  const still = normaliseBody(kept).sections.find((s) => s.key === 'included');
+  assert.equal(still.intro, 'Shorter.');
+  assert.equal(still.points.length, 2);
+
+  const cleared = setSection(EMERGENCY, 'included', { text: '' });
+  const empty = normaliseBody(cleared).sections.find((s) => s.key === 'included');
+  assert.equal(empty.points.length, 0);
+});
+
 test('out of scope cannot be renamed out of existence', () => {
   const next = setSection(EMERGENCY, 'out-of-scope', { title: 'Extras' });
   const out = normaliseBody(next).sections.find((s) => s.key === 'out-of-scope');

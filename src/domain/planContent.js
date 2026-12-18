@@ -204,7 +204,13 @@ export function setSection(body, key, { title, intro, points, text } = {}) {
       // else is how it stops being found.
       title: section.fixed ? section.title : (cleanText(title, 80) ?? section.title),
       intro: intro === undefined ? section.intro : cleanText(intro, 1000),
-      points: text !== undefined
+      // null is not an instruction. A caller sending text: null means it
+      // has no text to give, not "replace the points with nothing", and
+      // reading that as an instruction cost the points off seven plan
+      // inclusions on 18/12/2026. Clearing is still available, with an
+      // empty string, which is somebody typing nothing rather than
+      // somebody saying nothing.
+      points: text !== undefined && text !== null
         ? pointsFromText(text)
         : (points === undefined ? section.points : normalisePoints(points)),
     };
